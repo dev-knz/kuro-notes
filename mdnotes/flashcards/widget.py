@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -31,6 +32,14 @@ from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
 from .scheduler import RATING_LABELS, Rating, preview_intervals
 from .store import Card, Deck, FlashcardStore, FlashcardStoreError
+from .transfer import (
+    export_decks,
+    format_export_summary,
+    format_import_summary,
+    import_decks,
+    parse_import_file,
+    suggest_export_filename,
+)
 
 STUDY_LEARN_AHEAD_MINUTES = 20
 STUDY_IMAGE_MAX_HEIGHT = 340
@@ -153,6 +162,21 @@ class FlashcardsWidget(QWidget):
         self.stack.addWidget(self.browser_page)
         root_layout.addWidget(self.stack, 1)
 
+        # Toast discreto no rodapé para feedback de importação/exportação
+        self.toast_frame = QFrame(self)
+        self.toast_frame.setObjectName("FlashcardsToast")
+        toast_layout = QHBoxLayout(self.toast_frame)
+        toast_layout.setContentsMargins(14, 8, 14, 8)
+        toast_layout.setSpacing(8)
+        self.toast_label = QLabel("", self.toast_frame)
+        self.toast_label.setObjectName("FlashcardsToastLabel")
+        toast_layout.addWidget(self.toast_label)
+        self.toast_frame.hide()
+
+        self._toast_timer = QTimer(self)
+        self._toast_timer.setSingleShot(True)
+        self._toast_timer.timeout.connect(self.toast_frame.hide)
+
     def _build_decks_page(self) -> QWidget:
         page = QWidget(self)
         page.setObjectName("FlashcardsDecksPage")
@@ -162,7 +186,7 @@ class FlashcardsWidget(QWidget):
 
         # Cabeçalho
         hdr = QHBoxLayout()
-        hdr.setSpacing(10)
+        hdr.setSpacing(8)
 
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
@@ -174,6 +198,20 @@ class FlashcardsWidget(QWidget):
         self.subtitle_label.setObjectName("FlashcardsSubtitle")
         title_col.addWidget(self.title_label)
         title_col.addWidget(self.subtitle_label)
+
+        self.import_btn = QPushButton("Importar", page)
+        self.import_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.import_btn.setIconSize(QSize(14, 14))
+        self.import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.import_btn.setToolTip("Importar baralho (.json, .csv, .txt)")
+        self.import_btn.clicked.connect(self.prompt_import_decks)
+
+        self.export_btn = QPushButton("Exportar", page)
+        self.export_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.export_btn.setIconSize(QSize(14, 14))
+        self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.export_btn.setToolTip("Exportar baralhos (.json ou .csv Anki)")
+        self.export_btn.clicked.connect(lambda: self.prompt_export_decks())
 
         self.browse_cards_btn = QPushButton("Gerenciar cards", page)
         self.browse_cards_btn.setObjectName("FlashcardsSecondaryBtn")
@@ -195,6 +233,8 @@ class FlashcardsWidget(QWidget):
         self.new_card_btn.clicked.connect(lambda: self.prompt_new_card())
 
         hdr.addLayout(title_col, 1)
+        hdr.addWidget(self.import_btn)
+        hdr.addWidget(self.export_btn)
         hdr.addWidget(self.browse_cards_btn)
         hdr.addWidget(self.new_deck_btn)
         hdr.addWidget(self.new_card_btn)
@@ -228,7 +268,7 @@ class FlashcardsWidget(QWidget):
         for col in (1, 2, 3, 4):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
-        self.deck_table.setColumnWidth(5, 216)
+        self.deck_table.setColumnWidth(5, 250)
 
         self.empty_decks_label = QLabel(
             "Nenhum baralho criado ainda.\nClique em “Novo baralho” para começar seus estudos.",
@@ -492,11 +532,15 @@ class FlashcardsWidget(QWidget):
 
     def cleanup(self) -> None:
         """Fecha recursos SQLite e remove o overlay no encerramento da janela."""
+        self._toast_timer.stop()
+        self.toast_frame.hide()
         self.overlay.cleanup()
         self.store.close()
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self.import_btn.setIcon(icons.icon("upload", p.muted))
+        self.export_btn.setIcon(icons.icon("download", p.muted))
         self.browse_cards_btn.setIcon(icons.icon("toc", p.muted))
         self.new_deck_btn.setIcon(icons.icon("plus", p.muted))
         self.new_card_btn.setIcon(icons.icon("plus", p.input_bg))
@@ -506,6 +550,35 @@ class FlashcardsWidget(QWidget):
         self.overlay.apply_theme(p)
         self.browser_page.apply_theme(p)
         self.refresh()
+
+    @property
+    def toast_message(self) -> str:
+        return self.toast_label.text()
+
+    def show_toast(self, message: str, *, duration_ms: int = 4000) -> None:
+        """Exibe um aviso/toast discreto no rodapé da aba Flashcards."""
+        self.toast_label.setText(message)
+        self.toast_frame.adjustSize()
+        self._position_toast()
+        self.toast_frame.show()
+        self.toast_frame.raise_()
+        if duration_ms > 0:
+            self._toast_timer.start(duration_ms)
+        else:
+            self._toast_timer.stop()
+
+    def _position_toast(self) -> None:
+        self.toast_frame.adjustSize()
+        w = min(self.toast_frame.sizeHint().width(), max(200, self.width() - 48))
+        h = self.toast_frame.sizeHint().height()
+        x = max(24, (self.width() - w) // 2)
+        y = max(16, self.height() - h - 22)
+        self.toast_frame.setGeometry(x, y, w, h)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if not self.toast_frame.isHidden():
+            self._position_toast()
 
     def show_decks(self) -> None:
         self.overlay.dismiss()
@@ -545,6 +618,8 @@ class FlashcardsWidget(QWidget):
 
     def _populate_deck_table(self) -> None:
         has_workspace = self.store.workspace is not None
+        self.import_btn.setEnabled(has_workspace)
+        self.export_btn.setEnabled(has_workspace and bool(self._decks))
         self.browse_cards_btn.setEnabled(has_workspace)
         self.new_deck_btn.setEnabled(has_workspace)
         self.new_card_btn.setEnabled(has_workspace and bool(self._decks))
@@ -586,7 +661,7 @@ class FlashcardsWidget(QWidget):
                 item.setForeground(fg if value > 0 else col_muted)
                 self.deck_table.setItem(row_idx, col_idx, item)
 
-            # Ações da linha: Estudar + Gerenciar cards + Renomear + Excluir
+            # Ações da linha: Estudar + Gerenciar cards + Exportar + Renomear + Excluir
             actions_widget = QWidget(self.deck_table)
             actions_widget.setObjectName("FlashcardsActionsCell")
             act_layout = QHBoxLayout(actions_widget)
@@ -616,6 +691,16 @@ class FlashcardsWidget(QWidget):
             browse_btn.setToolTip("Gerenciar cards deste baralho")
             browse_btn.clicked.connect(lambda _=False, did=deck.id: self.show_browser(did))
 
+            export_row_btn = QToolButton(actions_widget)
+            export_row_btn.setIcon(icons.icon("download", col_muted.name()))
+            export_row_btn.setIconSize(QSize(14, 14))
+            export_row_btn.setFixedSize(28, 28)
+            export_row_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            export_row_btn.setToolTip("Exportar este baralho")
+            export_row_btn.clicked.connect(
+                lambda _=False, did=deck.id: self.prompt_export_decks(deck_id=did)
+            )
+
             rename_btn = QToolButton(actions_widget)
             rename_btn.setIcon(icons.icon("pencil", col_muted.name()))
             rename_btn.setIconSize(QSize(14, 14))
@@ -634,6 +719,7 @@ class FlashcardsWidget(QWidget):
 
             act_layout.addWidget(study_btn)
             act_layout.addWidget(browse_btn)
+            act_layout.addWidget(export_row_btn)
             act_layout.addWidget(rename_btn)
             act_layout.addWidget(del_btn)
             self.deck_table.setCellWidget(row_idx, 5, actions_widget)
@@ -643,6 +729,133 @@ class FlashcardsWidget(QWidget):
         if item is not None:
             deck_id = int(item.data(Qt.ItemDataRole.UserRole))
             self.show_browser(deck_id)
+
+    # ------------------------------------------------------------------ #
+    # Importação e Exportação (JSON e CSV compatível com Anki)           #
+    # ------------------------------------------------------------------ #
+
+    def prompt_export_decks(self, *, deck_id: int | None = None) -> None:
+        if self.store.workspace is None:
+            return
+        decks = self.store.list_decks(now=self._study_now)
+        if not decks:
+            self.overlay.open_notice("Exportar", "Nenhum baralho disponível para exportar.")
+            return
+        if deck_id is not None:
+            self._choose_and_export(deck_id)
+            return
+        self.overlay.open_export_prompt(
+            decks,
+            on_submit=self._choose_and_export,
+        )
+
+    def _choose_and_export(self, deck_id: int | None) -> None:
+        deck_name: str | None = None
+        if deck_id is not None:
+            deck = self.store.get_deck(deck_id, now=self._study_now)
+            if deck is None:
+                return
+            deck_name = deck.name
+
+        start_dir = self.store.workspace or Path.home()
+        suggested = start_dir / suggest_export_filename(deck_name, "json")
+        json_filter = "Backup completo JSON (*.json)"
+        csv_filter = "CSV compatível com Anki (*.csv)"
+        target_str, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Exportar baralho" if deck_name else "Exportar baralhos",
+            str(suggested),
+            f"{json_filter};;{csv_filter}",
+        )
+        if not target_str:
+            return
+
+        target = Path(target_str)
+        suffix = target.suffix.lower()
+        if suffix == ".csv":
+            fmt = "csv"
+        elif suffix == ".json":
+            fmt = "json"
+        elif "csv" in (selected_filter or "").lower():
+            fmt = "csv"
+            target = target.with_suffix(".csv")
+        else:
+            fmt = "json"
+            target = target.with_suffix(".json")
+
+        try:
+            result = export_decks(
+                self.store,
+                target,
+                deck_id=deck_id,
+                fmt=fmt,
+                now=self._study_now,
+            )
+        except FlashcardStoreError as exc:
+            self.overlay.open_notice("Erro ao exportar", str(exc))
+            return
+
+        self.show_toast(format_export_summary(result, deck_name=deck_name))
+
+    def prompt_import_decks(self) -> None:
+        if self.store.workspace is None:
+            return
+        start_dir = str(self.store.workspace or Path.home())
+        file_str, _ = QFileDialog.getOpenFileName(
+            self,
+            "Importar baralho",
+            start_dir,
+            "Baralhos (*.json *.csv *.txt);;JSON (*.json);;CSV / Anki (*.csv *.txt);;Todos os arquivos (*)",
+        )
+        if not file_str:
+            return
+
+        source_path = Path(file_str)
+        try:
+            preview = parse_import_file(source_path)
+        except FlashcardStoreError as exc:
+            self.overlay.open_notice("Erro ao importar", str(exc))
+            return
+
+        if preview.card_count == 0:
+            self.overlay.open_notice(
+                "Importar baralho",
+                "Nenhum card válido foi encontrado no arquivo selecionado.",
+            )
+            return
+
+        card_word = "card detectado" if preview.card_count == 1 else "cards detectados"
+        summary_text = (
+            f"{source_path.name} · {preview.format.upper()} · {preview.card_count} {card_word}"
+        )
+        if preview.is_multi_deck:
+            auto_label = f"Criar automaticamente ({len(preview.decks)} baralhos do arquivo)"
+        else:
+            auto_label = f'Criar automaticamente ("{preview.decks[0].name}")'
+
+        decks = self.store.list_decks(now=self._study_now)
+
+        def _on_submit(target_deck_id: int | None, dup_mode: str) -> str | None:
+            try:
+                result = import_decks(
+                    self.store,
+                    source_path,
+                    target_deck_id=target_deck_id,
+                    on_duplicate=dup_mode,
+                    now=self._study_now,
+                )
+            except FlashcardStoreError as exc:
+                return str(exc)
+            self.refresh()
+            self.show_toast(format_import_summary(result))
+            return None
+
+        self.overlay.open_import_prompt(
+            summary_text,
+            auto_label,
+            decks,
+            on_submit=_on_submit,
+        )
 
     # ------------------------------------------------------------------ #
     # CRUD interativo (via overlay modal in-window)                      #

@@ -123,6 +123,8 @@ class FlashcardModalOverlay(QWidget):
     _PAGE_CARD = 0
     _PAGE_TEXT = 1
     _PAGE_CONFIRM = 2
+    _PAGE_EXPORT = 3
+    _PAGE_IMPORT = 4
 
     def __init__(
         self,
@@ -149,6 +151,8 @@ class FlashcardModalOverlay(QWidget):
         self._card_submit_cb: Callable[[int, str, str, str, str, str], str | None] | None = None
         self._text_submit_cb: Callable[[str], str | None] | None = None
         self._confirm_cb: Callable[[], None] | None = None
+        self._export_submit_cb: Callable[[int | None], None] | None = None
+        self._import_submit_cb: Callable[[int | None, str], str | None] | None = None
         self._cancel_cb: Callable[[], None] | None = None
 
         self._build_ui()
@@ -229,6 +233,8 @@ class FlashcardModalOverlay(QWidget):
         self.pages.addWidget(self._build_card_page())
         self.pages.addWidget(self._build_text_page())
         self.pages.addWidget(self._build_confirm_page())
+        self.pages.addWidget(self._build_export_page())
+        self.pages.addWidget(self._build_import_page())
         panel_layout.addWidget(self.pages)
 
         for ctrl in (
@@ -239,6 +245,10 @@ class FlashcardModalOverlay(QWidget):
             self.text_save_btn,
             self.confirm_cancel_btn,
             self.confirm_ok_btn,
+            self.export_cancel_btn,
+            self.export_ok_btn,
+            self.import_cancel_btn,
+            self.import_ok_btn,
         ):
             ctrl.installEventFilter(self)
 
@@ -615,6 +625,108 @@ class FlashcardModalOverlay(QWidget):
         layout.addLayout(btn_row)
         return page
 
+    def _build_export_page(self) -> QWidget:
+        page = QWidget(self.panel)
+        page.setObjectName("FlashcardsCardInner")
+        page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        lbl = QLabel("Baralho para exportar:", page)
+        lbl.setObjectName("PanelTitle")
+        layout.addWidget(lbl)
+
+        self.export_deck_combo = QComboBox(page)
+        self.export_deck_combo.installEventFilter(self)
+        layout.addWidget(self.export_deck_combo)
+
+        hint = QLabel(
+            "Na próxima etapa escolha JSON (backup completo com progresso SM-2) "
+            "ou CSV (compatível com Anki).",
+            page,
+        )
+        hint.setObjectName("FlashcardsSubtitle")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(0, 6, 0, 0)
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+
+        self.export_cancel_btn = QPushButton("Cancelar", page)
+        self.export_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.export_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.export_cancel_btn.clicked.connect(self.dismiss)
+
+        self.export_ok_btn = QPushButton("Escolher arquivo…", page)
+        self.export_ok_btn.setObjectName("FlashcardsPrimaryBtn")
+        self.export_ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.export_ok_btn.clicked.connect(self.submit_export)
+
+        btn_row.addWidget(self.export_cancel_btn)
+        btn_row.addWidget(self.export_ok_btn)
+        layout.addLayout(btn_row)
+        return page
+
+    def _build_import_page(self) -> QWidget:
+        page = QWidget(self.panel)
+        page.setObjectName("FlashcardsCardInner")
+        page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        self.import_summary_label = QLabel("", page)
+        self.import_summary_label.setObjectName("FlashcardsSubtitle")
+        self.import_summary_label.setWordWrap(True)
+        layout.addWidget(self.import_summary_label)
+
+        deck_lbl = QLabel("Baralho de destino:", page)
+        deck_lbl.setObjectName("PanelTitle")
+        layout.addWidget(deck_lbl)
+
+        self.import_deck_combo = QComboBox(page)
+        self.import_deck_combo.installEventFilter(self)
+        layout.addWidget(self.import_deck_combo)
+
+        dup_lbl = QLabel("Duplicatas (mesma frente no baralho):", page)
+        dup_lbl.setObjectName("PanelTitle")
+        layout.addWidget(dup_lbl)
+
+        self.import_duplicate_combo = QComboBox(page)
+        self.import_duplicate_combo.addItem("Ignorar duplicatas", "skip")
+        self.import_duplicate_combo.addItem("Atualizar cards existentes", "update")
+        self.import_duplicate_combo.installEventFilter(self)
+        layout.addWidget(self.import_duplicate_combo)
+
+        self.import_error_label = QLabel("", page)
+        self.import_error_label.setObjectName("FlashcardsModalError")
+        self.import_error_label.setWordWrap(True)
+        self.import_error_label.hide()
+        layout.addWidget(self.import_error_label)
+
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(0, 6, 0, 0)
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+
+        self.import_cancel_btn = QPushButton("Cancelar", page)
+        self.import_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.import_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.import_cancel_btn.clicked.connect(self.dismiss)
+
+        self.import_ok_btn = QPushButton("Importar", page)
+        self.import_ok_btn.setObjectName("FlashcardsPrimaryBtn")
+        self.import_ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.import_ok_btn.clicked.connect(self.submit_import)
+
+        btn_row.addWidget(self.import_cancel_btn)
+        btn_row.addWidget(self.import_ok_btn)
+        layout.addLayout(btn_row)
+        return page
+
     # ------------------------------------------------------------------ #
     # Sincronização com janela host e tema                               #
     # ------------------------------------------------------------------ #
@@ -656,6 +768,8 @@ class FlashcardModalOverlay(QWidget):
         self._card_submit_cb = None
         self._text_submit_cb = None
         self._confirm_cb = None
+        self._export_submit_cb = None
+        self._import_submit_cb = None
         self._cancel_cb = None
 
     def _open_page(self, page_index: int, title: str, focus_widget: QWidget) -> None:
@@ -689,11 +803,20 @@ class FlashcardModalOverlay(QWidget):
             self.panel.setFixedWidth(target_w)
             self.panel.setMinimumHeight(0)
             self.panel.setMaximumHeight(max(480, self._host.height() - 48))
+            self.pages.setMaximumHeight(16777215)
         else:
             target_w = min(420, avail_w)
             self.panel.setFixedWidth(target_w)
             self.panel.setMinimumHeight(0)
             self.panel.setMaximumHeight(16777215)
+            cur_page = self.pages.currentWidget()
+            if cur_page is not None:
+                content_w = max(200, target_w - 40)
+                if cur_page.hasHeightForWidth():
+                    cur_h = cur_page.heightForWidth(content_w)
+                else:
+                    cur_h = cur_page.sizeHint().height()
+                self.pages.setMaximumHeight(max(1, cur_h))
 
         cur_page = self.pages.currentWidget()
         if cur_page is not None and cur_page.layout() is not None:
@@ -1132,6 +1255,57 @@ class FlashcardModalOverlay(QWidget):
 
         self._open_page(self._PAGE_CONFIRM, title, self.confirm_ok_btn)
 
+    def open_export_prompt(
+        self,
+        decks: list[Deck],
+        *,
+        selected_deck_id: int | None = None,
+        on_submit: Callable[[int | None], None],
+        on_cancel: Callable[[], None] | None = None,
+    ) -> None:
+        self._clear_callbacks()
+        self._export_submit_cb = on_submit
+        self._cancel_cb = on_cancel
+
+        self.export_deck_combo.clear()
+        total_cards = sum(d.total_count for d in decks)
+        card_word = "card" if total_cards == 1 else "cards"
+        self.export_deck_combo.addItem(f"Todos os baralhos ({total_cards} {card_word})", None)
+
+        select_idx = 0
+        for idx, deck in enumerate(decks, start=1):
+            word = "card" if deck.total_count == 1 else "cards"
+            self.export_deck_combo.addItem(f"{deck.name} ({deck.total_count} {word})", deck.id)
+            if selected_deck_id is not None and deck.id == selected_deck_id:
+                select_idx = idx
+        self.export_deck_combo.setCurrentIndex(select_idx)
+
+        self._open_page(self._PAGE_EXPORT, "Exportar baralhos", self.export_deck_combo)
+
+    def open_import_prompt(
+        self,
+        summary_text: str,
+        auto_label: str,
+        decks: list[Deck],
+        *,
+        on_submit: Callable[[int | None, str], str | None],
+        on_cancel: Callable[[], None] | None = None,
+    ) -> None:
+        self._clear_callbacks()
+        self._import_submit_cb = on_submit
+        self._cancel_cb = on_cancel
+
+        self.import_summary_label.setText(summary_text)
+        self.import_deck_combo.clear()
+        self.import_deck_combo.addItem(auto_label, None)
+        for deck in decks:
+            self.import_deck_combo.addItem(deck.name, deck.id)
+        self.import_deck_combo.setCurrentIndex(0)
+        self.import_duplicate_combo.setCurrentIndex(0)
+        self.import_error_label.hide()
+
+        self._open_page(self._PAGE_IMPORT, "Importar baralho", self.import_deck_combo)
+
     # ------------------------------------------------------------------ #
     # Submissão e validação                                              #
     # ------------------------------------------------------------------ #
@@ -1214,6 +1388,27 @@ class FlashcardModalOverlay(QWidget):
         if cb is not None:
             cb()
 
+    def submit_export(self) -> None:
+        cb = self._export_submit_cb
+        deck_data = self.export_deck_combo.currentData()
+        deck_id = int(deck_data) if deck_data is not None else None
+        self._finish_close(cancelled=False)
+        if cb is not None:
+            cb(deck_id)
+
+    def submit_import(self) -> bool:
+        deck_data = self.import_deck_combo.currentData()
+        target_deck_id = int(deck_data) if deck_data is not None else None
+        dup_mode = str(self.import_duplicate_combo.currentData() or "skip")
+        if self._import_submit_cb is not None:
+            error = self._import_submit_cb(target_deck_id, dup_mode)
+            if error:
+                self.import_error_label.setText(error)
+                self.import_error_label.show()
+                return False
+        self._finish_close(cancelled=False)
+        return True
+
     # ------------------------------------------------------------------ #
     # Eventos: backdrop, redimensionamento e atalhos                     #
     # ------------------------------------------------------------------ #
@@ -1259,6 +1454,21 @@ class FlashcardModalOverlay(QWidget):
                 self.text_input,
                 self.text_cancel_btn,
                 self.text_save_btn,
+                self.close_btn,
+            ]
+        elif page_idx == self._PAGE_EXPORT:
+            candidates = [
+                self.export_deck_combo,
+                self.export_cancel_btn,
+                self.export_ok_btn,
+                self.close_btn,
+            ]
+        elif page_idx == self._PAGE_IMPORT:
+            candidates = [
+                self.import_deck_combo,
+                self.import_duplicate_combo,
+                self.import_cancel_btn,
+                self.import_ok_btn,
                 self.close_btn,
             ]
         else:

@@ -1183,6 +1183,17 @@ QLabel#FlashcardsStudyImage {{
     color: {p.muted};
     font-size: 12px;
 }}
+QFrame#FlashcardsToast {{
+    background: {'#262625' if p.name == DARK else '#1f2328'};
+    border: 1px solid {'#3d3d3b' if p.name == DARK else '#32383f'};
+    border-radius: 9px;
+}}
+QLabel#FlashcardsToastLabel {{
+    color: {'#ecece9' if p.name == DARK else '#f7f7f5'};
+    font-size: 12.5px;
+    font-weight: 500;
+    background: transparent;
+}}
 
 /* ---------- Caderno de desenho (.taedraw) ---------- */
 QWidget#DrawingView {{
