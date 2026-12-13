@@ -1421,6 +1421,74 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             widget.deleteLater()
             self._app.processEvents()
 
+    def test_deck_table_counters_typography_and_theme_contrast(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QFont
+
+        from mdnotes import theme
+        from mdnotes.flashcards import FlashcardsWidget
+
+        widget = self._track(FlashcardsWidget(workspace=self.ws1))
+        now = datetime(2026, 12, 13, 12, 0, 0, tzinfo=timezone.utc)
+        widget._study_now = now
+
+        # Baralho 1: tem 1 novo, 1 aprendendo, 1 revisar (total=3)
+        d_active = widget.store.create_deck("Ativo", now=now)
+        widget.store.create_card(d_active.id, "Novo Q", "Novo A", now=now)
+        c_learn = widget.store.create_card(d_active.id, "Learn Q", "Learn A", now=now)
+        widget.store.review_card(c_learn.id, Rating.GOOD, now=now)  # 10 min -> learning
+        c_rev = widget.store.create_card(d_active.id, "Rev Q", "Rev A", now=now - timedelta(days=5))
+        widget.store.review_card(c_rev.id, Rating.EASY, now=now - timedelta(days=5))  # 4d -> due now
+
+        # Baralho 2: vazio (todos os contadores = 0)
+        widget.store.create_deck("Vazio", now=now)
+
+        # Verifica cabeçalhos centralizados e largura mínima confortável
+        for col in (1, 2, 3, 4):
+            hdr_item = widget.deck_table.horizontalHeaderItem(col)
+            assert hdr_item is not None
+            self.assertEqual(hdr_item.textAlignment(), int(Qt.AlignmentFlag.AlignCenter))
+            self.assertGreaterEqual(widget.deck_table.columnWidth(col), 88)
+
+        # Tema claro
+        widget.apply_theme(theme.palette(theme.LIGHT))
+        self._app.processEvents()
+
+        # Linha 0 = "Ativo" (ordem alfabética), Linha 1 = "Vazio"
+        light_expected = {
+            1: ("#1d4ed8", QFont.Weight.DemiBold),
+            2: ("#b45309", QFont.Weight.DemiBold),
+            3: ("#15803d", QFont.Weight.DemiBold),
+            4: ("#18181b", QFont.Weight.Medium),
+        }
+        for col, (hex_color, weight) in light_expected.items():
+            active_item = widget.deck_table.item(0, col)
+            zero_item = widget.deck_table.item(1, col)
+            assert active_item is not None and zero_item is not None
+            self.assertEqual(active_item.font().pixelSize(), 14)
+            self.assertEqual(active_item.font().weight(), weight)
+            self.assertEqual(active_item.foreground().color().name().lower(), hex_color)
+            self.assertEqual(zero_item.font().pixelSize(), 14)
+            self.assertEqual(zero_item.font().weight(), QFont.Weight.Normal)
+            self.assertEqual(zero_item.foreground().color().name().lower(), "#71717a")
+
+        # Tema escuro
+        widget.apply_theme(theme.palette(theme.DARK))
+        self._app.processEvents()
+
+        dark_expected = {
+            1: "#60a5fa",
+            2: "#fbbf24",
+            3: "#4ade80",
+            4: "#f4f4f5",
+        }
+        for col, hex_color in dark_expected.items():
+            active_item = widget.deck_table.item(0, col)
+            zero_item = widget.deck_table.item(1, col)
+            assert active_item is not None and zero_item is not None
+            self.assertEqual(active_item.foreground().color().name().lower(), hex_color)
+            self.assertEqual(zero_item.foreground().color().name().lower(), "#a1a1aa")
+
 
 class CardFormattingTests(unittest.TestCase):
     def test_detection_escaping_markdown_lists_code_and_cloze(self) -> None:
