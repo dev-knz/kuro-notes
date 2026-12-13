@@ -542,20 +542,30 @@ def _parse_delimited_content(text: str, path: Path) -> ImportPreview:
     return ImportPreview(path=path, format=fmt, decks=decks, skipped_invalid=skipped_invalid)
 
 
+def _decode_text_bytes(raw: bytes) -> str:
+    """Decodifica bytes de texto tentando UTF-8 (com BOM) e fazendo fallback para cp1252/latin-1."""
+    for encoding in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1", errors="replace")
+
+
 def parse_import_file(path: Path | str) -> ImportPreview:
     """Lê e valida um arquivo `.json`, `.csv` ou `.txt` para importação de flashcards."""
     src = Path(path).expanduser()
     if not src.is_file():
         raise FlashcardStoreError("Arquivo selecionado não encontrado.")
     try:
-        text = src.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise FlashcardStoreError(
-            "Não foi possível ler o arquivo como UTF-8. Salve-o em UTF-8 e tente novamente."
-        ) from exc
+        raw_bytes = src.read_bytes()
     except OSError as exc:
         raise FlashcardStoreError(f"Erro ao ler o arquivo: {exc}") from exc
 
+    if not raw_bytes:
+        raise FlashcardStoreError("O arquivo selecionado está vazio.")
+
+    text = _decode_text_bytes(raw_bytes)
     if not text.strip():
         raise FlashcardStoreError("O arquivo selecionado está vazio.")
 
