@@ -5,8 +5,10 @@ from __future__ import annotations
 import csv
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -15,6 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from mdnotes.flashcards.scheduler import (
     DEFAULT_EASE_FACTOR,
+    STATE_LEARNING,
     STATE_NEW,
     STATE_REVIEW,
     Rating,
@@ -27,6 +30,77 @@ from mdnotes.flashcards.transfer import (
     import_decks,
     parse_import_file,
 )
+
+
+def _build_synthetic_apkg(
+    target_path: Path,
+    *,
+    crt: int,
+    decks: dict[str, dict[str, object]],
+    notes: list[tuple[int, str, str]],
+    cards: list[tuple[int, int, int, int, int, int, int, int, int, int]],
+    db_member_name: str = "collection.anki21",
+    include_legacy_stub: bool = False,
+) -> Path:
+    """Cria um pacote `.apkg` sintético (ZIP + SQLite) compatível com Anki.
+
+    `notes`: lista de `(nid, flds, tags)`
+    `cards`: lista de `(cid, nid, did, type, queue, due, ivl, factor, reps, lapses)`
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_file = Path(tmpdir) / db_member_name
+        conn = sqlite3.connect(str(db_file))
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE col (
+                    id INTEGER PRIMARY KEY,
+                    crt INTEGER NOT NULL,
+                    decks TEXT NOT NULL
+                );
+                CREATE TABLE notes (
+                    id INTEGER PRIMARY KEY,
+                    flds TEXT NOT NULL,
+                    tags TEXT NOT NULL
+                );
+                CREATE TABLE cards (
+                    id INTEGER PRIMARY KEY,
+                    nid INTEGER NOT NULL,
+                    did INTEGER NOT NULL,
+                    type INTEGER NOT NULL,
+                    queue INTEGER NOT NULL,
+                    due INTEGER NOT NULL,
+                    ivl INTEGER NOT NULL,
+                    factor INTEGER NOT NULL,
+                    reps INTEGER NOT NULL,
+                    lapses INTEGER NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                "INSERT INTO col (id, crt, decks) VALUES (1, ?, ?)",
+                (crt, json.dumps(decks, ensure_ascii=False)),
+            )
+            conn.executemany(
+                "INSERT INTO notes (id, flds, tags) VALUES (?, ?, ?)",
+                notes,
+            )
+            conn.executemany(
+                """
+                INSERT INTO cards (id, nid, did, type, queue, due, ivl, factor, reps, lapses)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                cards,
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        with zipfile.ZipFile(target_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.write(db_file, arcname=db_member_name)
+            if include_legacy_stub and db_member_name != "collection.anki2":
+                zf.writestr("collection.anki2", b"stub-not-used")
+    return target_path
 
 
 class FlashcardsTransferTests(unittest.TestCase):
@@ -360,6 +434,139 @@ class FlashcardsTransferTests(unittest.TestCase):
         with self.assertRaises(FlashcardStoreError):
             import_decks(self.dst_store, missing)
 
+        bad_apkg = self.root / "corrompido.apkg"
+        bad_apkg.write_bytes(b"not a zip file")
+        with self.assertRaises(FlashcardStoreError):
+            parse_import_file(bad_apkg)
+
+        empty_zip = self.root / "sem_db.apkg"
+        with zipfile.ZipFile(empty_zip, "w") as zf:
+            zf.writestr("media", "{}")
+        with self.assertRaises(FlashcardStoreError):
+            parse_import_file(empty_zip)
+
+    def test_apkg_import_preserves_content_html_subdecks_and_scheduling(self) -> None:
+        crt_dt = datetime(2026, 11, 1, 0, 0, 0, tzinfo=timezone.utc)
+        crt_ts = int(crt_dt.timestamp())
+        apkg_path = _build_synthetic_apkg(
+            self.root / "ciencias.apkg",
+            crt=crt_ts,
+            decks={
+                "10": {"id": 10, "name": "Ciências::Biologia"},
+                "20": {"id": 20, "name": "Química"},
+            },
+            notes=[
+                (
+                    101,
+                    "<div>O que é <b>mitose</b>?</div><div>Resumo&nbsp;rápido</div>"
+                    "\x1f<p>Divisão celular equacional.<br>Mantém 2n &amp; idêntica.</p>",
+                    " biologia celular ",
+                ),
+                (
+                    102,
+                    "Qual a organela da respiração celular?\x1fMitocôndria",
+                    " bio ",
+                ),
+                (
+                    103,
+                    "Símbolo do sódio?\x1fNa",
+                    " tabela_periodica ",
+                ),
+            ],
+            cards=[
+                # Review card: type=2, queue=2, due=45 dias após crt, ivl=14, factor=2650 (2.65), reps=5, lapses=1
+                (1001, 101, 10, 2, 2, 45, 14, 2650, 5, 1),
+                # Learning card: type=1, queue=1, ivl=-600 (-10 min), factor=2500, reps=1, lapses=0
+                (1002, 102, 10, 1, 1, 1765000000, -600, 2500, 1, 0),
+                # New card: type=0, queue=0, ivl=0, factor=0, reps=0, lapses=0
+                (1003, 103, 20, 0, 0, 1, 0, 0, 0, 0),
+            ],
+            db_member_name="collection.anki21",
+            include_legacy_stub=True,
+        )
+
+        preview = parse_import_file(apkg_path)
+        self.assertEqual(preview.format, "apkg")
+        self.assertEqual(preview.card_count, 3)
+        self.assertEqual(preview.deck_names, ("Ciências / Biologia", "Química"))
+
+        res = import_decks(self.dst_store, apkg_path, now=self.now)
+        self.assertEqual(res.imported, 3)
+        self.assertEqual(set(res.decks_created), {"Ciências / Biologia", "Química"})
+
+        bio_deck = self.dst_store.get_deck_by_name("Ciências / Biologia", now=self.now)
+        chem_deck = self.dst_store.get_deck_by_name("Química", now=self.now)
+        assert bio_deck is not None and chem_deck is not None
+
+        bio_cards = self.dst_store.list_cards(deck_id=bio_deck.id)
+        self.assertEqual(len(bio_cards), 2)
+
+        # Card em revisão: HTML limpo + datas e metadados SM-2 preservados
+        c_rev = bio_cards[0]
+        self.assertEqual(c_rev.front, "O que é mitose?\nResumo rápido")
+        self.assertEqual(c_rev.back, "Divisão celular equacional.\nMantém 2n & idêntica.")
+        self.assertEqual(c_rev.tags, "biologia, celular")
+        self.assertEqual(c_rev.state, STATE_REVIEW)
+        self.assertEqual(c_rev.interval, 14.0)
+        self.assertAlmostEqual(c_rev.ease_factor, 2.65, places=4)
+        self.assertEqual(c_rev.repetitions, 5)
+        self.assertEqual(c_rev.lapses, 1)
+        self.assertEqual(c_rev.due_at, crt_dt + timedelta(days=45))
+
+        # Card em aprendizagem: estado learning e vencimento em now
+        c_learn = bio_cards[1]
+        self.assertEqual(c_learn.state, STATE_LEARNING)
+        self.assertAlmostEqual(c_learn.interval, 600.0 / 86400.0, places=5)
+        self.assertEqual(c_learn.due_at, self.now)
+
+        # Card novo em outro baralho
+        chem_cards = self.dst_store.list_cards(deck_id=chem_deck.id)
+        self.assertEqual(len(chem_cards), 1)
+        c_new = chem_cards[0]
+        self.assertEqual(c_new.front, "Símbolo do sódio?")
+        self.assertEqual(c_new.back, "Na")
+        self.assertEqual(c_new.state, STATE_NEW)
+        self.assertEqual(c_new.ease_factor, DEFAULT_EASE_FACTOR)
+        self.assertEqual(c_new.interval, 0.0)
+        self.assertEqual(c_new.due_at, self.now)
+
+    def test_apkg_legacy_anki2_and_zip_magic_detection(self) -> None:
+        crt_dt = datetime(2026, 10, 1, 0, 0, 0, tzinfo=timezone.utc)
+        # Extensão .zip mas assinatura PK\x03\x04 com collection.anki2
+        zip_path = _build_synthetic_apkg(
+            self.root / "legado.zip",
+            crt=int(crt_dt.timestamp()),
+            decks={"1": {"id": 1, "name": "História"}},
+            notes=[(1, "Descobrimento do Brasil?\x1f1500", "brasil")],
+            cards=[(1, 1, 1, 2, 2, 10, 6, 2500, 2, 0)],
+            db_member_name="collection.anki2",
+        )
+
+        res = import_decks(self.dst_store, zip_path, now=self.now)
+        self.assertEqual(res.imported, 1)
+        deck = self.dst_store.get_deck_by_name("História", now=self.now)
+        assert deck is not None
+        cards = self.dst_store.list_cards(deck_id=deck.id)
+        self.assertEqual(cards[0].due_at, crt_dt + timedelta(days=10))
+        self.assertEqual(cards[0].interval, 6.0)
+
+    def test_text_import_fallback_cp1252_windows_encoding(self) -> None:
+        win_csv = self.root / "Acentuacao.csv"
+        raw_text = (
+            "front;back;tags\n"
+            "O que é coração?;Órgão muscular — bombeia sangue;anatomia, ação\n"
+        )
+        win_csv.write_bytes(raw_text.encode("cp1252"))
+
+        res = import_decks(self.dst_store, win_csv, now=self.now)
+        self.assertEqual(res.imported, 1)
+        deck = self.dst_store.get_deck_by_name("Acentuacao", now=self.now)
+        assert deck is not None
+        cards = self.dst_store.list_cards(deck_id=deck.id)
+        self.assertEqual(cards[0].front, "O que é coração?")
+        self.assertEqual(cards[0].back, "Órgão muscular — bombeia sangue")
+        self.assertEqual(cards[0].tags, "anatomia, ação")
+
 
 class FlashcardsImportExportUITests(unittest.TestCase):
     @classmethod
@@ -469,6 +676,55 @@ class FlashcardsImportExportUITests(unittest.TestCase):
         self.assertFalse(widget.toast_frame.isHidden())
         self.assertIn("1 card importado", widget.toast_message)
         self.assertIn("1 duplicata ignorada", widget.toast_message)
+
+    def test_widget_import_apkg_flow(self) -> None:
+        from PySide6.QtWidgets import QMainWindow
+
+        from mdnotes import theme
+        from mdnotes.flashcards import FlashcardsWidget
+
+        crt_dt = datetime(2026, 11, 10, 0, 0, 0, tzinfo=timezone.utc)
+        apkg_file = _build_synthetic_apkg(
+            self.root / "redes.apkg",
+            crt=int(crt_dt.timestamp()),
+            decks={"5": {"id": 5, "name": "Computação::Redes"}},
+            notes=[(1, "Porta padrão HTTPS?\x1f443", "redes tcp")],
+            cards=[(1, 1, 5, 2, 2, 20, 7, 2500, 3, 0)],
+        )
+
+        host = QMainWindow()
+        host.resize(1100, 720)
+        widget = FlashcardsWidget(workspace=self.ws, parent=host)
+        self._widgets.extend([widget, host])
+        host.setCentralWidget(widget)
+        widget.apply_theme(theme.palette(theme.LIGHT))
+        host.show()
+        self._app.processEvents()
+
+        with patch(
+            "mdnotes.flashcards.widget.QFileDialog.getOpenFileName",
+            return_value=(str(apkg_file), "Pacote Anki (*.apkg)"),
+        ) as mock_dialog:
+            widget.prompt_import_decks()
+        self._app.processEvents()
+
+        # Garante que o filtro do diálogo aceita *.apkg
+        filter_arg = mock_dialog.call_args.args[3]
+        self.assertIn("*.apkg", filter_arg)
+
+        self.assertTrue(widget.overlay.is_open)
+        self.assertIn("APKG", widget.overlay.import_summary_label.text())
+        self.assertTrue(widget.overlay.submit_import())
+        self._app.processEvents()
+
+        deck = widget.store.get_deck_by_name("Computação / Redes")
+        self.assertIsNotNone(deck)
+        assert deck is not None
+        cards = widget.store.list_cards(deck_id=deck.id)
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0].front, "Porta padrão HTTPS?")
+        self.assertEqual(cards[0].due_at, crt_dt + timedelta(days=20))
+        self.assertIn("1 card importado", widget.toast_message)
 
 
 if __name__ == "__main__":
