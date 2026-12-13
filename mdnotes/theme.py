@@ -993,23 +993,23 @@ QLabel#FlashcardsTagBadge {{
     font-size: 11px;
 }}
 QLabel#FlashcardsCountNew {{
-    color: {'#6fa0d1' if p.name == DARK else '#3f6f9f'};
+    color: {'#60a5fa' if p.name == DARK else '#1d4ed8'};
     font-family: {MONO_FONT};
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#FlashcardsCountLearn {{
-    color: {'#d99a4e' if p.name == DARK else '#c07a2c'};
+    color: {'#fbbf24' if p.name == DARK else '#b45309'};
     font-family: {MONO_FONT};
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#FlashcardsCountReview {{
-    color: {'#63ab8f' if p.name == DARK else '#3f846b'};
+    color: {'#4ade80' if p.name == DARK else '#15803d'};
     font-family: {MONO_FONT};
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     background: transparent;
 }}

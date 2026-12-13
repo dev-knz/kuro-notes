@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QPixmap
+from PySide6.QtGui import QColor, QFont, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -266,7 +266,16 @@ class FlashcardsWidget(QWidget):
         header = self.deck_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in (1, 2, 3, 4):
-            header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            self.deck_table.setColumnWidth(col, 92)
+            hdr_item = self.deck_table.horizontalHeaderItem(col)
+            if hdr_item is not None:
+                hdr_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        baralho_hdr = self.deck_table.horizontalHeaderItem(0)
+        if baralho_hdr is not None:
+            baralho_hdr.setTextAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self.deck_table.setColumnWidth(5, 250)
 
@@ -634,31 +643,36 @@ class FlashcardsWidget(QWidget):
         self.deck_table.show()
 
         is_dark = self._palette is not None and self._palette.name == DARK
-        col_new = QColor("#6fa0d1" if is_dark else "#3f6f9f")
-        col_learn = QColor("#d99a4e" if is_dark else "#c07a2c")
-        col_rev = QColor("#63ab8f" if is_dark else "#3f846b")
+        col_new = QColor("#60a5fa" if is_dark else "#1d4ed8")
+        col_learn = QColor("#fbbf24" if is_dark else "#b45309")
+        col_rev = QColor("#4ade80" if is_dark else "#15803d")
+        col_total = QColor("#f4f4f5" if is_dark else "#18181b")
+        col_zero = QColor("#a1a1aa" if is_dark else "#71717a")
         col_muted = QColor(self._palette.muted if self._palette else "#8f8e8a")
-        mono_font = create_mono_font(pixel_size=12)
+
+        font_active = create_mono_font(pixel_size=14, weight=QFont.Weight.DemiBold)
+        font_total = create_mono_font(pixel_size=14, weight=QFont.Weight.Medium)
+        font_zero = create_mono_font(pixel_size=14, weight=QFont.Weight.Normal)
 
         for row_idx, deck in enumerate(self._decks):
             self.deck_table.insertRow(row_idx)
-            self.deck_table.setRowHeight(row_idx, 44)
+            self.deck_table.setRowHeight(row_idx, 46)
 
             name_item = QTableWidgetItem(deck.name)
             name_item.setData(Qt.ItemDataRole.UserRole, deck.id)
             self.deck_table.setItem(row_idx, 0, name_item)
 
             counts = (
-                (1, deck.new_count, col_new),
-                (2, deck.learning_count, col_learn),
-                (3, deck.review_count, col_rev),
-                (4, deck.total_count, col_muted),
+                (1, deck.new_count, col_new, font_active),
+                (2, deck.learning_count, col_learn, font_active),
+                (3, deck.review_count, col_rev, font_active),
+                (4, deck.total_count, col_total, font_total),
             )
-            for col_idx, value, fg in counts:
+            for col_idx, value, fg, active_font in counts:
                 item = QTableWidgetItem(str(value))
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                item.setFont(mono_font)
-                item.setForeground(fg if value > 0 else col_muted)
+                item.setFont(active_font if value > 0 else font_zero)
+                item.setForeground(fg if value > 0 else col_zero)
                 self.deck_table.setItem(row_idx, col_idx, item)
 
             # Ações da linha: Estudar + Gerenciar cards + Exportar + Renomear + Excluir
