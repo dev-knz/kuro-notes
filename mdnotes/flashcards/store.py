@@ -11,7 +11,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 from .scheduler import (
+    CARD_STATES,
     DEFAULT_EASE_FACTOR,
+    MIN_EASE_FACTOR,
     STATE_LEARNING,
     STATE_NEW,
     STATE_RELEARNING,
@@ -573,6 +575,51 @@ class FlashcardStore:
             total_count=int(r["total_count"]),
         )
 
+    def get_deck_by_name(
+        self,
+        name: str,
+        *,
+        now: datetime | None = None,
+        learn_ahead_minutes: int = 20,
+    ) -> Deck | None:
+        """Busca um baralho pelo nome exato (após strip)."""
+        if self._conn is None:
+            return None
+        cleaned = name.strip()
+        if not cleaned:
+            return None
+        row = self._conn.execute(
+            "SELECT id FROM decks WHERE name = ?",
+            (cleaned,),
+        ).fetchone()
+        if row is None:
+            return None
+        return self.get_deck(
+            int(row["id"]),
+            now=now,
+            learn_ahead_minutes=learn_ahead_minutes,
+        )
+
+    def find_card_by_front(self, deck_id: int, front: str) -> Card | None:
+        """Retorna o primeiro cartão no baralho com a frente exatamente igual (após strip)."""
+        if self._conn is None:
+            return None
+        cleaned = front.strip()
+        if not cleaned:
+            return None
+        row = self._conn.execute(
+            """
+            SELECT c.*, d.name AS deck_name
+            FROM cards c
+            JOIN decks d ON d.id = c.deck_id
+            WHERE c.deck_id = ? AND c.front = ?
+            ORDER BY c.id ASC
+            LIMIT 1
+            """,
+            (int(deck_id), cleaned),
+        ).fetchone()
+        return self._row_to_card(row) if row is not None else None
+
     # ------------------------------------------------------------------ #
     # CRUD de Cartões e Fila de Revisão                                  #
     # ------------------------------------------------------------------ #
@@ -586,6 +633,7 @@ class FlashcardStore:
         *,
         front_image: str = "",
         back_image: str = "",
+        schedule: ScheduleState | None = None,
         now: datetime | None = None,
     ) -> Card:
         conn = self._require_conn()
@@ -597,8 +645,27 @@ class FlashcardStore:
             raise FlashcardStoreError("A frente do card não pode ficar vazia.")
         if not b and not b_img:
             raise FlashcardStoreError("O verso do card não pode ficar vazio.")
-        stamp = _to_iso(ensure_utc(now))
+        ref = ensure_utc(now)
+        stamp = _to_iso(ref)
         norm_tags = _normalize_tags(tags)
+
+        if schedule is None:
+            state = STATE_NEW
+            step = 0
+            ease_factor = DEFAULT_EASE_FACTOR
+            interval = 0.0
+            repetitions = 0
+            lapses = 0
+            due_iso = stamp
+        else:
+            state = schedule.state if schedule.state in CARD_STATES else STATE_NEW
+            step = max(0, int(schedule.step))
+            ease_factor = max(MIN_EASE_FACTOR, float(schedule.ease_factor))
+            interval = max(0.0, float(schedule.interval))
+            repetitions = max(0, int(schedule.repetitions))
+            lapses = max(0, int(schedule.lapses))
+            due_iso = _to_iso(ensure_utc(schedule.due_at if schedule.due_at is not None else ref))
+
         try:
             cur = conn.execute(
                 """
@@ -607,7 +674,7 @@ class FlashcardStore:
                     ease_factor, interval, repetitions, lapses,
                     due_at, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0.0, 0, 0, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     int(deck_id),
@@ -616,9 +683,13 @@ class FlashcardStore:
                     f_img,
                     b_img,
                     norm_tags,
-                    STATE_NEW,
-                    DEFAULT_EASE_FACTOR,
-                    stamp,
+                    state,
+                    step,
+                    ease_factor,
+                    interval,
+                    repetitions,
+                    lapses,
+                    due_iso,
                     stamp,
                     stamp,
                 ),
@@ -640,6 +711,7 @@ class FlashcardStore:
         *,
         front_image: str | None = None,
         back_image: str | None = None,
+        schedule: ScheduleState | None = None,
         now: datetime | None = None,
     ) -> Card:
         conn = self._require_conn()
@@ -661,7 +733,8 @@ class FlashcardStore:
             raise FlashcardStoreError("O verso do card não pode ficar vazio.")
         new_tags = existing.tags if tags is None else _normalize_tags(tags)
         new_deck_id = existing.deck_id if deck_id is None else int(deck_id)
-        stamp = _to_iso(ensure_utc(now))
+        ref = ensure_utc(now)
+        stamp = _to_iso(ref)
 
         replaced_images: list[str] = []
         if existing.front_image and existing.front_image != new_front_image:
@@ -670,24 +743,61 @@ class FlashcardStore:
             replaced_images.append(existing.back_image)
 
         try:
-            conn.execute(
-                """
-                UPDATE cards
-                SET deck_id = ?, front = ?, back = ?, front_image = ?, back_image = ?,
-                    tags = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    new_deck_id,
-                    new_front,
-                    new_back,
-                    new_front_image,
-                    new_back_image,
-                    new_tags,
-                    stamp,
-                    int(card_id),
-                ),
-            )
+            if schedule is None:
+                conn.execute(
+                    """
+                    UPDATE cards
+                    SET deck_id = ?, front = ?, back = ?, front_image = ?, back_image = ?,
+                        tags = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        new_deck_id,
+                        new_front,
+                        new_back,
+                        new_front_image,
+                        new_back_image,
+                        new_tags,
+                        stamp,
+                        int(card_id),
+                    ),
+                )
+            else:
+                state = schedule.state if schedule.state in CARD_STATES else STATE_NEW
+                step = max(0, int(schedule.step))
+                ease_factor = max(MIN_EASE_FACTOR, float(schedule.ease_factor))
+                interval = max(0.0, float(schedule.interval))
+                repetitions = max(0, int(schedule.repetitions))
+                lapses = max(0, int(schedule.lapses))
+                due_iso = _to_iso(
+                    ensure_utc(schedule.due_at if schedule.due_at is not None else ref)
+                )
+                conn.execute(
+                    """
+                    UPDATE cards
+                    SET deck_id = ?, front = ?, back = ?, front_image = ?, back_image = ?,
+                        tags = ?, state = ?, step = ?, ease_factor = ?, interval = ?,
+                        repetitions = ?, lapses = ?, due_at = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        new_deck_id,
+                        new_front,
+                        new_back,
+                        new_front_image,
+                        new_back_image,
+                        new_tags,
+                        state,
+                        step,
+                        ease_factor,
+                        interval,
+                        repetitions,
+                        lapses,
+                        due_iso,
+                        stamp,
+                        int(card_id),
+                    ),
+                )
             conn.commit()
         except sqlite3.IntegrityError as exc:
             raise FlashcardStoreError("Baralho de destino não existe.") from exc
