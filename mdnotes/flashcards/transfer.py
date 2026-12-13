@@ -1,23 +1,29 @@
-"""Importação e exportação de baralhos/flashcards em JSON (backup completo) e CSV/TXT (Anki)."""
+"""Importação e exportação de baralhos/flashcards em JSON (backup completo), CSV/TXT e Anki (.apkg)."""
 
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
 import math
 import os
 import re
+import sqlite3
+import tempfile
+import zipfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from .scheduler import (
     CARD_STATES,
+    DEFAULT_EASE_FACTOR,
     MIN_EASE_FACTOR,
     STATE_LEARNING,
     STATE_NEW,
+    STATE_RELEARNING,
     STATE_REVIEW,
     ScheduleState,
     ensure_utc,
@@ -542,6 +548,299 @@ def _parse_delimited_content(text: str, path: Path) -> ImportPreview:
     return ImportPreview(path=path, format=fmt, decks=decks, skipped_invalid=skipped_invalid)
 
 
+_ZIP_MAGIC = b"PK\x03\x04"
+
+_RE_STYLE_SCRIPT = re.compile(r"<(style|script)\b[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+_RE_BR_TAG = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_RE_BLOCK_BOUNDARY = re.compile(
+    r"</(?:div|p|li|tr|h[1-6]|blockquote)>\s*<(?:div|p|li|tr|h[1-6]|blockquote)\b[^>]*>",
+    re.IGNORECASE,
+)
+_RE_BLOCK_CLOSE = re.compile(r"</(?:div|p|li|tr|h[1-6]|blockquote)>", re.IGNORECASE)
+_RE_BLOCK_OPEN = re.compile(r"<(?:div|p|li|tr|h[1-6]|blockquote)\b[^>]*>", re.IGNORECASE)
+_RE_ANY_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+def _clean_anki_html(raw: str) -> str:
+    """Converte HTML básico de campos do Anki em texto legível com quebras de linha limpas."""
+    if not raw:
+        return ""
+    text = _RE_STYLE_SCRIPT.sub("", raw)
+    text = _RE_BLOCK_BOUNDARY.sub("\n", text)
+    text = _RE_BR_TAG.sub("\n", text)
+    text = _RE_BLOCK_CLOSE.sub("\n", text)
+    text = _RE_BLOCK_OPEN.sub("\n", text)
+    text = _RE_ANY_HTML_TAG.sub("", text)
+    text = html.unescape(text).replace("\xa0", " ").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [line.strip() for line in text.split("\n")]
+    cleaned = "\n".join(lines)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def _clean_anki_deck_name(raw_name: str, fallback: str) -> str:
+    """Normaliza nome de baralho do Anki removendo separadores `::` / `\\x1f` de sub-baralhos."""
+    normalized = (raw_name or "").replace("\x1f", "::")
+    parts = [part.strip() for part in normalized.split("::") if part.strip()]
+    return " / ".join(parts) if parts else fallback
+
+
+def _decompress_zstd(raw: bytes) -> bytes | None:
+    """Tenta descomprimir dados zstd (`collection.anki21b`) usando stdlib (3.14+) ou zstandard."""
+    try:
+        from compression import zstd as stdlib_zstd  # type: ignore[import-not-found]
+
+        return stdlib_zstd.decompress(raw)
+    except Exception:
+        pass
+    try:
+        import zstandard  # type: ignore[import-not-found]
+
+        return zstandard.ZstdDecompressor().decompress(raw)
+    except Exception:
+        return None
+
+
+def _extract_apkg_sqlite_bytes(zf: zipfile.ZipFile) -> bytes:
+    """Extrai o banco SQLite interno de um pacote `.apkg` priorizando o formato mais recente."""
+    names = set(zf.namelist())
+
+    # 1. Anki 2.1 sem compressão (preferido sobre o stub collection.anki2)
+    if "collection.anki21" in names:
+        return zf.read("collection.anki21")
+
+    # 2. Anki 23.10+ comprimido com zstd (se disponível no ambiente)
+    if "collection.anki21b" in names:
+        decompressed = _decompress_zstd(zf.read("collection.anki21b"))
+        if decompressed is not None:
+            return decompressed
+        if "collection.anki2" in names:
+            return zf.read("collection.anki2")
+        raise FlashcardStoreError(
+            "Este pacote .apkg usa formato compactado (collection.anki21b) não suportado neste ambiente. "
+            "Exporte novamente no Anki marcando a opção de compatibilidade com versões anteriores."
+        )
+
+    # 3. Anki 2.0 / 2.1 legado
+    if "collection.anki2" in names:
+        return zf.read("collection.anki2")
+
+    raise FlashcardStoreError(
+        "Pacote .apkg inválido: banco SQLite interno (collection.anki21/collection.anki2) não encontrado."
+    )
+
+
+def _load_anki_decks_map(conn: sqlite3.Connection, fallback: str) -> tuple[datetime | None, dict[int, str]]:
+    """Lê `col.crt` e o mapeamento `did -> nome do baralho` do banco SQLite do Anki."""
+    crt_dt: datetime | None = None
+    deck_names: dict[int, str] = {}
+
+    col_cols = {
+        str(row["name"]).lower()
+        for row in conn.execute("PRAGMA table_info(col)").fetchall()
+    }
+    if col_cols:
+        select_cols = ["crt"] if "crt" in col_cols else []
+        if "decks" in col_cols:
+            select_cols.append("decks")
+        if select_cols:
+            row = conn.execute(f"SELECT {', '.join(select_cols)} FROM col LIMIT 1").fetchone()
+            if row is not None:
+                if "crt" in col_cols and row["crt"] is not None:
+                    try:
+                        crt_ts = int(row["crt"])
+                        if crt_ts > 0:
+                            crt_dt = datetime.fromtimestamp(crt_ts, tz=timezone.utc)
+                    except (TypeError, ValueError, OSError):
+                        crt_dt = None
+                if "decks" in col_cols and row["decks"]:
+                    try:
+                        decks_json = json.loads(str(row["decks"]))
+                        if isinstance(decks_json, dict):
+                            for key, info in decks_json.items():
+                                if not isinstance(info, dict):
+                                    continue
+                                try:
+                                    did = int(key)
+                                except (TypeError, ValueError):
+                                    continue
+                                raw_name = str(info.get("name", "") or "")
+                                deck_names[did] = _clean_anki_deck_name(raw_name, fallback)
+                    except json.JSONDecodeError:
+                        pass
+
+    # Schema moderno (collection.anki21b): tabela `decks` separada
+    if not deck_names:
+        has_decks_tbl = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'decks'"
+        ).fetchone()
+        if has_decks_tbl is not None:
+            for row in conn.execute("SELECT id, name FROM decks").fetchall():
+                try:
+                    did = int(row["id"])
+                except (TypeError, ValueError):
+                    continue
+                deck_names[did] = _clean_anki_deck_name(str(row["name"] or ""), fallback)
+
+    return crt_dt, deck_names
+
+
+def _map_anki_schedule(
+    *,
+    card_type: int,
+    queue: int,
+    due: int,
+    ivl: int,
+    factor: int,
+    reps: int,
+    lapses: int,
+    crt_dt: datetime | None,
+) -> ScheduleState:
+    """Converte metadados da tabela `cards` do Anki para `ScheduleState` do tae-notes."""
+    ease = (
+        max(MIN_EASE_FACTOR, round(factor / 1000.0, 4))
+        if factor > 0
+        else DEFAULT_EASE_FACTOR
+    )
+    safe_reps = max(0, reps)
+    safe_lapses = max(0, lapses)
+
+    # Revisão (type=2 ou queue=2): due representa dias desde col.crt
+    if card_type == 2 or queue == 2:
+        interval_days = float(ivl) if ivl > 0 else 1.0
+        due_dt = (crt_dt + timedelta(days=int(due))) if crt_dt is not None else None
+        return ScheduleState(
+            state=STATE_REVIEW,
+            step=0,
+            ease_factor=ease,
+            interval=interval_days,
+            repetitions=safe_reps,
+            lapses=safe_lapses,
+            due_at=due_dt,
+        )
+
+    # Aprendizagem / reaprendizagem (type=1/3 ou queue=1/3)
+    if card_type in (1, 3) or queue in (1, 3):
+        state = STATE_RELEARNING if card_type == 3 else STATE_LEARNING
+        interval_days = abs(float(ivl)) / 86400.0 if ivl < 0 else float(max(0, ivl))
+        return ScheduleState(
+            state=state,
+            step=0,
+            ease_factor=ease,
+            interval=interval_days,
+            repetitions=safe_reps,
+            lapses=safe_lapses,
+            due_at=None,
+        )
+
+    # Novo (type=0)
+    return ScheduleState(
+        state=STATE_NEW,
+        step=0,
+        ease_factor=ease,
+        interval=0.0,
+        repetitions=0,
+        lapses=safe_lapses,
+        due_at=None,
+    )
+
+
+def _parse_apkg_file(src: Path) -> ImportPreview:
+    """Lê um pacote `.apkg` do Anki (ZIP + SQLite) preservando baralhos e agendamento."""
+    try:
+        with zipfile.ZipFile(src, "r") as zf:
+            db_bytes = _extract_apkg_sqlite_bytes(zf)
+    except zipfile.BadZipFile as exc:
+        raise FlashcardStoreError("Arquivo .apkg inválido ou corrompido.") from exc
+    except OSError as exc:
+        raise FlashcardStoreError(f"Não foi possível abrir o pacote .apkg: {exc}") from exc
+
+    fallback_name = src.stem.strip() or "Importado"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "collection.sqlite"
+        db_path.write_bytes(db_bytes)
+
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = sqlite3.connect(str(db_path))
+            conn.row_factory = sqlite3.Row
+
+            crt_dt, deck_names = _load_anki_decks_map(conn, fallback_name)
+
+            rows = conn.execute(
+                """
+                SELECT
+                    c.did,
+                    c.type,
+                    c.queue,
+                    c.due,
+                    c.ivl,
+                    c.factor,
+                    c.reps,
+                    c.lapses,
+                    n.flds,
+                    n.tags
+                FROM cards c
+                JOIN notes n ON n.id = c.nid
+                ORDER BY c.id ASC
+                """
+            ).fetchall()
+        except sqlite3.Error as exc:
+            raise FlashcardStoreError(
+                f"Não foi possível ler o banco interno do pacote .apkg: {exc}"
+            ) from exc
+        finally:
+            if conn is not None:
+                conn.close()
+
+    grouped: dict[str, list[ParsedCard]] = {}
+    deck_order: list[str] = []
+    skipped_invalid = 0
+
+    for row in rows:
+        raw_flds = str(row["flds"] or "")
+        parts = raw_flds.split("\x1f")
+        front = _clean_anki_html(parts[0]) if len(parts) >= 1 else ""
+        back = _clean_anki_html(parts[1]) if len(parts) >= 2 else ""
+
+        if not back and "{{c" in front:
+            back = front
+        if not front or not back:
+            skipped_invalid += 1
+            continue
+
+        raw_tags = str(row["tags"] or "")
+        tags = ", ".join(tok.strip() for tok in raw_tags.split() if tok.strip())
+
+        try:
+            did = int(row["did"])
+        except (TypeError, ValueError):
+            did = -1
+        deck_name = deck_names.get(did, fallback_name)
+
+        schedule = _map_anki_schedule(
+            card_type=int(row["type"] or 0),
+            queue=int(row["queue"] or 0),
+            due=int(row["due"] or 0),
+            ivl=int(row["ivl"] or 0),
+            factor=int(row["factor"] or 0),
+            reps=int(row["reps"] or 0),
+            lapses=int(row["lapses"] or 0),
+            crt_dt=crt_dt,
+        )
+
+        if deck_name not in grouped:
+            grouped[deck_name] = []
+            deck_order.append(deck_name)
+        grouped[deck_name].append(
+            ParsedCard(front=front, back=back, tags=tags, schedule=schedule)
+        )
+
+    decks = tuple(ParsedDeck(name=name, cards=tuple(grouped[name])) for name in deck_order)
+    return ImportPreview(path=src, format="apkg", decks=decks, skipped_invalid=skipped_invalid)
+
+
 def _decode_text_bytes(raw: bytes) -> str:
     """Decodifica bytes de texto tentando UTF-8 (com BOM) e fazendo fallback para cp1252/latin-1."""
     for encoding in ("utf-8-sig", "cp1252", "latin-1"):
@@ -553,7 +852,7 @@ def _decode_text_bytes(raw: bytes) -> str:
 
 
 def parse_import_file(path: Path | str) -> ImportPreview:
-    """Lê e valida um arquivo `.json`, `.csv` ou `.txt` para importação de flashcards."""
+    """Lê e valida um arquivo `.apkg`, `.json`, `.csv` ou `.txt` para importação de flashcards."""
     src = Path(path).expanduser()
     if not src.is_file():
         raise FlashcardStoreError("Arquivo selecionado não encontrado.")
@@ -565,11 +864,14 @@ def parse_import_file(path: Path | str) -> ImportPreview:
     if not raw_bytes:
         raise FlashcardStoreError("O arquivo selecionado está vazio.")
 
+    suffix = src.suffix.lower()
+    if suffix == ".apkg" or raw_bytes.startswith(_ZIP_MAGIC):
+        return _parse_apkg_file(src)
+
     text = _decode_text_bytes(raw_bytes)
     if not text.strip():
         raise FlashcardStoreError("O arquivo selecionado está vazio.")
 
-    suffix = src.suffix.lower()
     if suffix == ".json":
         return _parse_json_content(text, src)
     if suffix in (".csv", ".txt"):

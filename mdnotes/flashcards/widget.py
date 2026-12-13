@@ -203,7 +203,7 @@ class FlashcardsWidget(QWidget):
         self.import_btn.setObjectName("FlashcardsSecondaryBtn")
         self.import_btn.setIconSize(QSize(14, 14))
         self.import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.import_btn.setToolTip("Importar baralho (.json, .csv, .txt)")
+        self.import_btn.setToolTip("Importar baralho (.apkg, .json, .csv, .txt)")
         self.import_btn.clicked.connect(self.prompt_import_decks)
 
         self.export_btn = QPushButton("Exportar", page)
@@ -805,7 +805,11 @@ class FlashcardsWidget(QWidget):
             self,
             "Importar baralho",
             start_dir,
-            "Baralhos (*.json *.csv *.txt);;JSON (*.json);;CSV / Anki (*.csv *.txt);;Todos os arquivos (*)",
+            "Baralhos (*.apkg *.json *.csv *.txt);;"
+            "Pacote Anki (*.apkg);;"
+            "JSON (*.json);;"
+            "CSV / Anki (*.csv *.txt);;"
+            "Todos os arquivos (*)",
         )
         if not file_str:
             return
