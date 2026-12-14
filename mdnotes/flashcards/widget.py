@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from datetime import datetime
 from pathlib import Path
 
@@ -30,7 +31,7 @@ from ..theme import DARK, Palette, create_mono_font
 from .browser import CardBrowserWidget
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
-from .scheduler import RATING_LABELS, Rating, preview_intervals
+from .scheduler import RATING_LABELS, Rating, preview_intervals, shuffle_study_queue
 from .store import Card, Deck, FlashcardStore, FlashcardStoreError
 from .transfer import (
     export_decks,
@@ -115,7 +116,7 @@ class _CardImageLabel(QLabel):
 class FlashcardsWidget(QWidget):
     """Aba principal de Flashcards com visão de Baralhos e modo de Estudo SM-2."""
 
-    studyFinished = Signal(int)  # deck_id
+    studyFinished = Signal(int)  # deck_id (0 para sessão unificada)
 
     def __init__(
         self,
@@ -131,9 +132,13 @@ class FlashcardsWidget(QWidget):
         self._palette: Palette | None = None
         self._decks: list[Deck] = []
         self._active_deck_id: int | None = None
+        self._is_unified_study: bool = False
+        self._study_queue: list[int] = []
+        self._session_preserve_priority: bool = True
         self._current_card: Card | None = None
         self._answer_revealed: bool = False
         self._study_now: datetime | None = None  # opcional para testes determinísticos
+        self._study_rng: random.Random | None = None  # opcional para testes determinísticos
 
         self.overlay = FlashcardModalOverlay(self, store=self.store)
 
@@ -232,12 +237,21 @@ class FlashcardsWidget(QWidget):
         self.new_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_card_btn.clicked.connect(lambda: self.prompt_new_card())
 
+        self.study_due_btn = QPushButton("Estudar pendentes (0)", page)
+        self.study_due_btn.setObjectName("FlashcardsStudyDueBtn")
+        self.study_due_btn.setIconSize(QSize(13, 13))
+        self.study_due_btn.setEnabled(False)
+        self.study_due_btn.setCursor(Qt.CursorShape.ArrowCursor)
+        self.study_due_btn.setToolTip("Nenhum card pendente para estudar hoje")
+        self.study_due_btn.clicked.connect(lambda: self.start_unified_study())
+
         hdr.addLayout(title_col, 1)
         hdr.addWidget(self.import_btn)
         hdr.addWidget(self.export_btn)
         hdr.addWidget(self.browse_cards_btn)
         hdr.addWidget(self.new_deck_btn)
         hdr.addWidget(self.new_card_btn)
+        hdr.addWidget(self.study_due_btn)
         layout.addLayout(hdr)
 
         # Card principal com tabela de baralhos
@@ -360,10 +374,15 @@ class FlashcardsWidget(QWidget):
         inner_layout.setContentsMargins(28, 22, 28, 24)
         inner_layout.setSpacing(12)
 
-        # Cabeçalho discreto do cartão (Tags à esquerda + botão Editar (E) à direita)
+        # Cabeçalho discreto do cartão (Baralho de origem [sessão unificada] + Tags à esquerda + botão Editar (E) à direita)
         card_hdr = QHBoxLayout()
         card_hdr.setContentsMargins(0, 0, 0, 0)
         card_hdr.setSpacing(8)
+
+        self.card_deck_badge = QLabel("", card_inner)
+        self.card_deck_badge.setObjectName("FlashcardsDeckBadge")
+        self.card_deck_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.card_deck_badge.hide()
 
         self.card_tags_label = QLabel("", card_inner)
         self.card_tags_label.setObjectName("FlashcardsTagBadge")
@@ -379,6 +398,7 @@ class FlashcardsWidget(QWidget):
         self.edit_card_btn.setToolTip("Editar card atual  (E)")
         self.edit_card_btn.clicked.connect(self.prompt_edit_current_card)
 
+        card_hdr.addWidget(self.card_deck_badge, 0, Qt.AlignmentFlag.AlignLeft)
         card_hdr.addWidget(self.card_tags_label, 0, Qt.AlignmentFlag.AlignLeft)
         card_hdr.addStretch(1)
         card_hdr.addWidget(self.edit_card_btn, 0, Qt.AlignmentFlag.AlignRight)
@@ -526,6 +546,10 @@ class FlashcardsWidget(QWidget):
         return self.stack.currentWidget() is self.study_page
 
     @property
+    def is_unified_study(self) -> bool:
+        return self.is_studying and self._is_unified_study
+
+    @property
     def is_browsing(self) -> bool:
         return self.stack.currentWidget() is self.browser_page
 
@@ -534,6 +558,8 @@ class FlashcardsWidget(QWidget):
         self.overlay.dismiss()
         self.store.set_workspace(workspace)
         self._active_deck_id = None
+        self._is_unified_study = False
+        self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
         self.stack.setCurrentWidget(self.decks_page)
@@ -592,6 +618,8 @@ class FlashcardsWidget(QWidget):
     def show_decks(self) -> None:
         self.overlay.dismiss()
         self._active_deck_id = None
+        self._is_unified_study = False
+        self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
         self.stack.setCurrentWidget(self.decks_page)
@@ -602,6 +630,8 @@ class FlashcardsWidget(QWidget):
         """Abre a tela de gerenciamento de cards (opcionalmente filtrada por baralho)."""
         self.overlay.dismiss()
         self._active_deck_id = None
+        self._is_unified_study = False
+        self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
         self.browser_page.open_for_deck(deck_id)
@@ -616,7 +646,7 @@ class FlashcardsWidget(QWidget):
         ref = now if now is not None else self._study_now
         self._decks = self.store.list_decks(now=ref)
         self._populate_deck_table()
-        if self.is_studying and self._active_deck_id is not None:
+        if self.is_studying and (self._is_unified_study or self._active_deck_id is not None):
             self._load_next_card(now=ref)
         elif self.is_browsing:
             self.browser_page.refresh()
@@ -625,6 +655,27 @@ class FlashcardsWidget(QWidget):
     # Tabela de baralhos                                                 #
     # ------------------------------------------------------------------ #
 
+    def _update_study_due_button(self) -> None:
+        has_workspace = self.store.workspace is not None
+        total_due = sum(deck.due_total for deck in self._decks) if has_workspace else 0
+        enabled = has_workspace and total_due > 0
+        self.study_due_btn.setText(f"Estudar pendentes ({total_due})")
+        self.study_due_btn.setEnabled(enabled)
+        self.study_due_btn.setCursor(
+            Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor
+        )
+        self.study_due_btn.setToolTip(
+            "Estudar todos os cards pendentes de hoje em ordem embaralhada"
+            if enabled
+            else "Nenhum card pendente para estudar hoje"
+        )
+        is_dark = self._palette is not None and self._palette.name == DARK
+        if enabled:
+            icon_color = "#93c5fd" if is_dark else "#1d4ed8"
+        else:
+            icon_color = "#7c7c78" if is_dark else "#8c8b86"
+        self.study_due_btn.setIcon(icons.icon("play", icon_color))
+
     def _populate_deck_table(self) -> None:
         has_workspace = self.store.workspace is not None
         self.import_btn.setEnabled(has_workspace)
@@ -632,6 +683,7 @@ class FlashcardsWidget(QWidget):
         self.browse_cards_btn.setEnabled(has_workspace)
         self.new_deck_btn.setEnabled(has_workspace)
         self.new_card_btn.setEnabled(has_workspace and bool(self._decks))
+        self._update_study_due_button()
 
         self.deck_table.setRowCount(0)
         if not self._decks:
@@ -1048,12 +1100,117 @@ class FlashcardsWidget(QWidget):
         deck = self.store.get_deck(deck_id, now=now or self._study_now)
         if deck is None:
             return
+        self._is_unified_study = False
+        self._study_queue = []
         self._active_deck_id = deck_id
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=now or self._study_now)
         self.setFocus()
 
-    def _load_next_card(self, *, now: datetime | None = None) -> None:
+    def start_unified_study(
+        self,
+        *,
+        now: datetime | None = None,
+        rng: random.Random | None = None,
+        preserve_priority: bool = True,
+    ) -> None:
+        """Inicia uma sessão unificada e embaralhada com todos os cards pendentes de todos os baralhos."""
+        if self.store.workspace is None:
+            return
+        ref = now if now is not None else self._study_now
+        use_rng = rng if rng is not None else self._study_rng
+        due = self.store.get_all_due_cards(
+            now=ref,
+            learn_ahead_minutes=0,
+            shuffle=True,
+            preserve_priority=preserve_priority,
+            rng=use_rng,
+        )
+        if not due:
+            due = self.store.get_all_due_cards(
+                now=ref,
+                learn_ahead_minutes=STUDY_LEARN_AHEAD_MINUTES,
+                shuffle=True,
+                preserve_priority=preserve_priority,
+                rng=use_rng,
+            )
+        if not due:
+            self.refresh(now=ref)
+            return
+
+        self._is_unified_study = True
+        self._active_deck_id = None
+        self._session_preserve_priority = preserve_priority
+        self._study_queue = [card.id for card in due]
+        self.stack.setCurrentWidget(self.study_page)
+        self._load_next_card(now=ref, rng=use_rng)
+        self.setFocus()
+
+    def _load_next_unified_card(
+        self,
+        *,
+        now: datetime | None = None,
+        rng: random.Random | None = None,
+    ) -> None:
+        ref = now if now is not None else self._study_now
+        use_rng = rng if rng is not None else self._study_rng
+        decks = self.store.list_decks(now=ref)
+        self._decks = decks
+        total_new = sum(d.new_count for d in decks)
+        total_learn = sum(d.learning_count for d in decks)
+        total_review = sum(d.review_count for d in decks)
+
+        self.study_deck_label.setText("Estudar pendentes")
+        self.study_new_label.setText(f"Novos: {total_new}")
+        self.study_learn_label.setText(f"Aprender: {total_learn}")
+        self.study_review_label.setText(f"Revisar: {total_review}")
+
+        # Prioriza cartões vencidos agora; se não houver, usa a janela learn-ahead
+        due_pool = self.store.get_all_due_cards(now=ref, learn_ahead_minutes=0)
+        if not due_pool:
+            due_pool = self.store.get_all_due_cards(
+                now=ref,
+                learn_ahead_minutes=STUDY_LEARN_AHEAD_MINUTES,
+            )
+        due_by_id = {card.id: card for card in due_pool}
+
+        next_card: Card | None = None
+        while self._study_queue:
+            cid = self._study_queue.pop(0)
+            candidate = due_by_id.get(cid)
+            if candidate is not None:
+                next_card = candidate
+                break
+
+        if next_card is None and due_pool:
+            refilled = shuffle_study_queue(
+                due_pool,
+                preserve_priority=self._session_preserve_priority,
+                rng=use_rng,
+            )
+            self._study_queue = [card.id for card in refilled[1:]]
+            next_card = refilled[0]
+
+        self._answer_revealed = False
+        if next_card is None:
+            self._current_card = None
+            self._populate_deck_table()
+            self._render_study_done(None)
+            self.studyFinished.emit(0)
+            return
+
+        self._current_card = next_card
+        self._render_study_card(now=ref)
+
+    def _load_next_card(
+        self,
+        *,
+        now: datetime | None = None,
+        rng: random.Random | None = None,
+    ) -> None:
+        if self._is_unified_study:
+            self._load_next_unified_card(now=now, rng=rng)
+            return
         if self._active_deck_id is None:
             return
         ref = now if now is not None else self._study_now
@@ -1079,6 +1236,8 @@ class FlashcardsWidget(QWidget):
         self._answer_revealed = False
         if not due:
             self._current_card = None
+            self._decks = self.store.list_decks(now=ref)
+            self._populate_deck_table()
             self._render_study_done(deck)
             self.studyFinished.emit(deck.id)
             return
@@ -1120,6 +1279,12 @@ class FlashcardsWidget(QWidget):
             self.front_image_label.clear_image()
             self.front_image_label.hide()
 
+        if self._is_unified_study and card.deck_name:
+            self.card_deck_badge.setText(card.deck_name)
+            self.card_deck_badge.show()
+        else:
+            self.card_deck_badge.hide()
+
         if card.tags:
             self.card_tags_label.setText(card.tags)
             self.card_tags_label.show()
@@ -1151,7 +1316,8 @@ class FlashcardsWidget(QWidget):
 
         self.action_stack.setCurrentIndex(1 if self._answer_revealed else 0)
 
-    def _render_study_done(self, deck: Deck) -> None:
+    def _render_study_done(self, deck: Deck | None) -> None:
+        self.card_deck_badge.hide()
         self.card_tags_label.hide()
         self.front_face_label.hide()
         self.front_label.hide()
@@ -1166,16 +1332,27 @@ class FlashcardsWidget(QWidget):
         self.edit_card_btn.setEnabled(False)
         self.delete_card_btn.setEnabled(False)
 
-        if deck.total_count == 0:
+        if deck is None:
+            self.done_label.setText(
+                "Sessão concluída!\n"
+                "Todos os cartões pendentes de hoje foram revisados."
+            )
+            self.done_add_card_btn.setText("Novo card")
+            self.done_add_card_btn.setVisible(bool(self._decks))
+        elif deck.total_count == 0:
             self.done_label.setText(
                 f'O baralho "{deck.name}" ainda não tem cartões.\n'
                 "Adicione um novo card para iniciar o estudo."
             )
+            self.done_add_card_btn.setText("Novo card neste baralho")
+            self.done_add_card_btn.setVisible(True)
         else:
             self.done_label.setText(
                 f'Sessão concluída em "{deck.name}"!\n'
                 "Nenhum cartão pendente para revisar agora."
             )
+            self.done_add_card_btn.setText("Novo card neste baralho")
+            self.done_add_card_btn.setVisible(True)
         self.done_label.show()
         self.action_stack.setCurrentIndex(2)
 
