@@ -929,6 +929,25 @@ QPushButton#FlashcardsSecondaryBtn:hover {{
     color: {p.text_strong};
     border-color: {p.accent};
 }}
+QPushButton#FlashcardsStudyDueBtn {{
+    background-color: {'rgba(96, 165, 250, 0.16)' if p.name == DARK else '#eff6ff'};
+    color: {'#93c5fd' if p.name == DARK else '#1d4ed8'};
+    border: 1px solid {'rgba(96, 165, 250, 0.42)' if p.name == DARK else '#bfdbfe'};
+    border-radius: 7px;
+    padding: 5px 13px;
+    font-size: 12.5px;
+    font-weight: 600;
+}}
+QPushButton#FlashcardsStudyDueBtn:hover {{
+    background-color: {'rgba(96, 165, 250, 0.25)' if p.name == DARK else '#dbeafe'};
+    color: {'#dbeafe' if p.name == DARK else '#1e40af'};
+    border-color: {'rgba(147, 197, 253, 0.65)' if p.name == DARK else '#93c5fd'};
+}}
+QPushButton#FlashcardsStudyDueBtn:disabled {{
+    background-color: {'#252524' if p.name == DARK else '#f3f2ef'};
+    color: {'#7c7c78' if p.name == DARK else '#8c8b86'};
+    border-color: {'#343432' if p.name == DARK else '#dfded9'};
+}}
 QFrame#FlashcardsDeckCard {{
     background: {p.input_bg};
     border: 1px solid {p.border};
@@ -991,6 +1010,15 @@ QLabel#FlashcardsTagBadge {{
     padding: 2px 8px;
     font-family: {MONO_FONT};
     font-size: 11px;
+}}
+QLabel#FlashcardsDeckBadge {{
+    color: {'#93c5fd' if p.name == DARK else '#1d4ed8'};
+    background: {'rgba(96, 165, 250, 0.14)' if p.name == DARK else '#eff6ff'};
+    border: 1px solid {'rgba(96, 165, 250, 0.36)' if p.name == DARK else '#bfdbfe'};
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
 }}
 QLabel#FlashcardsCountNew {{
     color: {'#60a5fa' if p.name == DARK else '#1d4ed8'};
