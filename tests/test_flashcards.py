@@ -1679,5 +1679,301 @@ class CardFormattingTests(unittest.TestCase):
         self.assertEqual(res_again.due_at, now + timedelta(minutes=10))
 
 
+class UnifiedStudySessionTests(unittest.TestCase):
+    """Testes para o modo de revisão unificada ('Estudar pendentes de hoje')."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls._app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self._tmp.name)
+        self.now = datetime(2026, 12, 14, 14, 0, 0, tzinfo=timezone.utc)
+        self.widget = FlashcardsWidget(workspace=self.workspace)
+        self.widget._study_now = self.now
+        self.store = self.widget.store
+
+    def tearDown(self) -> None:
+        self.widget.cleanup()
+        self.widget.deleteLater()
+        self._tmp.cleanup()
+
+    def test_store_collects_due_cards_across_multiple_decks_and_excludes_future(self) -> None:
+        d_redes = self.store.create_deck("Redes", now=self.now)
+        d_lei = self.store.create_deck("Lei 8112", now=self.now)
+        d_algo = self.store.create_deck("Algoritmos", now=self.now)
+
+        # Novos em Redes e Lei 8112
+        c_new1 = self.store.create_card(d_redes.id, "TCP vs UDP?", "Confiável vs sem conexão", now=self.now)
+        c_new2 = self.store.create_card(d_lei.id, "Art. 1º Lei 8112?", "Regime jurídico dos servidores", now=self.now)
+        # Revisão vencida em Algoritmos
+        c_rev_due = self.store.create_card(
+            d_algo.id,
+            "Complexidade Merge Sort?",
+            "O(n log n)",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                interval=3.0,
+                repetitions=2,
+                due_at=self.now - timedelta(hours=2),
+            ),
+            now=self.now,
+        )
+        # Revisão futura em Redes (NÃO deve aparecer hoje)
+        c_rev_future = self.store.create_card(
+            d_redes.id,
+            "Porta HTTPS?",
+            "443",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                interval=5.0,
+                repetitions=2,
+                due_at=self.now + timedelta(days=3),
+            ),
+            now=self.now,
+        )
+        # Aprendendo dentro da janela learn-ahead (5 min no futuro)
+        c_learn_ahead = self.store.create_card(
+            d_lei.id,
+            "Prazo posse?",
+            "30 dias",
+            schedule=ScheduleState(
+                state=STATE_LEARNING,
+                step=1,
+                due_at=self.now + timedelta(minutes=5),
+            ),
+            now=self.now,
+        )
+
+        due_now = self.store.get_all_due_cards(now=self.now, learn_ahead_minutes=0)
+        due_now_ids = [c.id for c in due_now]
+        self.assertEqual(set(due_now_ids), {c_new1.id, c_new2.id, c_rev_due.id})
+        self.assertNotIn(c_rev_future.id, due_now_ids)
+        self.assertNotIn(c_learn_ahead.id, due_now_ids)
+        # Prioridade SM-2: revisão vencida antes dos novos
+        self.assertEqual(due_now[0].id, c_rev_due.id)
+        self.assertEqual(due_now[0].deck_name, "Algoritmos")
+
+        due_with_ahead = self.store.get_all_due_cards(now=self.now, learn_ahead_minutes=20)
+        self.assertEqual(
+            set(c.id for c in due_with_ahead),
+            {c_new1.id, c_new2.id, c_rev_due.id, c_learn_ahead.id},
+        )
+        # Prioridade SM-2: aprendendo -> revisão -> novos
+        self.assertEqual(due_with_ahead[0].id, c_learn_ahead.id)
+        self.assertEqual(due_with_ahead[1].id, c_rev_due.id)
+
+    def test_shuffle_study_queue_preserves_priority_and_supports_full_mix(self) -> None:
+        import random
+
+        from mdnotes.flashcards.scheduler import shuffle_study_queue
+
+        d1 = self.store.create_deck("Redes", now=self.now)
+        d2 = self.store.create_deck("Lei 8112", now=self.now)
+
+        learn_cards = [
+            self.store.create_card(
+                d1.id if i % 2 == 0 else d2.id,
+                f"Learn {i}",
+                f"Ans L{i}",
+                schedule=ScheduleState(state=STATE_LEARNING, due_at=self.now),
+                now=self.now,
+            )
+            for i in range(3)
+        ]
+        rev_cards = [
+            self.store.create_card(
+                d1.id if i % 2 == 0 else d2.id,
+                f"Rev {i}",
+                f"Ans R{i}",
+                schedule=ScheduleState(state=STATE_REVIEW, interval=2.0, repetitions=1, due_at=self.now),
+                now=self.now,
+            )
+            for i in range(4)
+        ]
+        new_cards = [
+            self.store.create_card(
+                d1.id if i % 2 == 0 else d2.id,
+                f"New {i}",
+                f"Ans N{i}",
+                now=self.now,
+            )
+            for i in range(5)
+        ]
+
+        ordered = self.store.get_all_due_cards(now=self.now)
+        self.assertEqual(len(ordered), 12)
+
+        shuffled = self.store.get_all_due_cards(
+            now=self.now,
+            shuffle=True,
+            preserve_priority=True,
+            rng=random.Random(42),
+        )
+        self.assertEqual({c.id for c in shuffled}, {c.id for c in ordered})
+        # Mantém blocos de prioridade: 3 learning -> 4 review -> 5 new
+        self.assertEqual({c.id for c in shuffled[:3]}, {c.id for c in learn_cards})
+        self.assertEqual({c.id for c in shuffled[3:7]}, {c.id for c in rev_cards})
+        self.assertEqual({c.id for c in shuffled[7:]}, {c.id for c in new_cards})
+        # Ordem embaralhada difere da ordem determinística original
+        self.assertNotEqual([c.id for c in shuffled], [c.id for c in ordered])
+
+        # Mistura completa (preserve_priority=False) pode intercalar estados diferentes
+        full_mix = shuffle_study_queue(ordered, preserve_priority=False, rng=random.Random(7))
+        self.assertEqual({c.id for c in full_mix}, {c.id for c in ordered})
+        self.assertNotEqual([c.id for c in full_mix[:3]], [c.id for c in learn_cards])
+
+    def test_study_due_button_count_and_enabled_state(self) -> None:
+        # Sem baralhos -> 0 pendentes e desabilitado
+        self.widget.refresh(now=self.now)
+        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertFalse(self.widget.study_due_btn.isEnabled())
+
+        # Baralho vazio -> ainda 0 pendentes e desabilitado
+        d1 = self.store.create_deck("Redes", now=self.now)
+        d2 = self.store.create_deck("Lei 8112", now=self.now)
+        self.widget.refresh(now=self.now)
+        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertFalse(self.widget.study_due_btn.isEnabled())
+
+        # Card apenas no futuro -> continua 0 e desabilitado
+        self.store.create_card(
+            d1.id,
+            "Futuro",
+            "Amanha",
+            schedule=ScheduleState(state=STATE_REVIEW, interval=2.0, repetitions=1, due_at=self.now + timedelta(days=2)),
+            now=self.now,
+        )
+        self.widget.refresh(now=self.now)
+        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertFalse(self.widget.study_due_btn.isEnabled())
+
+        # Adiciona 2 novos + 1 aprendendo + 1 revisão vencida entre os dois baralhos -> total 4
+        c1 = self.store.create_card(d1.id, "Q1", "A1", now=self.now)
+        c2 = self.store.create_card(d2.id, "Q2", "A2", now=self.now)
+        c3 = self.store.create_card(
+            d1.id,
+            "Q3",
+            "A3",
+            schedule=ScheduleState(state=STATE_LEARNING, due_at=self.now + timedelta(minutes=5)),
+            now=self.now,
+        )
+        c4 = self.store.create_card(
+            d2.id,
+            "Q4",
+            "A4",
+            schedule=ScheduleState(state=STATE_REVIEW, interval=1.0, repetitions=1, due_at=self.now - timedelta(hours=1)),
+            now=self.now,
+        )
+        self.widget.refresh(now=self.now)
+        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (4)")
+        self.assertTrue(self.widget.study_due_btn.isEnabled())
+
+        # Após revisar todos como Fácil, volta para 0 e desabilita
+        for cid in (c1.id, c2.id, c3.id, c4.id):
+            self.store.review_card(cid, Rating.EASY, now=self.now)
+        self.widget.refresh(now=self.now)
+        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertFalse(self.widget.study_due_btn.isEnabled())
+
+    def test_unified_study_session_deck_badge_shuffling_and_sm2_updates(self) -> None:
+        import random
+
+        d_redes = self.store.create_deck("Redes", now=self.now)
+        d_lei = self.store.create_deck("Lei 8112", now=self.now)
+
+        cards_redes = [
+            self.store.create_card(d_redes.id, f"Redes Q{i}", f"Redes A{i}", now=self.now)
+            for i in range(3)
+        ]
+        cards_lei = [
+            self.store.create_card(d_lei.id, f"Lei Q{i}", f"Lei A{i}", now=self.now)
+            for i in range(3)
+        ]
+        all_ids = {c.id for c in (*cards_redes, *cards_lei)}
+        origin_deck_by_id = {c.id: c.deck_id for c in (*cards_redes, *cards_lei)}
+
+        finished_events: list[int] = []
+        self.widget.studyFinished.connect(finished_events.append)
+        self.widget._study_rng = random.Random(123)
+        self.widget.refresh(now=self.now)
+        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (6)")
+
+        # Inicia sessão clicando no botão do cabeçalho
+        self.widget.study_due_btn.click()
+        self.assertTrue(self.widget.is_studying)
+        self.assertTrue(self.widget.is_unified_study)
+        self.assertEqual(self.widget.study_deck_label.text(), "Estudar pendentes")
+
+        seen_order: list[int] = []
+        seen_badges: list[str] = []
+        first_card_id: int | None = None
+
+        # Avalia o primeiro card como AGAIN (volta depois via learn-ahead) e os demais como EASY
+        steps = 0
+        while self.widget.current_card is not None and steps < 20:
+            card = self.widget.current_card
+            self.assertFalse(self.widget.card_deck_badge.isHidden())
+            self.assertEqual(self.widget.card_deck_badge.text(), card.deck_name)
+            seen_order.append(card.id)
+            seen_badges.append(card.deck_name)
+
+            self.widget.reveal_answer()
+            if first_card_id is None:
+                first_card_id = card.id
+                self.widget.rate_current_card(Rating.AGAIN, now=self.now)
+            else:
+                self.widget.rate_current_card(Rating.EASY, now=self.now)
+            steps += 1
+
+        # Todos os 6 cards foram visitados, e o primeiro card (AGAIN) reapareceu no final
+        self.assertEqual(set(seen_order), all_ids)
+        self.assertEqual(len(seen_order), 7)
+        self.assertEqual(seen_order[-1], first_card_id)
+        self.assertIn("Redes", seen_badges)
+        self.assertIn("Lei 8112", seen_badges)
+
+        # Sessão finalizada: badge oculto, signal emitido com 0, contadores e botão zerados
+        self.assertIsNone(self.widget.current_card)
+        self.assertTrue(self.widget.card_deck_badge.isHidden())
+        self.assertEqual(finished_events, [0])
+        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertFalse(self.widget.study_due_btn.isEnabled())
+
+        # Cada card foi atualizado pelo SM-2 dentro do seu baralho original
+        for cid in all_ids:
+            updated = self.store.get_card(cid)
+            self.assertIsNotNone(updated)
+            assert updated is not None
+            self.assertEqual(updated.deck_id, origin_deck_by_id[cid])
+            self.assertEqual(updated.state, STATE_REVIEW)
+            self.assertEqual(updated.repetitions, 1)
+            self.assertGreater(updated.due_at, self.now)
+
+        # Contadores dos baralhos na tabela refletem 0 pendentes
+        for deck in self.store.list_decks(now=self.now):
+            self.assertEqual(deck.due_total, 0)
+
+    def test_single_deck_study_hides_deck_badge(self) -> None:
+        d = self.store.create_deck("Redes", now=self.now)
+        self.store.create_card(d.id, "O que é DNS?", "Sistema de nomes de domínio", now=self.now)
+        self.widget.refresh(now=self.now)
+
+        self.widget.start_study(d.id, now=self.now)
+        self.assertTrue(self.widget.is_studying)
+        self.assertFalse(self.widget.is_unified_study)
+        self.assertIsNotNone(self.widget.current_card)
+        self.assertTrue(self.widget.card_deck_badge.isHidden())
+
+
 if __name__ == "__main__":
     unittest.main()
+

@@ -309,6 +309,48 @@ class CalendarFlashcardsUITests(unittest.TestCase):
         self.assertEqual(future_revs[0].deck_name, "redes")
         self.assertEqual(future_revs[0].count, 1)
 
+    def test_unified_study_completion_updates_calendar_reviews(self) -> None:
+        workspace = self.root / "ws_unified"
+        workspace.mkdir()
+        (workspace / "Nota.md").write_text("# Olá\n", encoding="utf-8")
+
+        settings = QSettings(str(self.root / "mw_fc_unified.ini"), QSettings.Format.IniFormat)
+        win = self._track(MainWindow(settings=settings))
+        win.resize(1100, 700)
+        win.set_folder(workspace)
+        self.app.processEvents()
+
+        store = win.flashcards_view.store
+        now_local = datetime.now().astimezone()
+        today_iso = QDate.currentDate().toString("yyyy-MM-dd")
+        future_iso = QDate.currentDate().addDays(4).toString("yyyy-MM-dd")
+
+        d_redes = store.create_deck("Redes", now=now_local)
+        d_lei = store.create_deck("Lei 8112", now=now_local)
+        store.create_card(d_redes.id, "O que é TCP?", "Protocolo orientado à conexão", now=now_local)
+        store.create_card(d_lei.id, "Art. 1º?", "Regime jurídico", now=now_local)
+
+        win.set_active_tab(TAB_CALENDAR)
+        self.assertEqual(len(win.calendar_view.reviews_for_date(today_iso)), 2)
+
+        win.set_active_tab(TAB_FLASHCARDS)
+        self.assertEqual(win.flashcards_view.study_due_btn.text(), "Estudar pendentes (2)")
+        win.flashcards_view.study_due_btn.click()
+        self.app.processEvents()
+
+        self.assertTrue(win.flashcards_view.is_unified_study)
+        while win.flashcards_view.current_card is not None:
+            win.flashcards_view.reveal_answer()
+            win.flashcards_view.rate_current_card(Rating.EASY, now=now_local)
+            self.app.processEvents()
+
+        # Ao encerrar a sessão unificada, o Calendário já reflete 0 pendentes hoje e 2 em +4 dias
+        self.assertEqual(win.calendar_view.reviews_for_date(today_iso), [])
+        future_revs = win.calendar_view.reviews_for_date(future_iso)
+        self.assertEqual({r.deck_name for r in future_revs}, {"Redes", "Lei 8112"})
+        self.assertEqual(sum(r.count for r in future_revs), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
+
