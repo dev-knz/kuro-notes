@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import random
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from .scheduler import (
     ScheduleState,
     ensure_utc,
     schedule_card,
+    shuffle_study_queue,
 )
 
 METADATA_DIR_NAME = ".tae-notes"
@@ -898,28 +900,28 @@ class FlashcardStore:
 
     def get_due_cards(
         self,
-        deck_id: int,
+        deck_id: int | None = None,
         *,
         now: datetime | None = None,
         learn_ahead_minutes: int = 0,
     ) -> list[Card]:
-        """Retorna os cartões pendentes de estudo ordenados por prioridade (aprendendo -> revisão -> novos)."""
+        """Retorna os cartões pendentes de estudo ordenados por prioridade (aprendendo -> revisão -> novos).
+
+        Se `deck_id` for `None`, coleta os cartões pendentes de todos os baralhos.
+        """
         if self._conn is None:
             return []
         ref = ensure_utc(now)
         now_iso = _to_iso(ref)
         learn_cutoff = _to_iso(ref + timedelta(minutes=max(0, int(learn_ahead_minutes))))
-        rows = self._conn.execute(
-            """
-            SELECT c.*, d.name AS deck_name
-            FROM cards c
-            JOIN decks d ON d.id = c.deck_id
-            WHERE c.deck_id = ?
-              AND (
-                    (c.state IN (?, ?) AND c.due_at <= ?)
-                 OR (c.state = ? AND c.due_at <= ?)
-                 OR c.state = ?
-              )
+        due_clause = """
+            (
+                (c.state IN (?, ?) AND c.due_at <= ?)
+             OR (c.state = ? AND c.due_at <= ?)
+             OR c.state = ?
+            )
+        """
+        order_clause = """
             ORDER BY
                 CASE
                     WHEN c.state IN (?, ?) THEN 0
@@ -928,21 +930,65 @@ class FlashcardStore:
                 END ASC,
                 c.due_at ASC,
                 c.id ASC
-            """,
-            (
-                int(deck_id),
-                STATE_LEARNING,
-                STATE_RELEARNING,
-                learn_cutoff,
-                STATE_REVIEW,
-                now_iso,
-                STATE_NEW,
-                STATE_LEARNING,
-                STATE_RELEARNING,
-                STATE_REVIEW,
-            ),
-        ).fetchall()
+        """
+        base_params: tuple[object, ...] = (
+            STATE_LEARNING,
+            STATE_RELEARNING,
+            learn_cutoff,
+            STATE_REVIEW,
+            now_iso,
+            STATE_NEW,
+            STATE_LEARNING,
+            STATE_RELEARNING,
+            STATE_REVIEW,
+        )
+        if deck_id is None:
+            rows = self._conn.execute(
+                f"""
+                SELECT c.*, d.name AS deck_name
+                FROM cards c
+                JOIN decks d ON d.id = c.deck_id
+                WHERE {due_clause}
+                {order_clause}
+                """,
+                base_params,
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                f"""
+                SELECT c.*, d.name AS deck_name
+                FROM cards c
+                JOIN decks d ON d.id = c.deck_id
+                WHERE c.deck_id = ?
+                  AND {due_clause}
+                {order_clause}
+                """,
+                (int(deck_id), *base_params),
+            ).fetchall()
         return [self._row_to_card(r) for r in rows]
+
+    def get_all_due_cards(
+        self,
+        *,
+        now: datetime | None = None,
+        learn_ahead_minutes: int = 0,
+        shuffle: bool = False,
+        preserve_priority: bool = True,
+        rng: random.Random | None = None,
+    ) -> list[Card]:
+        """Coleta todos os cartões pendentes de todos os baralhos, opcionalmente embaralhados."""
+        cards = self.get_due_cards(
+            None,
+            now=now,
+            learn_ahead_minutes=learn_ahead_minutes,
+        )
+        if shuffle:
+            return shuffle_study_queue(
+                cards,
+                preserve_priority=preserve_priority,
+                rng=rng,
+            )
+        return cards
 
     def review_card(
         self,

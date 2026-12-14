@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import IntEnum
+from typing import TypeVar
 
 STATE_NEW = "new"
 STATE_LEARNING = "learning"
@@ -319,3 +322,46 @@ def preview_intervals(
         rating: format_interval(schedule_card(current, rating, now=ref).interval)
         for rating in Rating
     }
+
+
+_CardT = TypeVar("_CardT")
+
+
+def shuffle_study_queue(
+    cards: Sequence[_CardT],
+    *,
+    preserve_priority: bool = True,
+    rng: random.Random | None = None,
+) -> list[_CardT]:
+    """Embaralha uma fila de estudo de flashcards.
+
+    Quando `preserve_priority=True` (padrão), mantém a prioridade SM-2
+    (aprendendo/reaprendendo -> revisão vencida -> novos) embaralhando os
+    cartões dentro de cada faixa com `random.shuffle` (ou `rng.shuffle`).
+    Quando `preserve_priority=False`, faz mistura completa de toda a fila.
+    """
+    items = list(cards)
+    if len(items) <= 1:
+        return items
+    shuffler = rng.shuffle if rng is not None else random.shuffle
+    if not preserve_priority:
+        shuffler(items)
+        return items
+
+    learning: list[_CardT] = []
+    review: list[_CardT] = []
+    new_cards: list[_CardT] = []
+    for item in items:
+        state = getattr(item, "state", STATE_NEW)
+        if state in (STATE_LEARNING, STATE_RELEARNING):
+            learning.append(item)
+        elif state == STATE_REVIEW:
+            review.append(item)
+        else:
+            new_cards.append(item)
+
+    shuffler(learning)
+    shuffler(review)
+    shuffler(new_cards)
+    return learning + review + new_cards
+

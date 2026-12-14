@@ -31,6 +31,7 @@ from .scheduler import (
     format_interval,
     preview_intervals,
     schedule_card,
+    shuffle_study_queue,
 )
 from .store import (
     DB_FILENAME,
@@ -109,6 +110,7 @@ __all__ = [
     "preview_intervals",
     "render_card_html",
     "schedule_card",
+    "shuffle_study_queue",
     "strip_card_formatting",
     "suggest_export_filename",
     "summarize_one_line",
