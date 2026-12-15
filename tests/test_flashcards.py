@@ -2041,23 +2041,56 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.assertIn("50,0%", self.widget.overlay.stats_retention_badge.text())
         self.assertIn("2 revisões", self.widget.overlay.stats_retention_badge.text())
 
+        # Dimensões responsivas: 860px em 1080p e altura máxima de 80% da janela
+        from PySide6.QtGui import QFont
+
+        self.widget.resize(1280, 960)
+        self.widget.overlay._sync_host()
+        self.widget.overlay._update_panel_dimensions(self.widget.overlay._PAGE_STATS)
+        self.assertEqual(self.widget.overlay.panel.width(), 860)
+        self.assertEqual(self.widget.overlay.panel.maximumHeight(), int(960 * 0.80))
+
+        # Em janelas mais estreitas, respeita teto de 90% da largura
+        self.widget.resize(720, 640)
+        self.widget.overlay._sync_host()
+        self.widget.overlay._update_panel_dimensions(self.widget.overlay._PAGE_STATS)
+        self.assertLessEqual(self.widget.overlay.panel.width(), int(720 * 0.90))
+        self.widget.resize(1280, 960)
+        self.widget.overlay._sync_host()
+        self.widget.overlay._update_panel_dimensions(self.widget.overlay._PAGE_STATS)
+
         # Bloco 2: baralhos ordenados por dificuldade (Direito Constitucional primeiro)
         deck_tbl = self.widget.overlay.stats_deck_table
         self.assertEqual(deck_tbl.rowCount(), 2)
         self.assertEqual(deck_tbl.item(0, 0).text(), "Direito Constitucional")
         self.assertEqual(deck_tbl.item(1, 0).text(), "Informática")
+        self.assertGreaterEqual(deck_tbl.rowHeight(0), 34)
+
+        # Tipografia: sans-serif nos nomes, mono 13px com PreferAntialias nos números
+        self.assertFalse(deck_tbl.item(0, 0).font().fixedPitch())
+        self.assertEqual(deck_tbl.item(0, 0).font().pixelSize(), 13)
+        self.assertTrue(deck_tbl.item(0, 2).font().fixedPitch())
+        self.assertEqual(deck_tbl.item(0, 2).font().pixelSize(), 13)
+        self.assertTrue(
+            bool(deck_tbl.item(0, 2).font().styleStrategy() & QFont.StyleStrategy.PreferAntialias)
+        )
+        # Cor suavizada de destaque de dificuldade no tema claro (#b45309)
+        self.assertEqual(deck_tbl.item(0, 2).foreground().color().name(), "#b45309")
 
         # Bloco 3: cards mais difíceis (Top 10) exibe os 2 cards difíceis sem o fácil
         diff_tbl = self.widget.overlay.stats_difficult_table
         self.assertEqual(diff_tbl.rowCount(), 2)
+        self.assertGreaterEqual(diff_tbl.rowHeight(0), 34)
         self.assertEqual(diff_tbl.item(0, 0).text(), "Direito Constitucional")
         self.assertEqual(diff_tbl.item(0, 1).text(), "Art. 5º — Remédios constitucionais")
         self.assertEqual(diff_tbl.item(1, 1).text(), "Cláusulas pétreas")
         self.assertTrue(self.widget.overlay.stats_train_difficult_btn.isEnabled())
 
-        # Alterna para tema escuro com o modal aberto (sem erros)
+        # Alterna para tema escuro com o modal aberto -> destaque suavizado #fbbf24
         self.widget.apply_theme(PALETTES[DARK])
         self.assertTrue(self.widget.overlay.is_open)
+        self.assertEqual(deck_tbl.item(0, 2).foreground().color().name(), "#fbbf24")
+        self.assertEqual(diff_tbl.item(0, 2).foreground().color().name(), "#fbbf24")
 
         # Clica em "Treinar difíceis" para iniciar sessão focada apenas nesses 2 cards
         finished_events: list[int] = []
