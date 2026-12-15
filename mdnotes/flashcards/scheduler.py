@@ -45,6 +45,13 @@ RATING_LABELS: dict[Rating, str] = {
     Rating.EASY: "Fácil",
 }
 
+RATING_KEYS: dict[Rating, str] = {
+    Rating.AGAIN: "again",
+    Rating.HARD: "hard",
+    Rating.GOOD: "good",
+    Rating.EASY: "easy",
+}
+
 
 def utc_now() -> datetime:
     """Retorna o instante atual em UTC."""
@@ -100,6 +107,7 @@ def schedule_card(
     step = max(0, int(current.step))
     reps = max(0, int(current.repetitions))
     lapses = max(0, int(current.lapses))
+    next_lapses = lapses + (1 if rate in (Rating.AGAIN, Rating.HARD) else 0)
     prev_ivl = max(0.0, float(current.interval))
 
     # ------------------------------------------------------------------ #
@@ -116,7 +124,7 @@ def schedule_card(
                 ease_factor=ease,
                 interval=_minutes_to_days(mins),
                 repetitions=0,
-                lapses=lapses,
+                lapses=next_lapses,
                 due_at=ref + timedelta(minutes=mins),
             )
 
@@ -128,7 +136,7 @@ def schedule_card(
                 ease_factor=ease,
                 interval=_minutes_to_days(mins),
                 repetitions=reps,
-                lapses=lapses,
+                lapses=next_lapses,
                 due_at=ref + timedelta(minutes=mins),
             )
 
@@ -142,7 +150,7 @@ def schedule_card(
                     ease_factor=ease,
                     interval=_minutes_to_days(mins),
                     repetitions=reps,
-                    lapses=lapses,
+                    lapses=next_lapses,
                     due_at=ref + timedelta(minutes=mins),
                 )
             # Gradua para revisão diária
@@ -153,7 +161,7 @@ def schedule_card(
                 ease_factor=ease,
                 interval=ivl,
                 repetitions=1,
-                lapses=lapses,
+                lapses=next_lapses,
                 due_at=ref + timedelta(days=ivl),
             )
 
@@ -166,7 +174,7 @@ def schedule_card(
             ease_factor=new_ease,
             interval=ivl,
             repetitions=1,
-            lapses=lapses,
+            lapses=next_lapses,
             due_at=ref + timedelta(days=ivl),
         )
 
@@ -182,7 +190,7 @@ def schedule_card(
                 ease_factor=ease,
                 interval=_minutes_to_days(mins),
                 repetitions=0,
-                lapses=lapses,
+                lapses=next_lapses,
                 due_at=ref + timedelta(minutes=mins),
             )
         if rate == Rating.HARD:
@@ -193,7 +201,7 @@ def schedule_card(
                 ease_factor=ease,
                 interval=_minutes_to_days(mins),
                 repetitions=0,
-                lapses=lapses,
+                lapses=next_lapses,
                 due_at=ref + timedelta(minutes=mins),
             )
         if rate == Rating.GOOD:
@@ -204,7 +212,7 @@ def schedule_card(
                 ease_factor=ease,
                 interval=ivl,
                 repetitions=1,
-                lapses=lapses,
+                lapses=next_lapses,
                 due_at=ref + timedelta(days=ivl),
             )
         ivl = EASY_INTERVAL_DAYS
@@ -214,7 +222,7 @@ def schedule_card(
             ease_factor=round(ease + 0.15, 4),
             interval=ivl,
             repetitions=1,
-            lapses=lapses,
+            lapses=next_lapses,
             due_at=ref + timedelta(days=ivl),
         )
 
@@ -232,7 +240,7 @@ def schedule_card(
             ease_factor=new_ease,
             interval=_minutes_to_days(mins),
             repetitions=0,
-            lapses=lapses + 1,
+            lapses=next_lapses,
             due_at=ref + timedelta(minutes=mins),
         )
 
@@ -245,7 +253,7 @@ def schedule_card(
             ease_factor=new_ease,
             interval=ivl,
             repetitions=reps + 1,
-            lapses=lapses,
+            lapses=next_lapses,
             due_at=ref + timedelta(days=ivl),
         )
 

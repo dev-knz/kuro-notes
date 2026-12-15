@@ -20,6 +20,7 @@ from .scheduler import (
     GRADUATING_INTERVAL_DAYS,
     LEARNING_STEPS_MINUTES,
     MIN_EASE_FACTOR,
+    RATING_KEYS,
     RATING_LABELS,
     RELEARNING_STEPS_MINUTES,
     STATE_LEARNING,
@@ -34,6 +35,7 @@ from .scheduler import (
     shuffle_study_queue,
 )
 from .store import (
+    CONSOLIDATED_INTERVAL_DAYS,
     DB_FILENAME,
     MEDIA_DIR_NAME,
     METADATA_DIR_NAME,
@@ -41,8 +43,11 @@ from .store import (
     Card,
     Deck,
     DeckReviewSummary,
+    DeckStats,
     FlashcardStore,
     FlashcardStoreError,
+    ReviewLogEntry,
+    StudyStatistics,
 )
 from .transfer import (
     DUPLICATE_SKIP,
@@ -65,6 +70,7 @@ from .widget import FlashcardsWidget
 
 __all__ = [
     "CARD_STATES",
+    "CONSOLIDATED_INTERVAL_DAYS",
     "DB_FILENAME",
     "DEFAULT_EASE_FACTOR",
     "DUPLICATE_SKIP",
@@ -77,6 +83,7 @@ __all__ = [
     "MEDIA_DIR_NAME",
     "METADATA_DIR_NAME",
     "MIN_EASE_FACTOR",
+    "RATING_KEYS",
     "RATING_LABELS",
     "RELEARNING_STEPS_MINUTES",
     "STATE_LEARNING",
@@ -88,6 +95,7 @@ __all__ = [
     "CardBrowserWidget",
     "Deck",
     "DeckReviewSummary",
+    "DeckStats",
     "ExportResult",
     "FlashcardModalOverlay",
     "FlashcardStore",
@@ -98,7 +106,9 @@ __all__ = [
     "ParsedCard",
     "ParsedDeck",
     "Rating",
+    "ReviewLogEntry",
     "ScheduleState",
+    "StudyStatistics",
     "export_decks",
     "format_export_summary",
     "format_import_summary",

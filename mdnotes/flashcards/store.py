@@ -15,6 +15,7 @@ from .scheduler import (
     CARD_STATES,
     DEFAULT_EASE_FACTOR,
     MIN_EASE_FACTOR,
+    RATING_KEYS,
     STATE_LEARNING,
     STATE_NEW,
     STATE_RELEARNING,
@@ -30,6 +31,7 @@ METADATA_DIR_NAME = ".tae-notes"
 DB_FILENAME = "flashcards.db"
 MEDIA_DIR_NAME = "media"
 SUPPORTED_IMAGE_EXTENSIONS: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".webp")
+CONSOLIDATED_INTERVAL_DAYS = 7.0
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS decks (
@@ -59,6 +61,21 @@ CREATE TABLE IF NOT EXISTS cards (
 
 CREATE INDEX IF NOT EXISTS idx_cards_deck_state_due
     ON cards (deck_id, state, due_at);
+
+CREATE TABLE IF NOT EXISTS review_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+    rating TEXT NOT NULL,
+    ease_factor REAL NOT NULL,
+    reviewed_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_review_logs_deck_time
+    ON review_logs (deck_id, reviewed_at);
+
+CREATE INDEX IF NOT EXISTS idx_review_logs_card_time
+    ON review_logs (card_id, reviewed_at);
 """
 
 
@@ -201,6 +218,47 @@ class Card:
             lapses=self.lapses,
             due_at=self.due_at,
         )
+
+
+@dataclass(frozen=True)
+class ReviewLogEntry:
+    """Registro histórico de uma resposta dada em uma sessão de estudo."""
+
+    id: int
+    card_id: int
+    deck_id: int
+    rating: str
+    ease_factor: float
+    reviewed_at: datetime
+
+
+@dataclass(frozen=True)
+class DeckStats:
+    """Estatísticas de desempenho SM-2 agregadas por baralho."""
+
+    deck_id: int
+    deck_name: str
+    total_cards: int
+    avg_ease_factor: float
+    total_reviews: int
+    positive_reviews: int
+    accuracy_rate: float | None
+    total_lapses: int
+
+
+@dataclass(frozen=True)
+class StudyStatistics:
+    """Resumo consolidado de estatísticas de estudo SM-2."""
+
+    total_cards: int = 0
+    new_cards: int = 0
+    learning_cards: int = 0
+    consolidated_cards: int = 0
+    total_reviews: int = 0
+    positive_reviews: int = 0
+    retention_rate: float | None = None
+    deck_stats: tuple[DeckStats, ...] = ()
+    difficult_cards: tuple[Card, ...] = ()
 
 
 class FlashcardStore:
@@ -997,14 +1055,15 @@ class FlashcardStore:
         *,
         now: datetime | None = None,
     ) -> Card:
-        """Aplica o agendador SM-2 ao cartão e persiste o novo estado no SQLite."""
+        """Aplica o agendador SM-2 ao cartão, registra no histórico e persiste no SQLite."""
         conn = self._require_conn()
         card = self.get_card(card_id)
         if card is None:
             raise FlashcardStoreError("Card não encontrado.")
 
+        rate = Rating(int(rating))
         ref = ensure_utc(now)
-        next_state = schedule_card(card.to_schedule_state(), rating, now=ref)
+        next_state = schedule_card(card.to_schedule_state(), rate, now=ref)
         due_iso = _to_iso(next_state.due_at or ref)
         now_iso = _to_iso(ref)
 
@@ -1027,10 +1086,225 @@ class FlashcardStore:
                 int(card_id),
             ),
         )
+        conn.execute(
+            """
+            INSERT INTO review_logs (card_id, deck_id, rating, ease_factor, reviewed_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                int(card_id),
+                int(card.deck_id),
+                RATING_KEYS[rate],
+                next_state.ease_factor,
+                now_iso,
+            ),
+        )
         conn.commit()
         updated = self.get_card(card_id)
         assert updated is not None
         return updated
+
+    # ------------------------------------------------------------------ #
+    # Histórico de Revisões e Estatísticas SM-2                          #
+    # ------------------------------------------------------------------ #
+
+    def list_review_logs(
+        self,
+        *,
+        card_id: int | None = None,
+        deck_id: int | None = None,
+    ) -> list[ReviewLogEntry]:
+        """Lista registros do histórico de revisões filtrados opcionalmente por card ou baralho."""
+        if self._conn is None:
+            return []
+        clauses: list[str] = []
+        params: list[object] = []
+        if card_id is not None:
+            clauses.append("card_id = ?")
+            params.append(int(card_id))
+        if deck_id is not None:
+            clauses.append("deck_id = ?")
+            params.append(int(deck_id))
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self._conn.execute(
+            f"""
+            SELECT id, card_id, deck_id, rating, ease_factor, reviewed_at
+            FROM review_logs
+            {where_sql}
+            ORDER BY reviewed_at ASC, id ASC
+            """,
+            params,
+        ).fetchall()
+        return [
+            ReviewLogEntry(
+                id=int(r["id"]),
+                card_id=int(r["card_id"]),
+                deck_id=int(r["deck_id"]),
+                rating=str(r["rating"]),
+                ease_factor=float(r["ease_factor"]),
+                reviewed_at=_from_iso(str(r["reviewed_at"])),
+            )
+            for r in rows
+        ]
+
+    def get_difficult_cards(
+        self,
+        *,
+        limit: int = 10,
+        deck_id: int | None = None,
+    ) -> list[Card]:
+        """Retorna os cards mais difíceis (lapses > 0 ou ease_factor abaixo do padrão)."""
+        if self._conn is None or limit <= 0:
+            return []
+        if deck_id is None:
+            rows = self._conn.execute(
+                """
+                SELECT c.*, d.name AS deck_name
+                FROM cards c
+                JOIN decks d ON d.id = c.deck_id
+                WHERE c.lapses > 0 OR c.ease_factor < ?
+                ORDER BY c.lapses DESC, c.ease_factor ASC, c.updated_at DESC, c.id ASC
+                LIMIT ?
+                """,
+                (DEFAULT_EASE_FACTOR, int(limit)),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT c.*, d.name AS deck_name
+                FROM cards c
+                JOIN decks d ON d.id = c.deck_id
+                WHERE c.deck_id = ?
+                  AND (c.lapses > 0 OR c.ease_factor < ?)
+                ORDER BY c.lapses DESC, c.ease_factor ASC, c.updated_at DESC, c.id ASC
+                LIMIT ?
+                """,
+                (int(deck_id), DEFAULT_EASE_FACTOR, int(limit)),
+            ).fetchall()
+        return [self._row_to_card(r) for r in rows]
+
+    def get_study_statistics(self, *, difficult_limit: int = 10) -> StudyStatistics:
+        """Calcula estatísticas gerais de domínio, desempenho por baralho e cards mais difíceis."""
+        if self._conn is None:
+            return StudyStatistics()
+
+        mastery_row = self._conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_cards,
+                COALESCE(SUM(CASE WHEN state = ? THEN 1 ELSE 0 END), 0) AS new_cards,
+                COALESCE(SUM(CASE WHEN state != ? AND interval < ? THEN 1 ELSE 0 END), 0) AS learning_cards,
+                COALESCE(SUM(CASE WHEN state != ? AND interval >= ? THEN 1 ELSE 0 END), 0) AS consolidated_cards
+            FROM cards
+            """,
+            (
+                STATE_NEW,
+                STATE_NEW,
+                CONSOLIDATED_INTERVAL_DAYS,
+                STATE_NEW,
+                CONSOLIDATED_INTERVAL_DAYS,
+            ),
+        ).fetchone()
+
+        total_cards = int(mastery_row["total_cards"]) if mastery_row is not None else 0
+        new_cards = int(mastery_row["new_cards"]) if mastery_row is not None else 0
+        learning_cards = int(mastery_row["learning_cards"]) if mastery_row is not None else 0
+        consolidated_cards = (
+            int(mastery_row["consolidated_cards"]) if mastery_row is not None else 0
+        )
+
+        rev_row = self._conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_reviews,
+                COALESCE(SUM(CASE WHEN rating IN ('good', 'easy') THEN 1 ELSE 0 END), 0) AS positive_reviews
+            FROM review_logs
+            """
+        ).fetchone()
+        total_reviews = int(rev_row["total_reviews"]) if rev_row is not None else 0
+        positive_reviews = int(rev_row["positive_reviews"]) if rev_row is not None else 0
+        retention_rate = (
+            round((positive_reviews / total_reviews) * 100.0, 1) if total_reviews > 0 else None
+        )
+
+        deck_rev_rows = self._conn.execute(
+            """
+            SELECT
+                deck_id,
+                COUNT(*) AS total_reviews,
+                COALESCE(SUM(CASE WHEN rating IN ('good', 'easy') THEN 1 ELSE 0 END), 0) AS positive_reviews
+            FROM review_logs
+            GROUP BY deck_id
+            """
+        ).fetchall()
+        rev_by_deck: dict[int, tuple[int, int]] = {
+            int(r["deck_id"]): (int(r["total_reviews"]), int(r["positive_reviews"]))
+            for r in deck_rev_rows
+        }
+
+        deck_rows = self._conn.execute(
+            """
+            SELECT
+                d.id AS deck_id,
+                d.name AS deck_name,
+                COUNT(c.id) AS total_cards,
+                AVG(c.ease_factor) AS avg_ease_factor,
+                COALESCE(SUM(c.lapses), 0) AS total_lapses
+            FROM decks d
+            LEFT JOIN cards c ON c.deck_id = d.id
+            GROUP BY d.id
+            """
+        ).fetchall()
+
+        deck_stats_list: list[DeckStats] = []
+        for r in deck_rows:
+            did = int(r["deck_id"])
+            count = int(r["total_cards"])
+            avg_ease = (
+                round(float(r["avg_ease_factor"]), 2)
+                if r["avg_ease_factor"] is not None
+                else DEFAULT_EASE_FACTOR
+            )
+            d_total_rev, d_pos_rev = rev_by_deck.get(did, (0, 0))
+            accuracy = (
+                round((d_pos_rev / d_total_rev) * 100.0, 1) if d_total_rev > 0 else None
+            )
+            deck_stats_list.append(
+                DeckStats(
+                    deck_id=did,
+                    deck_name=str(r["deck_name"]),
+                    total_cards=count,
+                    avg_ease_factor=avg_ease,
+                    total_reviews=d_total_rev,
+                    positive_reviews=d_pos_rev,
+                    accuracy_rate=accuracy,
+                    total_lapses=int(r["total_lapses"]),
+                )
+            )
+
+        deck_stats_list.sort(
+            key=lambda ds: (
+                ds.total_cards == 0,
+                ds.avg_ease_factor,
+                -ds.total_lapses,
+                ds.accuracy_rate if ds.accuracy_rate is not None else 101.0,
+                ds.deck_name.casefold(),
+                ds.deck_id,
+            )
+        )
+
+        difficult = self.get_difficult_cards(limit=difficult_limit)
+        return StudyStatistics(
+            total_cards=total_cards,
+            new_cards=new_cards,
+            learning_cards=learning_cards,
+            consolidated_cards=consolidated_cards,
+            total_reviews=total_reviews,
+            positive_reviews=positive_reviews,
+            retention_rate=retention_rate,
+            deck_stats=tuple(deck_stats_list),
+            difficult_cards=tuple(difficult),
+        )
 
     def scheduled_reviews_by_date(
         self,
