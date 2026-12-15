@@ -1973,6 +1973,328 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.assertIsNotNone(self.widget.current_card)
         self.assertTrue(self.widget.card_deck_badge.isHidden())
 
+    def test_statistics_modal_display_themes_and_difficult_drill_session(self) -> None:
+        from mdnotes.theme import DARK, LIGHT, PALETTES
+
+        d_hard = self.store.create_deck("Direito Constitucional", now=self.now)
+        d_easy = self.store.create_deck("Informática", now=self.now)
+
+        # Card difícil (já agendado para o futuro, mas com lapses=2 e ease=1.9)
+        c_hard_1 = self.store.create_card(
+            d_hard.id,
+            "Art. 5º — **Remédios constitucionais**",
+            "HC, HD, MS, MI, Ação Popular",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                ease_factor=1.9,
+                interval=3.0,
+                repetitions=2,
+                lapses=2,
+                due_at=self.now + timedelta(days=3),
+            ),
+            now=self.now,
+        )
+        # Segundo card difícil com 1 lapse
+        c_hard_2 = self.store.create_card(
+            d_hard.id,
+            "Cláusulas pétreas",
+            "Art. 60, §4º",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                ease_factor=2.2,
+                interval=5.0,
+                repetitions=2,
+                lapses=1,
+                due_at=self.now + timedelta(days=5),
+            ),
+            now=self.now,
+        )
+        # Card consolidado fácil (não deve aparecer nos difíceis)
+        c_easy = self.store.create_card(
+            d_easy.id,
+            "O que é HTTP?",
+            "Protocolo de transferência de hipertexto",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                ease_factor=2.65,
+                interval=14.0,
+                repetitions=4,
+                lapses=0,
+                due_at=self.now + timedelta(days=14),
+            ),
+            now=self.now,
+        )
+        # Registra algumas revisões para popular taxa de retenção e acerto
+        self.store.review_card(c_easy.id, Rating.EASY, now=self.now)
+        self.store.review_card(c_hard_1.id, Rating.HARD, now=self.now)
+
+        self.widget.apply_theme(PALETTES[LIGHT])
+        self.widget.refresh(now=self.now)
+
+        # Botão discreto "Estatísticas" no cabeçalho abre o modal
+        self.assertTrue(self.widget.stats_btn.isEnabled())
+        self.assertEqual(self.widget.stats_btn.text(), "Estatísticas")
+        self.widget.stats_btn.click()
+
+        self.assertTrue(self.widget.overlay.is_open)
+        self.assertEqual(self.widget.overlay.title_label.text(), "Estatísticas de Estudo")
+        self.assertIn("50,0%", self.widget.overlay.stats_retention_badge.text())
+        self.assertIn("2 revisões", self.widget.overlay.stats_retention_badge.text())
+
+        # Bloco 2: baralhos ordenados por dificuldade (Direito Constitucional primeiro)
+        deck_tbl = self.widget.overlay.stats_deck_table
+        self.assertEqual(deck_tbl.rowCount(), 2)
+        self.assertEqual(deck_tbl.item(0, 0).text(), "Direito Constitucional")
+        self.assertEqual(deck_tbl.item(1, 0).text(), "Informática")
+
+        # Bloco 3: cards mais difíceis (Top 10) exibe os 2 cards difíceis sem o fácil
+        diff_tbl = self.widget.overlay.stats_difficult_table
+        self.assertEqual(diff_tbl.rowCount(), 2)
+        self.assertEqual(diff_tbl.item(0, 0).text(), "Direito Constitucional")
+        self.assertEqual(diff_tbl.item(0, 1).text(), "Art. 5º — Remédios constitucionais")
+        self.assertEqual(diff_tbl.item(1, 1).text(), "Cláusulas pétreas")
+        self.assertTrue(self.widget.overlay.stats_train_difficult_btn.isEnabled())
+
+        # Alterna para tema escuro com o modal aberto (sem erros)
+        self.widget.apply_theme(PALETTES[DARK])
+        self.assertTrue(self.widget.overlay.is_open)
+
+        # Clica em "Treinar difíceis" para iniciar sessão focada apenas nesses 2 cards
+        finished_events: list[int] = []
+        self.widget.studyFinished.connect(finished_events.append)
+        self.widget.overlay.stats_train_difficult_btn.click()
+
+        self.assertFalse(self.widget.overlay.is_open)
+        self.assertTrue(self.widget.is_studying)
+        self.assertTrue(self.widget.is_difficult_study)
+        self.assertEqual(self.widget.study_deck_label.text(), "Treinar difíceis")
+        self.assertIsNotNone(self.widget.current_card)
+        assert self.widget.current_card is not None
+        self.assertEqual(self.widget.current_card.id, c_hard_1.id)
+        self.assertFalse(self.widget.card_deck_badge.isHidden())
+        self.assertEqual(self.widget.card_deck_badge.text(), "Direito Constitucional")
+
+        # Responde o 1º card como AGAIN -> volta para o fim da fila de treino
+        self.widget.reveal_answer()
+        self.widget.rate_current_card(Rating.AGAIN, now=self.now)
+        self.assertIsNotNone(self.widget.current_card)
+        assert self.widget.current_card is not None
+        self.assertEqual(self.widget.current_card.id, c_hard_2.id)
+
+        # Responde o 2º card como GOOD -> volta para o 1º card (que teve AGAIN)
+        self.widget.reveal_answer()
+        self.widget.rate_current_card(Rating.GOOD, now=self.now)
+        self.assertIsNotNone(self.widget.current_card)
+        assert self.widget.current_card is not None
+        self.assertEqual(self.widget.current_card.id, c_hard_1.id)
+
+        # Responde o 1º card como GOOD -> conclui sessão de treino de difíceis
+        self.widget.reveal_answer()
+        self.widget.rate_current_card(Rating.GOOD, now=self.now)
+        self.assertIsNone(self.widget.current_card)
+        self.assertEqual(finished_events, [0])
+        self.assertIn("difíceis", self.widget.done_label.text())
+
+
+class StudyStatisticsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.store import FlashcardStore
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self._tmp.name) / "ws_stats"
+        self.ws.mkdir()
+        self.now = datetime(2026, 12, 14, 15, 0, 0, tzinfo=timezone.utc)
+        self.store = FlashcardStore(self.ws)
+
+    def tearDown(self) -> None:
+        self.store.close()
+        self._tmp.cleanup()
+
+    def test_review_log_records_all_ratings_and_tracks_lapses_on_again_and_hard(self) -> None:
+        deck = self.store.create_deck("Algoritmos", now=self.now)
+        card = self.store.create_card(deck.id, "Complexidade DFS?", "O(V + E)", now=self.now)
+
+        # 1) Novo -> AGAIN incrementa lapses (1) e grava log 'again'
+        t1 = self.now
+        c1 = self.store.review_card(card.id, Rating.AGAIN, now=t1)
+        self.assertEqual(c1.lapses, 1)
+
+        # 2) Learning -> HARD incrementa lapses (2) e grava log 'hard'
+        t2 = self.now + timedelta(minutes=2)
+        c2 = self.store.review_card(card.id, Rating.HARD, now=t2)
+        self.assertEqual(c2.lapses, 2)
+
+        # 3) Learning -> EASY gradua para review sem incrementar lapses (2) e sobe ease_factor
+        t3 = self.now + timedelta(minutes=8)
+        c3 = self.store.review_card(card.id, Rating.EASY, now=t3)
+        self.assertEqual(c3.lapses, 2)
+        self.assertGreater(c3.ease_factor, DEFAULT_EASE_FACTOR)
+
+        # 4) Review -> HARD incrementa lapses (3) e reduz ease_factor
+        t4 = self.now + timedelta(days=4)
+        c4 = self.store.review_card(card.id, Rating.HARD, now=t4)
+        self.assertEqual(c4.lapses, 3)
+        self.assertLess(c4.ease_factor, c3.ease_factor)
+
+        # 5) Review -> GOOD mantém lapses (3) e grava log 'good'
+        t5 = self.now + timedelta(days=10)
+        c5 = self.store.review_card(card.id, Rating.GOOD, now=t5)
+        self.assertEqual(c5.lapses, 3)
+
+        logs = self.store.list_review_logs(card_id=card.id)
+        self.assertEqual(len(logs), 5)
+        self.assertEqual([e.rating for e in logs], ["again", "hard", "easy", "hard", "good"])
+        self.assertEqual([e.reviewed_at for e in logs], [t1, t2, t3, t4, t5])
+        self.assertTrue(all(e.card_id == card.id and e.deck_id == deck.id for e in logs))
+        self.assertAlmostEqual(logs[2].ease_factor, c3.ease_factor, places=4)
+        self.assertAlmostEqual(logs[3].ease_factor, c4.ease_factor, places=4)
+
+    def test_mastery_counts_retention_rate_and_deck_difficulty_ordering(self) -> None:
+        d_hard = self.store.create_deck("Física", now=self.now)
+        d_mid = self.store.create_deck("História", now=self.now)
+        d_easy = self.store.create_deck("Inglês", now=self.now)
+        d_empty = self.store.create_deck("Vazio", now=self.now)
+
+        # Física: 1 card em aprendizagem (< 7d) com ease baixo e 3 lapses
+        c_phys = self.store.create_card(
+            d_hard.id,
+            "2ª Lei de Newton",
+            "F = m·a",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                ease_factor=1.8,
+                interval=3.0,
+                repetitions=2,
+                lapses=2,
+                due_at=self.now,
+            ),
+            now=self.now,
+        )
+        # História: 1 card novo + 1 card em aprendizagem (interval=6 < 7)
+        self.store.create_card(d_mid.id, "Proclamação da República", "1889", now=self.now)
+        c_hist = self.store.create_card(
+            d_mid.id,
+            "Independência do Brasil",
+            "1822",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                ease_factor=2.2,
+                interval=6.0,
+                repetitions=2,
+                lapses=1,
+                due_at=self.now,
+            ),
+            now=self.now,
+        )
+        # Inglês: 1 card consolidado (interval=12 >= 7)
+        c_eng = self.store.create_card(
+            d_easy.id,
+            "Ubiquitous",
+            "Presente em toda parte",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                ease_factor=2.7,
+                interval=12.0,
+                repetitions=4,
+                lapses=0,
+                due_at=self.now,
+            ),
+            now=self.now,
+        )
+
+        # Revisões: 1 again (Física), 1 good (História), 2 easy (Inglês) -> 3/4 = 75.0% retenção
+        self.store.review_card(c_phys.id, Rating.AGAIN, now=self.now)
+        self.store.review_card(c_hist.id, Rating.GOOD, now=self.now)
+        self.store.review_card(c_eng.id, Rating.EASY, now=self.now)
+        self.store.review_card(c_eng.id, Rating.EASY, now=self.now + timedelta(days=1))
+
+        stats = self.store.get_study_statistics()
+        self.assertEqual(stats.total_cards, 4)
+        self.assertEqual(stats.new_cards, 1)
+        # c_phys está em relearning (interval < 7), c_hist foi para review com interval=13 >= 7
+        self.assertEqual(stats.learning_cards, 1)
+        self.assertEqual(stats.consolidated_cards, 2)
+        self.assertEqual(stats.total_reviews, 4)
+        self.assertEqual(stats.positive_reviews, 3)
+        self.assertEqual(stats.retention_rate, 75.0)
+
+        # Ordem por dificuldade: Física (ease ~1.6) -> História (ease ~2.35) -> Inglês (ease 3.0) -> Vazio
+        ordered_ids = [ds.deck_id for ds in stats.deck_stats]
+        self.assertEqual(ordered_ids, [d_hard.id, d_mid.id, d_easy.id, d_empty.id])
+
+        phys_stats = stats.deck_stats[0]
+        self.assertEqual(phys_stats.total_cards, 1)
+        self.assertAlmostEqual(phys_stats.avg_ease_factor, 1.6, places=2)
+        self.assertEqual(phys_stats.accuracy_rate, 0.0)
+        self.assertEqual(phys_stats.total_lapses, 3)
+
+        eng_stats = stats.deck_stats[2]
+        self.assertEqual(eng_stats.accuracy_rate, 100.0)
+        self.assertEqual(eng_stats.total_lapses, 0)
+
+        empty_stats = stats.deck_stats[3]
+        self.assertEqual(empty_stats.total_cards, 0)
+        self.assertIsNone(empty_stats.accuracy_rate)
+
+    def test_difficult_cards_top_10_selection_and_ordering(self) -> None:
+        deck = self.store.create_deck("Medicina", now=self.now)
+
+        # 2 cards fáceis / intocados (NÃO devem aparecer)
+        self.store.create_card(deck.id, "Card novo", "Resposta", now=self.now)
+        self.store.create_card(
+            deck.id,
+            "Card fácil",
+            "Resposta",
+            schedule=ScheduleState(
+                state=STATE_REVIEW,
+                ease_factor=2.8,
+                interval=20.0,
+                repetitions=5,
+                lapses=0,
+                due_at=self.now + timedelta(days=20),
+            ),
+            now=self.now,
+        )
+
+        # 12 cards difíceis variados (lapses > 0 ou ease_factor < 2.5)
+        created_ids: list[int] = []
+        for idx in range(12):
+            lapses = idx // 3  # 0,0,0, 1,1,1, 2,2,2, 3,3,3
+            ease = round(2.4 - (idx % 3) * 0.25, 2)  # 2.4, 2.15, 1.9
+            c = self.store.create_card(
+                deck.id,
+                f"Difícil {idx}",
+                f"Resp {idx}",
+                schedule=ScheduleState(
+                    state=STATE_REVIEW,
+                    ease_factor=ease,
+                    interval=4.0,
+                    repetitions=2,
+                    lapses=lapses,
+                    due_at=self.now + timedelta(days=4),
+                ),
+                now=self.now,
+            )
+            created_ids.append(c.id)
+
+        top10 = self.store.get_difficult_cards(limit=10)
+        self.assertEqual(len(top10), 10)
+        # Primeiro deve ser o card com mais lapses (3) e menor ease_factor (1.9 -> idx=11)
+        self.assertEqual(top10[0].id, created_ids[11])
+        self.assertEqual(top10[0].lapses, 3)
+        self.assertAlmostEqual(top10[0].ease_factor, 1.9, places=2)
+        # Segundo: lapses=3, ease=2.15 -> idx=10
+        self.assertEqual(top10[1].id, created_ids[10])
+        # Todos os retornados satisfazem lapses > 0 ou ease_factor < 2.5
+        for card in top10:
+            self.assertTrue(card.lapses > 0 or card.ease_factor < DEFAULT_EASE_FACTOR)
+        # Ordenação monotônica por (-lapses, ease_factor)
+        keys = [(-c.lapses, c.ease_factor) for c in top10]
+        self.assertEqual(keys, sorted(keys))
+
 
 if __name__ == "__main__":
     unittest.main()
