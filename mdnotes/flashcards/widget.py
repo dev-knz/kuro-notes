@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -31,7 +32,15 @@ from ..theme import DARK, Palette, create_mono_font
 from .browser import CardBrowserWidget
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
-from .scheduler import RATING_LABELS, Rating, preview_intervals, shuffle_study_queue
+from .scheduler import (
+    RATING_LABELS,
+    STATE_LEARNING,
+    STATE_NEW,
+    STATE_RELEARNING,
+    Rating,
+    preview_intervals,
+    shuffle_study_queue,
+)
 from .store import Card, Deck, FlashcardStore, FlashcardStoreError
 from .transfer import (
     export_decks,
@@ -133,6 +142,7 @@ class FlashcardsWidget(QWidget):
         self._decks: list[Deck] = []
         self._active_deck_id: int | None = None
         self._is_unified_study: bool = False
+        self._is_difficult_study: bool = False
         self._study_queue: list[int] = []
         self._session_preserve_priority: bool = True
         self._current_card: Card | None = None
@@ -204,6 +214,13 @@ class FlashcardsWidget(QWidget):
         title_col.addWidget(self.title_label)
         title_col.addWidget(self.subtitle_label)
 
+        self.stats_btn = QPushButton("Estatísticas", page)
+        self.stats_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.stats_btn.setIconSize(QSize(14, 14))
+        self.stats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stats_btn.setToolTip("Estatísticas de estudo e cards mais difíceis")
+        self.stats_btn.clicked.connect(self.open_statistics)
+
         self.import_btn = QPushButton("Importar", page)
         self.import_btn.setObjectName("FlashcardsSecondaryBtn")
         self.import_btn.setIconSize(QSize(14, 14))
@@ -246,6 +263,7 @@ class FlashcardsWidget(QWidget):
         self.study_due_btn.clicked.connect(lambda: self.start_unified_study())
 
         hdr.addLayout(title_col, 1)
+        hdr.addWidget(self.stats_btn)
         hdr.addWidget(self.import_btn)
         hdr.addWidget(self.export_btn)
         hdr.addWidget(self.browse_cards_btn)
@@ -550,6 +568,10 @@ class FlashcardsWidget(QWidget):
         return self.is_studying and self._is_unified_study
 
     @property
+    def is_difficult_study(self) -> bool:
+        return self.is_studying and self._is_difficult_study
+
+    @property
     def is_browsing(self) -> bool:
         return self.stack.currentWidget() is self.browser_page
 
@@ -559,6 +581,7 @@ class FlashcardsWidget(QWidget):
         self.store.set_workspace(workspace)
         self._active_deck_id = None
         self._is_unified_study = False
+        self._is_difficult_study = False
         self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
@@ -574,6 +597,7 @@ class FlashcardsWidget(QWidget):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self.stats_btn.setIcon(icons.icon("bar_chart", p.muted))
         self.import_btn.setIcon(icons.icon("upload", p.muted))
         self.export_btn.setIcon(icons.icon("download", p.muted))
         self.browse_cards_btn.setIcon(icons.icon("toc", p.muted))
@@ -619,6 +643,7 @@ class FlashcardsWidget(QWidget):
         self.overlay.dismiss()
         self._active_deck_id = None
         self._is_unified_study = False
+        self._is_difficult_study = False
         self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
@@ -631,6 +656,7 @@ class FlashcardsWidget(QWidget):
         self.overlay.dismiss()
         self._active_deck_id = None
         self._is_unified_study = False
+        self._is_difficult_study = False
         self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
@@ -646,7 +672,11 @@ class FlashcardsWidget(QWidget):
         ref = now if now is not None else self._study_now
         self._decks = self.store.list_decks(now=ref)
         self._populate_deck_table()
-        if self.is_studying and (self._is_unified_study or self._active_deck_id is not None):
+        if self.is_studying and (
+            self._is_unified_study
+            or self._is_difficult_study
+            or self._active_deck_id is not None
+        ):
             self._load_next_card(now=ref)
         elif self.is_browsing:
             self.browser_page.refresh()
@@ -678,6 +708,7 @@ class FlashcardsWidget(QWidget):
 
     def _populate_deck_table(self) -> None:
         has_workspace = self.store.workspace is not None
+        self.stats_btn.setEnabled(has_workspace)
         self.import_btn.setEnabled(has_workspace)
         self.export_btn.setEnabled(has_workspace and bool(self._decks))
         self.browse_cards_btn.setEnabled(has_workspace)
@@ -1093,6 +1124,20 @@ class FlashcardsWidget(QWidget):
         )
 
     # ------------------------------------------------------------------ #
+    # Estatísticas de Estudo                                             #
+    # ------------------------------------------------------------------ #
+
+    def open_statistics(self) -> None:
+        """Abre o overlay modal com Estatísticas de Estudo SM-2."""
+        if self.store.workspace is None:
+            return
+        stats = self.store.get_study_statistics(difficult_limit=10)
+        self.overlay.open_statistics(
+            stats,
+            on_train_difficult=lambda cards: self.start_difficult_study(cards),
+        )
+
+    # ------------------------------------------------------------------ #
     # Sessão de Estudo SM-2                                              #
     # ------------------------------------------------------------------ #
 
@@ -1101,6 +1146,7 @@ class FlashcardsWidget(QWidget):
         if deck is None:
             return
         self._is_unified_study = False
+        self._is_difficult_study = False
         self._study_queue = []
         self._active_deck_id = deck_id
         self.stack.setCurrentWidget(self.study_page)
@@ -1139,12 +1185,75 @@ class FlashcardsWidget(QWidget):
             return
 
         self._is_unified_study = True
+        self._is_difficult_study = False
         self._active_deck_id = None
         self._session_preserve_priority = preserve_priority
         self._study_queue = [card.id for card in due]
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=ref, rng=use_rng)
         self.setFocus()
+
+    def start_difficult_study(
+        self,
+        cards: Sequence[Card] | None = None,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        """Inicia uma sessão de revisão focada apenas nos cards difíceis selecionados."""
+        if self.store.workspace is None:
+            return
+        ref = now if now is not None else self._study_now
+        selected = list(cards) if cards is not None else self.store.get_difficult_cards(limit=10)
+        if not selected:
+            return
+
+        self._is_unified_study = False
+        self._is_difficult_study = True
+        self._active_deck_id = None
+        self._study_queue = [card.id for card in selected]
+        self.stack.setCurrentWidget(self.study_page)
+        self._load_next_card(now=ref)
+        self.setFocus()
+
+    def _load_next_difficult_card(self, *, now: datetime | None = None) -> None:
+        ref = now if now is not None else self._study_now
+        self._decks = self.store.list_decks(now=ref)
+
+        next_card: Card | None = None
+        while self._study_queue:
+            cid = self._study_queue.pop(0)
+            candidate = self.store.get_card(cid)
+            if candidate is not None:
+                next_card = candidate
+                break
+
+        remaining: list[Card] = []
+        if next_card is not None:
+            remaining.append(next_card)
+        for cid in self._study_queue:
+            c = self.store.get_card(cid)
+            if c is not None:
+                remaining.append(c)
+
+        rem_new = sum(1 for c in remaining if c.state == STATE_NEW)
+        rem_learn = sum(1 for c in remaining if c.state in (STATE_LEARNING, STATE_RELEARNING))
+        rem_review = len(remaining) - rem_new - rem_learn
+
+        self.study_deck_label.setText("Treinar difíceis")
+        self.study_new_label.setText(f"Novos: {rem_new}")
+        self.study_learn_label.setText(f"Aprender: {rem_learn}")
+        self.study_review_label.setText(f"Revisar: {rem_review}")
+
+        self._answer_revealed = False
+        if next_card is None:
+            self._current_card = None
+            self._populate_deck_table()
+            self._render_study_done(None)
+            self.studyFinished.emit(0)
+            return
+
+        self._current_card = next_card
+        self._render_study_card(now=ref)
 
     def _load_next_unified_card(
         self,
@@ -1208,6 +1317,9 @@ class FlashcardsWidget(QWidget):
         now: datetime | None = None,
         rng: random.Random | None = None,
     ) -> None:
+        if self._is_difficult_study:
+            self._load_next_difficult_card(now=now)
+            return
         if self._is_unified_study:
             self._load_next_unified_card(now=now, rng=rng)
             return
@@ -1279,7 +1391,7 @@ class FlashcardsWidget(QWidget):
             self.front_image_label.clear_image()
             self.front_image_label.hide()
 
-        if self._is_unified_study and card.deck_name:
+        if (self._is_unified_study or self._is_difficult_study) and card.deck_name:
             self.card_deck_badge.setText(card.deck_name)
             self.card_deck_badge.show()
         else:
@@ -1332,7 +1444,14 @@ class FlashcardsWidget(QWidget):
         self.edit_card_btn.setEnabled(False)
         self.delete_card_btn.setEnabled(False)
 
-        if deck is None:
+        if deck is None and self._is_difficult_study:
+            self.done_label.setText(
+                "Sessão concluída!\n"
+                "Todos os cartões difíceis selecionados foram revisados."
+            )
+            self.done_add_card_btn.setText("Novo card")
+            self.done_add_card_btn.setVisible(bool(self._decks))
+        elif deck is None:
             self.done_label.setText(
                 "Sessão concluída!\n"
                 "Todos os cartões pendentes de hoje foram revisados."
@@ -1417,7 +1536,11 @@ class FlashcardsWidget(QWidget):
         if not self.is_studying or self._current_card is None or not self._answer_revealed:
             return
         ref = now if now is not None else self._study_now
-        self.store.review_card(self._current_card.id, rating, now=ref)
+        card_id = self._current_card.id
+        rate = Rating(int(rating))
+        self.store.review_card(card_id, rate, now=ref)
+        if self._is_difficult_study and rate == Rating.AGAIN and card_id not in self._study_queue:
+            self._study_queue.append(card_id)
         self._load_next_card(now=ref)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:

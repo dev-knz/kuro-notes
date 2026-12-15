@@ -10,23 +10,27 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QMimeData, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QMimeData, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QFont,
     QImage,
     QKeyEvent,
     QKeySequence,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPixmap,
     QTextCursor,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -34,26 +38,97 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import icons
-from ..theme import Palette
-from .formatting import has_card_formatting, render_card_html
+from ..theme import DARK, Palette, create_mono_font
+from .formatting import has_card_formatting, render_card_html, strip_card_formatting
+from .scheduler import DEFAULT_EASE_FACTOR
 from .store import (
     SUPPORTED_IMAGE_EXTENSIONS,
     Card,
     Deck,
     FlashcardStore,
     FlashcardStoreError,
+    StudyStatistics,
 )
 
 
 def _resolve_host(owner: QWidget) -> QWidget:
     top = owner.window()
     return top if top is not None else owner
+
+
+def _summarize_card_front(card: Card, *, max_len: int = 72) -> str:
+    """Retorna um resumo em linha única da frente do card para a lista de difíceis."""
+    plain = strip_card_formatting(card.front or "")
+    single = " ".join(plain.split())
+    if not single:
+        return "[Imagem]" if card.front_image else "(sem texto)"
+    if len(single) <= max_len:
+        return single
+    return single[: max_len - 1].rstrip() + "…"
+
+
+class _MasteryBarWidget(QWidget):
+    """Barra horizontal proporcional (Novos / Em aprendizagem / Consolidados) sem libs externas."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._new_count = 0
+        self._learning_count = 0
+        self._consolidated_count = 0
+        self._is_dark = False
+        self.setFixedHeight(10)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_counts(self, new_count: int, learning_count: int, consolidated_count: int) -> None:
+        self._new_count = max(0, int(new_count))
+        self._learning_count = max(0, int(learning_count))
+        self._consolidated_count = max(0, int(consolidated_count))
+        self.update()
+
+    def set_dark(self, is_dark: bool) -> None:
+        if self._is_dark != bool(is_dark):
+            self._is_dark = bool(is_dark)
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        rect = QRectF(0.0, 0.0, float(self.width()), float(self.height()))
+        radius = rect.height() / 2.0
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, radius, radius)
+        painter.setClipPath(clip)
+
+        track_color = QColor("#30302e" if self._is_dark else "#e5e4df")
+        painter.fillRect(rect, track_color)
+
+        total = self._new_count + self._learning_count + self._consolidated_count
+        if total > 0:
+            segments = (
+                (self._new_count, QColor("#60a5fa" if self._is_dark else "#2563eb")),
+                (self._learning_count, QColor("#fbbf24" if self._is_dark else "#d97706")),
+                (self._consolidated_count, QColor("#4ade80" if self._is_dark else "#16a34a")),
+            )
+            x = 0.0
+            width = rect.width()
+            for idx, (count, color) in enumerate(segments):
+                if count <= 0:
+                    continue
+                seg_w = (width - x) if idx == len(segments) - 1 else (width * (count / total))
+                if seg_w > 0:
+                    painter.fillRect(QRectF(x, 0.0, seg_w, rect.height()), color)
+                    x += seg_w
+
+        painter.end()
 
 
 def _first_supported_image_url(source: QMimeData | None) -> Path | None:
@@ -125,6 +200,7 @@ class FlashcardModalOverlay(QWidget):
     _PAGE_CONFIRM = 2
     _PAGE_EXPORT = 3
     _PAGE_IMPORT = 4
+    _PAGE_STATS = 5
 
     def __init__(
         self,
@@ -147,12 +223,14 @@ class FlashcardModalOverlay(QWidget):
         self._back_image_state: str | Path | QImage | None = None
         self._preview_mode: bool = False
         self._last_edit_side: str = "front"
+        self._current_stats: StudyStatistics | None = None
 
         self._card_submit_cb: Callable[[int, str, str, str, str, str], str | None] | None = None
         self._text_submit_cb: Callable[[str], str | None] | None = None
         self._confirm_cb: Callable[[], None] | None = None
         self._export_submit_cb: Callable[[int | None], None] | None = None
         self._import_submit_cb: Callable[[int | None, str], str | None] | None = None
+        self._stats_train_cb: Callable[[list[Card]], None] | None = None
         self._cancel_cb: Callable[[], None] | None = None
 
         self._build_ui()
@@ -235,6 +313,7 @@ class FlashcardModalOverlay(QWidget):
         self.pages.addWidget(self._build_confirm_page())
         self.pages.addWidget(self._build_export_page())
         self.pages.addWidget(self._build_import_page())
+        self.pages.addWidget(self._build_stats_page())
         panel_layout.addWidget(self.pages)
 
         for ctrl in (
@@ -249,6 +328,8 @@ class FlashcardModalOverlay(QWidget):
             self.export_ok_btn,
             self.import_cancel_btn,
             self.import_ok_btn,
+            self.stats_train_difficult_btn,
+            self.stats_close_btn,
         ):
             ctrl.installEventFilter(self)
 
@@ -727,6 +808,218 @@ class FlashcardModalOverlay(QWidget):
         layout.addLayout(btn_row)
         return page
 
+    def _build_stats_page(self) -> QWidget:
+        page = QWidget(self.panel)
+        page.setObjectName("FlashcardsCardInner")
+        page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+
+        self.stats_scroll = QScrollArea(page)
+        self.stats_scroll.setObjectName("FlashcardsCardScroll")
+        self.stats_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.stats_scroll.setWidgetResizable(True)
+        self.stats_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        body = QWidget()
+        body.setObjectName("FlashcardsCardInner")
+        body_lay = QVBoxLayout(body)
+        body_lay.setContentsMargins(0, 0, 4, 0)
+        body_lay.setSpacing(12)
+
+        # ---- Bloco 1: Resumo geral de domínio ----
+        mastery_card = QFrame(body)
+        mastery_card.setObjectName("FlashcardsStatsCard")
+        mastery_lay = QVBoxLayout(mastery_card)
+        mastery_lay.setContentsMargins(14, 12, 14, 12)
+        mastery_lay.setSpacing(10)
+
+        mastery_hdr = QHBoxLayout()
+        mastery_hdr.setContentsMargins(0, 0, 0, 0)
+        mastery_hdr.setSpacing(8)
+        mastery_title = QLabel("Domínio geral", mastery_card)
+        mastery_title.setObjectName("FlashcardsStatsSectionTitle")
+        self.stats_retention_badge = QLabel("Retenção: —", mastery_card)
+        self.stats_retention_badge.setObjectName("FlashcardsStatsBadge")
+        self.stats_retention_badge.setToolTip(
+            "Taxa geral de retenção (Bom + Fácil sobre o total de revisões)"
+        )
+        mastery_hdr.addWidget(mastery_title, 1)
+        mastery_hdr.addWidget(self.stats_retention_badge)
+        mastery_lay.addLayout(mastery_hdr)
+
+        self.stats_mastery_bar = _MasteryBarWidget(mastery_card)
+        mastery_lay.addWidget(self.stats_mastery_bar)
+
+        legend_row = QHBoxLayout()
+        legend_row.setContentsMargins(0, 0, 0, 0)
+        legend_row.setSpacing(14)
+
+        self.stats_new_legend = QLabel("", mastery_card)
+        self.stats_new_legend.setObjectName("FlashcardsStatsLegend")
+        self.stats_learning_legend = QLabel("", mastery_card)
+        self.stats_learning_legend.setObjectName("FlashcardsStatsLegend")
+        self.stats_consolidated_legend = QLabel("", mastery_card)
+        self.stats_consolidated_legend.setObjectName("FlashcardsStatsLegend")
+
+        legend_row.addWidget(self.stats_new_legend)
+        legend_row.addWidget(self.stats_learning_legend)
+        legend_row.addWidget(self.stats_consolidated_legend)
+        legend_row.addStretch(1)
+        mastery_lay.addLayout(legend_row)
+        body_lay.addWidget(mastery_card)
+
+        # ---- Bloco 2: Desempenho por baralho ----
+        decks_card = QFrame(body)
+        decks_card.setObjectName("FlashcardsStatsCard")
+        decks_lay = QVBoxLayout(decks_card)
+        decks_lay.setContentsMargins(14, 12, 14, 12)
+        decks_lay.setSpacing(8)
+
+        decks_hdr = QHBoxLayout()
+        decks_hdr.setContentsMargins(0, 0, 0, 0)
+        decks_hdr.setSpacing(8)
+        decks_title = QLabel("Desempenho por baralho", decks_card)
+        decks_title.setObjectName("FlashcardsStatsSectionTitle")
+        decks_hint = QLabel("ordenado por dificuldade", decks_card)
+        decks_hint.setObjectName("FlashcardsSubtitle")
+        decks_hdr.addWidget(decks_title)
+        decks_hdr.addWidget(decks_hint, 1)
+        decks_lay.addLayout(decks_hdr)
+
+        self.stats_deck_table = QTableWidget(0, 5, decks_card)
+        self.stats_deck_table.setObjectName("FlashcardsStatsTable")
+        self.stats_deck_table.setHorizontalHeaderLabels(
+            ["Baralho", "Cards", "Facilidade", "Acerto", "Erros"]
+        )
+        self.stats_deck_table.verticalHeader().setVisible(False)
+        self.stats_deck_table.verticalHeader().setDefaultSectionSize(32)
+        self.stats_deck_table.setShowGrid(False)
+        self.stats_deck_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.stats_deck_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.stats_deck_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.stats_deck_table.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.stats_deck_table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        d_hdr = self.stats_deck_table.horizontalHeader()
+        d_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col, width in ((1, 58), (2, 82), (3, 72), (4, 58)):
+            d_hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            self.stats_deck_table.setColumnWidth(col, width)
+            hdr_item = self.stats_deck_table.horizontalHeaderItem(col)
+            if hdr_item is not None:
+                hdr_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        d_name_hdr = self.stats_deck_table.horizontalHeaderItem(0)
+        if d_name_hdr is not None:
+            d_name_hdr.setTextAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+
+        self.stats_decks_empty_label = QLabel("Nenhum baralho criado ainda.", decks_card)
+        self.stats_decks_empty_label.setObjectName("FlashcardsStatsEmpty")
+        self.stats_decks_empty_label.hide()
+
+        decks_lay.addWidget(self.stats_deck_table)
+        decks_lay.addWidget(self.stats_decks_empty_label)
+        body_lay.addWidget(decks_card)
+
+        # ---- Bloco 3: Cards mais difíceis (Top 10) ----
+        diff_card = QFrame(body)
+        diff_card.setObjectName("FlashcardsStatsCard")
+        diff_lay = QVBoxLayout(diff_card)
+        diff_lay.setContentsMargins(14, 12, 14, 12)
+        diff_lay.setSpacing(8)
+
+        diff_hdr = QHBoxLayout()
+        diff_hdr.setContentsMargins(0, 0, 0, 0)
+        diff_hdr.setSpacing(8)
+        diff_title = QLabel("Cards mais difíceis (Top 10)", diff_card)
+        diff_title.setObjectName("FlashcardsStatsSectionTitle")
+
+        self.stats_train_difficult_btn = QPushButton("Treinar difíceis", diff_card)
+        self.stats_train_difficult_btn.setObjectName("FlashcardsPrimaryBtn")
+        self.stats_train_difficult_btn.setIconSize(QSize(13, 13))
+        self.stats_train_difficult_btn.setFixedHeight(28)
+        self.stats_train_difficult_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stats_train_difficult_btn.setToolTip(
+            "Iniciar sessão de revisão focada apenas nos cards mais difíceis"
+        )
+        self.stats_train_difficult_btn.clicked.connect(self.submit_train_difficult)
+
+        diff_hdr.addWidget(diff_title, 1)
+        diff_hdr.addWidget(self.stats_train_difficult_btn)
+        diff_lay.addLayout(diff_hdr)
+
+        self.stats_difficult_table = QTableWidget(0, 4, diff_card)
+        self.stats_difficult_table.setObjectName("FlashcardsStatsTable")
+        self.stats_difficult_table.setHorizontalHeaderLabels(
+            ["Baralho", "Frente", "Erros", "Facilidade"]
+        )
+        self.stats_difficult_table.verticalHeader().setVisible(False)
+        self.stats_difficult_table.verticalHeader().setDefaultSectionSize(32)
+        self.stats_difficult_table.setShowGrid(False)
+        self.stats_difficult_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.NoSelection
+        )
+        self.stats_difficult_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.stats_difficult_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.stats_difficult_table.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        c_hdr = self.stats_difficult_table.horizontalHeader()
+        c_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.stats_difficult_table.setColumnWidth(0, 128)
+        c_hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col, width in ((2, 58), (3, 82)):
+            c_hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            self.stats_difficult_table.setColumnWidth(col, width)
+            hdr_item = self.stats_difficult_table.horizontalHeaderItem(col)
+            if hdr_item is not None:
+                hdr_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        for col in (0, 1):
+            hdr_item = self.stats_difficult_table.horizontalHeaderItem(col)
+            if hdr_item is not None:
+                hdr_item.setTextAlignment(
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
+
+        self.stats_difficult_empty_label = QLabel(
+            "Nenhum card difícil identificado até o momento.", diff_card
+        )
+        self.stats_difficult_empty_label.setObjectName("FlashcardsStatsEmpty")
+        self.stats_difficult_empty_label.hide()
+
+        diff_lay.addWidget(self.stats_difficult_table)
+        diff_lay.addWidget(self.stats_difficult_empty_label)
+        body_lay.addWidget(diff_card)
+
+        self.stats_scroll.setWidget(body)
+        layout.addWidget(self.stats_scroll, 1)
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 2, 0, 0)
+        footer.setSpacing(8)
+        stats_hint = QLabel("Baseado no histórico de revisões SM-2", page)
+        stats_hint.setObjectName("FlashcardsSubtitle")
+        self.stats_close_btn = QPushButton("Fechar", page)
+        self.stats_close_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.stats_close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stats_close_btn.clicked.connect(self.dismiss)
+        footer.addWidget(stats_hint, 1)
+        footer.addWidget(self.stats_close_btn)
+        layout.addLayout(footer)
+        return page
+
     # ------------------------------------------------------------------ #
     # Sincronização com janela host e tema                               #
     # ------------------------------------------------------------------ #
@@ -750,8 +1043,16 @@ class FlashcardModalOverlay(QWidget):
         self.back_add_image_btn.setIcon(icons.icon("image_plus", p.muted))
         self.front_remove_image_btn.setIcon(icons.icon("trash", p.muted))
         self.back_remove_image_btn.setIcon(icons.icon("trash", p.muted))
+        self.stats_train_difficult_btn.setIcon(icons.icon("play", p.input_bg))
+        self.stats_mastery_bar.set_dark(p.name == DARK)
         if self._preview_mode:
             self._refresh_card_preview()
+        if (
+            self.is_open
+            and self.pages.currentIndex() == self._PAGE_STATS
+            and self._current_stats is not None
+        ):
+            self._render_statistics(self._current_stats)
         self.update()
 
     def cleanup(self) -> None:
@@ -770,6 +1071,7 @@ class FlashcardModalOverlay(QWidget):
         self._confirm_cb = None
         self._export_submit_cb = None
         self._import_submit_cb = None
+        self._stats_train_cb = None
         self._cancel_cb = None
 
     def _open_page(self, page_index: int, title: str, focus_widget: QWidget) -> None:
@@ -804,6 +1106,13 @@ class FlashcardModalOverlay(QWidget):
             self.panel.setMinimumHeight(0)
             self.panel.setMaximumHeight(max(480, self._host.height() - 48))
             self.pages.setMaximumHeight(16777215)
+        elif page_index == self._PAGE_STATS:
+            target_w = min(680, avail_w)
+            max_h = max(460, self._host.height() - 56)
+            self.panel.setFixedWidth(target_w)
+            self.panel.setMinimumHeight(0)
+            self.panel.setMaximumHeight(max_h)
+            self.pages.setMaximumHeight(max(320, max_h - 82))
         else:
             target_w = min(420, avail_w)
             self.panel.setFixedWidth(target_w)
@@ -1306,6 +1615,199 @@ class FlashcardModalOverlay(QWidget):
 
         self._open_page(self._PAGE_IMPORT, "Importar baralho", self.import_deck_combo)
 
+    def _render_statistics(self, stats: StudyStatistics) -> None:
+        is_dark = self._palette is not None and self._palette.name == DARK
+        col_new = "#60a5fa" if is_dark else "#2563eb"
+        col_learn = "#fbbf24" if is_dark else "#d97706"
+        col_cons = "#4ade80" if is_dark else "#16a34a"
+        col_danger = "#f87171" if is_dark else "#dc2626"
+        col_warn = "#fbbf24" if is_dark else "#b45309"
+        col_ok = "#4ade80" if is_dark else "#15803d"
+        col_muted = self._palette.muted if self._palette else "#8f8e8a"
+
+        # Bloco 1: Domínio geral + Retenção
+        self.stats_mastery_bar.set_dark(is_dark)
+        self.stats_mastery_bar.set_counts(
+            stats.new_cards,
+            stats.learning_cards,
+            stats.consolidated_cards,
+        )
+        if stats.retention_rate is not None:
+            rev_word = "revisão" if stats.total_reviews == 1 else "revisões"
+            pct_str = f"{stats.retention_rate:.1f}%".replace(".", ",")
+            self.stats_retention_badge.setText(
+                f"Retenção: {pct_str} · {stats.total_reviews} {rev_word}"
+            )
+        else:
+            self.stats_retention_badge.setText("Retenção: —")
+
+        total = stats.total_cards
+
+        def _pct(val: int) -> str:
+            if total <= 0:
+                return "0%"
+            return f"{round((val / total) * 100)}%"
+
+        self.stats_new_legend.setTextFormat(Qt.TextFormat.RichText)
+        self.stats_new_legend.setText(
+            f'<span style="color:{col_new}; font-weight:700;">●</span> '
+            f'Novos: <b>{stats.new_cards}</b> '
+            f'<span style="color:{col_muted};">({_pct(stats.new_cards)})</span>'
+        )
+        self.stats_learning_legend.setTextFormat(Qt.TextFormat.RichText)
+        self.stats_learning_legend.setText(
+            f'<span style="color:{col_learn}; font-weight:700;">●</span> '
+            f'Em aprendizagem: <b>{stats.learning_cards}</b> '
+            f'<span style="color:{col_muted};">({_pct(stats.learning_cards)})</span>'
+        )
+        self.stats_consolidated_legend.setTextFormat(Qt.TextFormat.RichText)
+        self.stats_consolidated_legend.setText(
+            f'<span style="color:{col_cons}; font-weight:700;">●</span> '
+            f'Consolidados: <b>{stats.consolidated_cards}</b> '
+            f'<span style="color:{col_muted};">({_pct(stats.consolidated_cards)})</span>'
+        )
+
+        mono_bold = create_mono_font(pixel_size=12, weight=QFont.Weight.DemiBold)
+        mono_reg = create_mono_font(pixel_size=12, weight=QFont.Weight.Normal)
+
+        # Bloco 2: Desempenho por baralho (ordenado por dificuldade)
+        self.stats_deck_table.setRowCount(0)
+        if not stats.deck_stats:
+            self.stats_deck_table.hide()
+            self.stats_decks_empty_label.show()
+        else:
+            self.stats_decks_empty_label.hide()
+            self.stats_deck_table.show()
+            for row_idx, ds in enumerate(stats.deck_stats):
+                self.stats_deck_table.insertRow(row_idx)
+                self.stats_deck_table.setRowHeight(row_idx, 32)
+
+                is_hard_deck = ds.total_cards > 0 and ds.avg_ease_factor < 2.0
+                is_warn_deck = (
+                    ds.total_cards > 0 and 2.0 <= ds.avg_ease_factor < DEFAULT_EASE_FACTOR
+                )
+
+                name_item = QTableWidgetItem(ds.deck_name)
+                name_item.setData(Qt.ItemDataRole.UserRole, ds.deck_id)
+                if is_hard_deck:
+                    name_item.setForeground(QColor(col_danger))
+                elif is_warn_deck:
+                    name_item.setForeground(QColor(col_warn))
+                self.stats_deck_table.setItem(row_idx, 0, name_item)
+
+                cards_item = QTableWidgetItem(str(ds.total_cards))
+                cards_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                cards_item.setFont(mono_reg)
+                self.stats_deck_table.setItem(row_idx, 1, cards_item)
+
+                ease_text = f"{ds.avg_ease_factor:.2f}" if ds.total_cards > 0 else "—"
+                ease_item = QTableWidgetItem(ease_text)
+                ease_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                ease_item.setFont(mono_bold if (is_hard_deck or is_warn_deck) else mono_reg)
+                if is_hard_deck:
+                    ease_item.setForeground(QColor(col_danger))
+                elif is_warn_deck:
+                    ease_item.setForeground(QColor(col_warn))
+                elif ds.total_cards == 0:
+                    ease_item.setForeground(QColor(col_muted))
+                self.stats_deck_table.setItem(row_idx, 2, ease_item)
+
+                acc_text = (
+                    f"{ds.accuracy_rate:.0f}%" if ds.accuracy_rate is not None else "—"
+                )
+                acc_item = QTableWidgetItem(acc_text)
+                acc_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                acc_item.setFont(mono_reg)
+                if ds.accuracy_rate is None:
+                    acc_item.setForeground(QColor(col_muted))
+                elif ds.accuracy_rate < 60.0:
+                    acc_item.setForeground(QColor(col_danger))
+                elif ds.accuracy_rate >= 85.0:
+                    acc_item.setForeground(QColor(col_ok))
+                self.stats_deck_table.setItem(row_idx, 3, acc_item)
+
+                lapses_item = QTableWidgetItem(str(ds.total_lapses))
+                lapses_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                lapses_item.setFont(mono_bold if ds.total_lapses > 0 else mono_reg)
+                if ds.total_lapses > 0:
+                    lapses_item.setForeground(QColor(col_danger if is_hard_deck else col_warn))
+                else:
+                    lapses_item.setForeground(QColor(col_muted))
+                self.stats_deck_table.setItem(row_idx, 4, lapses_item)
+
+            visible_rows = min(len(stats.deck_stats), 5)
+            header_h = max(28, self.stats_deck_table.horizontalHeader().sizeHint().height())
+            self.stats_deck_table.setFixedHeight(header_h + visible_rows * 32 + 4)
+
+        # Bloco 3: Cards mais difíceis (Top 10)
+        self.stats_difficult_table.setRowCount(0)
+        has_difficult = bool(stats.difficult_cards)
+        self.stats_train_difficult_btn.setEnabled(has_difficult)
+        self.stats_train_difficult_btn.setCursor(
+            Qt.CursorShape.PointingHandCursor if has_difficult else Qt.CursorShape.ArrowCursor
+        )
+        if not has_difficult:
+            self.stats_difficult_table.hide()
+            self.stats_difficult_empty_label.show()
+        else:
+            self.stats_difficult_empty_label.hide()
+            self.stats_difficult_table.show()
+            for row_idx, card in enumerate(stats.difficult_cards):
+                self.stats_difficult_table.insertRow(row_idx)
+                self.stats_difficult_table.setRowHeight(row_idx, 32)
+
+                deck_item = QTableWidgetItem(card.deck_name)
+                deck_item.setData(Qt.ItemDataRole.UserRole, card.id)
+                deck_item.setForeground(QColor(col_muted))
+                self.stats_difficult_table.setItem(row_idx, 0, deck_item)
+
+                front_summary = _summarize_card_front(card)
+                front_item = QTableWidgetItem(front_summary)
+                front_item.setToolTip(card.front or front_summary)
+                self.stats_difficult_table.setItem(row_idx, 1, front_item)
+
+                lapses_item = QTableWidgetItem(str(card.lapses))
+                lapses_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                lapses_item.setFont(mono_bold if card.lapses > 0 else mono_reg)
+                lapses_item.setForeground(
+                    QColor(col_danger if card.lapses > 0 else col_muted)
+                )
+                self.stats_difficult_table.setItem(row_idx, 2, lapses_item)
+
+                ease_item = QTableWidgetItem(f"{card.ease_factor:.2f}")
+                ease_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                ease_item.setFont(mono_reg)
+                if card.ease_factor < 2.0:
+                    ease_item.setForeground(QColor(col_danger))
+                elif card.ease_factor < DEFAULT_EASE_FACTOR:
+                    ease_item.setForeground(QColor(col_warn))
+                self.stats_difficult_table.setItem(row_idx, 3, ease_item)
+
+            visible_rows = min(len(stats.difficult_cards), 6)
+            header_h = max(
+                28, self.stats_difficult_table.horizontalHeader().sizeHint().height()
+            )
+            self.stats_difficult_table.setFixedHeight(header_h + visible_rows * 32 + 4)
+
+    def open_statistics(
+        self,
+        stats: StudyStatistics,
+        *,
+        on_train_difficult: Callable[[list[Card]], None] | None = None,
+        on_cancel: Callable[[], None] | None = None,
+    ) -> None:
+        self._clear_callbacks()
+        self._current_stats = stats
+        self._stats_train_cb = on_train_difficult
+        self._cancel_cb = on_cancel
+        self._render_statistics(stats)
+        focus_target = (
+            self.stats_train_difficult_btn
+            if self.stats_train_difficult_btn.isEnabled()
+            else self.stats_close_btn
+        )
+        self._open_page(self._PAGE_STATS, "Estatísticas de Estudo", focus_target)
+
     # ------------------------------------------------------------------ #
     # Submissão e validação                                              #
     # ------------------------------------------------------------------ #
@@ -1409,6 +1911,19 @@ class FlashcardModalOverlay(QWidget):
         self._finish_close(cancelled=False)
         return True
 
+    def submit_train_difficult(self) -> None:
+        cb = self._stats_train_cb
+        cards = (
+            list(self._current_stats.difficult_cards)
+            if self._current_stats is not None
+            else []
+        )
+        if not cards:
+            return
+        self._finish_close(cancelled=False)
+        if cb is not None:
+            cb(cards)
+
     # ------------------------------------------------------------------ #
     # Eventos: backdrop, redimensionamento e atalhos                     #
     # ------------------------------------------------------------------ #
@@ -1469,6 +1984,12 @@ class FlashcardModalOverlay(QWidget):
                 self.import_duplicate_combo,
                 self.import_cancel_btn,
                 self.import_ok_btn,
+                self.close_btn,
+            ]
+        elif page_idx == self._PAGE_STATS:
+            candidates = [
+                self.stats_train_difficult_btn,
+                self.stats_close_btn,
                 self.close_btn,
             ]
         else:
