@@ -1222,6 +1222,52 @@ QLabel#FlashcardsToastLabel {{
     font-weight: 500;
     background: transparent;
 }}
+QFrame#FlashcardsStatsCard {{
+    background: {p.sidebar_bg};
+    border: 1px solid {p.border};
+    border-radius: 10px;
+}}
+QLabel#FlashcardsStatsSectionTitle {{
+    color: {p.text_strong};
+    font-size: 12.5px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#FlashcardsStatsBadge {{
+    background: {p.input_bg};
+    color: {p.text_strong};
+    border: 1px solid {p.border};
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-family: {MONO_FONT};
+    font-size: 11.5px;
+    font-weight: 600;
+}}
+QLabel#FlashcardsStatsLegend {{
+    color: {p.text};
+    font-size: 12px;
+    background: transparent;
+}}
+QLabel#FlashcardsStatsEmpty {{
+    color: {p.muted};
+    font-size: 12px;
+    padding: 8px 4px;
+    background: transparent;
+}}
+QTableWidget#FlashcardsStatsTable {{
+    background: {p.input_bg};
+    color: {p.text};
+    border: 1px solid {p.border};
+    border-radius: 8px;
+    gridline-color: {p.border};
+    font-size: 12px;
+    selection-background-color: {p.hover};
+    selection-color: {p.text_strong};
+}}
+QTableWidget#FlashcardsStatsTable::item {{
+    padding: 4px 8px;
+    border-bottom: 1px solid {p.border};
+}}
 
 /* ---------- Caderno de desenho (.taedraw) ---------- */
 QWidget#DrawingView {{
