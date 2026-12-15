@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import icons
-from ..theme import DARK, Palette, create_mono_font
+from ..theme import DARK, Palette, create_mono_font, create_ui_font
 from .formatting import has_card_formatting, render_card_html, strip_card_formatting
 from .scheduler import DEFAULT_EASE_FACTOR
 from .store import (
@@ -84,7 +84,7 @@ class _MasteryBarWidget(QWidget):
         self._learning_count = 0
         self._consolidated_count = 0
         self._is_dark = False
-        self.setFixedHeight(10)
+        self.setFixedHeight(12)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def set_counts(self, new_count: int, learning_count: int, consolidated_count: int) -> None:
@@ -826,15 +826,16 @@ class FlashcardModalOverlay(QWidget):
 
         body = QWidget()
         body.setObjectName("FlashcardsCardInner")
+        self._stats_body = body
         body_lay = QVBoxLayout(body)
-        body_lay.setContentsMargins(0, 0, 4, 0)
-        body_lay.setSpacing(12)
+        body_lay.setContentsMargins(0, 0, 6, 0)
+        body_lay.setSpacing(14)
 
         # ---- Bloco 1: Resumo geral de domínio ----
         mastery_card = QFrame(body)
         mastery_card.setObjectName("FlashcardsStatsCard")
         mastery_lay = QVBoxLayout(mastery_card)
-        mastery_lay.setContentsMargins(14, 12, 14, 12)
+        mastery_lay.setContentsMargins(16, 14, 16, 14)
         mastery_lay.setSpacing(10)
 
         mastery_hdr = QHBoxLayout()
@@ -856,7 +857,7 @@ class FlashcardModalOverlay(QWidget):
 
         legend_row = QHBoxLayout()
         legend_row.setContentsMargins(0, 0, 0, 0)
-        legend_row.setSpacing(14)
+        legend_row.setSpacing(18)
 
         self.stats_new_legend = QLabel("", mastery_card)
         self.stats_new_legend.setObjectName("FlashcardsStatsLegend")
@@ -876,8 +877,8 @@ class FlashcardModalOverlay(QWidget):
         decks_card = QFrame(body)
         decks_card.setObjectName("FlashcardsStatsCard")
         decks_lay = QVBoxLayout(decks_card)
-        decks_lay.setContentsMargins(14, 12, 14, 12)
-        decks_lay.setSpacing(8)
+        decks_lay.setContentsMargins(16, 14, 16, 14)
+        decks_lay.setSpacing(10)
 
         decks_hdr = QHBoxLayout()
         decks_hdr.setContentsMargins(0, 0, 0, 0)
@@ -896,7 +897,7 @@ class FlashcardModalOverlay(QWidget):
             ["Baralho", "Cards", "Facilidade", "Acerto", "Erros"]
         )
         self.stats_deck_table.verticalHeader().setVisible(False)
-        self.stats_deck_table.verticalHeader().setDefaultSectionSize(32)
+        self.stats_deck_table.verticalHeader().setDefaultSectionSize(36)
         self.stats_deck_table.setShowGrid(False)
         self.stats_deck_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.stats_deck_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -910,7 +911,7 @@ class FlashcardModalOverlay(QWidget):
 
         d_hdr = self.stats_deck_table.horizontalHeader()
         d_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for col, width in ((1, 58), (2, 82), (3, 72), (4, 58)):
+        for col, width in ((1, 76), (2, 104), (3, 92), (4, 76)):
             d_hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
             self.stats_deck_table.setColumnWidth(col, width)
             hdr_item = self.stats_deck_table.horizontalHeaderItem(col)
@@ -934,8 +935,8 @@ class FlashcardModalOverlay(QWidget):
         diff_card = QFrame(body)
         diff_card.setObjectName("FlashcardsStatsCard")
         diff_lay = QVBoxLayout(diff_card)
-        diff_lay.setContentsMargins(14, 12, 14, 12)
-        diff_lay.setSpacing(8)
+        diff_lay.setContentsMargins(16, 14, 16, 14)
+        diff_lay.setSpacing(10)
 
         diff_hdr = QHBoxLayout()
         diff_hdr.setContentsMargins(0, 0, 0, 0)
@@ -946,7 +947,7 @@ class FlashcardModalOverlay(QWidget):
         self.stats_train_difficult_btn = QPushButton("Treinar difíceis", diff_card)
         self.stats_train_difficult_btn.setObjectName("FlashcardsPrimaryBtn")
         self.stats_train_difficult_btn.setIconSize(QSize(13, 13))
-        self.stats_train_difficult_btn.setFixedHeight(28)
+        self.stats_train_difficult_btn.setFixedHeight(32)
         self.stats_train_difficult_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stats_train_difficult_btn.setToolTip(
             "Iniciar sessão de revisão focada apenas nos cards mais difíceis"
@@ -963,7 +964,7 @@ class FlashcardModalOverlay(QWidget):
             ["Baralho", "Frente", "Erros", "Facilidade"]
         )
         self.stats_difficult_table.verticalHeader().setVisible(False)
-        self.stats_difficult_table.verticalHeader().setDefaultSectionSize(32)
+        self.stats_difficult_table.verticalHeader().setDefaultSectionSize(36)
         self.stats_difficult_table.setShowGrid(False)
         self.stats_difficult_table.setSelectionMode(
             QAbstractItemView.SelectionMode.NoSelection
@@ -978,9 +979,9 @@ class FlashcardModalOverlay(QWidget):
 
         c_hdr = self.stats_difficult_table.horizontalHeader()
         c_hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self.stats_difficult_table.setColumnWidth(0, 128)
+        self.stats_difficult_table.setColumnWidth(0, 176)
         c_hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        for col, width in ((2, 58), (3, 82)):
+        for col, width in ((2, 76), (3, 104)):
             c_hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
             self.stats_difficult_table.setColumnWidth(col, width)
             hdr_item = self.stats_difficult_table.horizontalHeaderItem(col)
@@ -1007,7 +1008,7 @@ class FlashcardModalOverlay(QWidget):
         layout.addWidget(self.stats_scroll, 1)
 
         footer = QHBoxLayout()
-        footer.setContentsMargins(0, 2, 0, 0)
+        footer.setContentsMargins(0, 4, 0, 0)
         footer.setSpacing(8)
         stats_hint = QLabel("Baseado no histórico de revisões SM-2", page)
         stats_hint.setObjectName("FlashcardsSubtitle")
@@ -1107,12 +1108,21 @@ class FlashcardModalOverlay(QWidget):
             self.panel.setMaximumHeight(max(480, self._host.height() - 48))
             self.pages.setMaximumHeight(16777215)
         elif page_index == self._PAGE_STATS:
-            target_w = min(680, avail_w)
-            max_h = max(460, self._host.height() - 56)
+            responsive_w = int(self._host.width() * 0.90)
+            target_w = min(860, max(320, min(avail_w, responsive_w)))
+            max_h = max(460, int(self._host.height() * 0.80))
             self.panel.setFixedWidth(target_w)
             self.panel.setMinimumHeight(0)
             self.panel.setMaximumHeight(max_h)
-            self.pages.setMaximumHeight(max(320, max_h - 82))
+            pages_max_h = max(340, max_h - 76)
+            self.pages.setMaximumHeight(pages_max_h)
+            if self._stats_body is not None:
+                if self._stats_body.layout() is not None:
+                    self._stats_body.layout().activate()
+                ideal_scroll_h = self._stats_body.sizeHint().height() + 8
+                self.stats_scroll.setMinimumHeight(
+                    min(ideal_scroll_h, max(240, pages_max_h - 46))
+                )
         else:
             target_w = min(420, avail_w)
             self.panel.setFixedWidth(target_w)
@@ -1620,8 +1630,7 @@ class FlashcardModalOverlay(QWidget):
         col_new = "#60a5fa" if is_dark else "#2563eb"
         col_learn = "#fbbf24" if is_dark else "#d97706"
         col_cons = "#4ade80" if is_dark else "#16a34a"
-        col_danger = "#f87171" if is_dark else "#dc2626"
-        col_warn = "#fbbf24" if is_dark else "#b45309"
+        col_difficult = "#fbbf24" if is_dark else "#b45309"
         col_ok = "#4ade80" if is_dark else "#15803d"
         col_muted = self._palette.muted if self._palette else "#8f8e8a"
 
@@ -1667,8 +1676,21 @@ class FlashcardModalOverlay(QWidget):
             f'<span style="color:{col_muted};">({_pct(stats.consolidated_cards)})</span>'
         )
 
-        mono_bold = create_mono_font(pixel_size=12, weight=QFont.Weight.DemiBold)
-        mono_reg = create_mono_font(pixel_size=12, weight=QFont.Weight.Normal)
+        ui_font = create_ui_font()
+        ui_font.setPixelSize(13)
+        ui_font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+
+        ui_font_bold = create_ui_font()
+        ui_font_bold.setPixelSize(13)
+        ui_font_bold.setWeight(QFont.Weight.DemiBold)
+        ui_font_bold.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+
+        mono_bold = create_mono_font(pixel_size=13, weight=QFont.Weight.DemiBold)
+        mono_bold.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+        mono_reg = create_mono_font(pixel_size=13, weight=QFont.Weight.Normal)
+        mono_reg.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+
+        row_h = 36
 
         # Bloco 2: Desempenho por baralho (ordenado por dificuldade)
         self.stats_deck_table.setRowCount(0)
@@ -1680,19 +1702,17 @@ class FlashcardModalOverlay(QWidget):
             self.stats_deck_table.show()
             for row_idx, ds in enumerate(stats.deck_stats):
                 self.stats_deck_table.insertRow(row_idx)
-                self.stats_deck_table.setRowHeight(row_idx, 32)
+                self.stats_deck_table.setRowHeight(row_idx, row_h)
 
-                is_hard_deck = ds.total_cards > 0 and ds.avg_ease_factor < 2.0
-                is_warn_deck = (
-                    ds.total_cards > 0 and 2.0 <= ds.avg_ease_factor < DEFAULT_EASE_FACTOR
+                is_difficult_deck = (
+                    ds.total_cards > 0 and ds.avg_ease_factor < DEFAULT_EASE_FACTOR
                 )
 
                 name_item = QTableWidgetItem(ds.deck_name)
                 name_item.setData(Qt.ItemDataRole.UserRole, ds.deck_id)
-                if is_hard_deck:
-                    name_item.setForeground(QColor(col_danger))
-                elif is_warn_deck:
-                    name_item.setForeground(QColor(col_warn))
+                name_item.setFont(ui_font_bold if is_difficult_deck else ui_font)
+                if is_difficult_deck:
+                    name_item.setForeground(QColor(col_difficult))
                 self.stats_deck_table.setItem(row_idx, 0, name_item)
 
                 cards_item = QTableWidgetItem(str(ds.total_cards))
@@ -1703,11 +1723,9 @@ class FlashcardModalOverlay(QWidget):
                 ease_text = f"{ds.avg_ease_factor:.2f}" if ds.total_cards > 0 else "—"
                 ease_item = QTableWidgetItem(ease_text)
                 ease_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                ease_item.setFont(mono_bold if (is_hard_deck or is_warn_deck) else mono_reg)
-                if is_hard_deck:
-                    ease_item.setForeground(QColor(col_danger))
-                elif is_warn_deck:
-                    ease_item.setForeground(QColor(col_warn))
+                ease_item.setFont(mono_bold if is_difficult_deck else mono_reg)
+                if is_difficult_deck:
+                    ease_item.setForeground(QColor(col_difficult))
                 elif ds.total_cards == 0:
                     ease_item.setForeground(QColor(col_muted))
                 self.stats_deck_table.setItem(row_idx, 2, ease_item)
@@ -1721,7 +1739,7 @@ class FlashcardModalOverlay(QWidget):
                 if ds.accuracy_rate is None:
                     acc_item.setForeground(QColor(col_muted))
                 elif ds.accuracy_rate < 60.0:
-                    acc_item.setForeground(QColor(col_danger))
+                    acc_item.setForeground(QColor(col_difficult))
                 elif ds.accuracy_rate >= 85.0:
                     acc_item.setForeground(QColor(col_ok))
                 self.stats_deck_table.setItem(row_idx, 3, acc_item)
@@ -1730,14 +1748,14 @@ class FlashcardModalOverlay(QWidget):
                 lapses_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 lapses_item.setFont(mono_bold if ds.total_lapses > 0 else mono_reg)
                 if ds.total_lapses > 0:
-                    lapses_item.setForeground(QColor(col_danger if is_hard_deck else col_warn))
+                    lapses_item.setForeground(QColor(col_difficult))
                 else:
                     lapses_item.setForeground(QColor(col_muted))
                 self.stats_deck_table.setItem(row_idx, 4, lapses_item)
 
             visible_rows = min(len(stats.deck_stats), 5)
-            header_h = max(28, self.stats_deck_table.horizontalHeader().sizeHint().height())
-            self.stats_deck_table.setFixedHeight(header_h + visible_rows * 32 + 4)
+            header_h = max(34, self.stats_deck_table.horizontalHeader().sizeHint().height())
+            self.stats_deck_table.setFixedHeight(header_h + visible_rows * row_h + 4)
 
         # Bloco 3: Cards mais difíceis (Top 10)
         self.stats_difficult_table.setRowCount(0)
@@ -1754,15 +1772,17 @@ class FlashcardModalOverlay(QWidget):
             self.stats_difficult_table.show()
             for row_idx, card in enumerate(stats.difficult_cards):
                 self.stats_difficult_table.insertRow(row_idx)
-                self.stats_difficult_table.setRowHeight(row_idx, 32)
+                self.stats_difficult_table.setRowHeight(row_idx, row_h)
 
                 deck_item = QTableWidgetItem(card.deck_name)
                 deck_item.setData(Qt.ItemDataRole.UserRole, card.id)
+                deck_item.setFont(ui_font)
                 deck_item.setForeground(QColor(col_muted))
                 self.stats_difficult_table.setItem(row_idx, 0, deck_item)
 
-                front_summary = _summarize_card_front(card)
+                front_summary = _summarize_card_front(card, max_len=88)
                 front_item = QTableWidgetItem(front_summary)
+                front_item.setFont(ui_font)
                 front_item.setToolTip(card.front or front_summary)
                 self.stats_difficult_table.setItem(row_idx, 1, front_item)
 
@@ -1770,24 +1790,24 @@ class FlashcardModalOverlay(QWidget):
                 lapses_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 lapses_item.setFont(mono_bold if card.lapses > 0 else mono_reg)
                 lapses_item.setForeground(
-                    QColor(col_danger if card.lapses > 0 else col_muted)
+                    QColor(col_difficult if card.lapses > 0 else col_muted)
                 )
                 self.stats_difficult_table.setItem(row_idx, 2, lapses_item)
 
                 ease_item = QTableWidgetItem(f"{card.ease_factor:.2f}")
                 ease_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                ease_item.setFont(mono_reg)
-                if card.ease_factor < 2.0:
-                    ease_item.setForeground(QColor(col_danger))
-                elif card.ease_factor < DEFAULT_EASE_FACTOR:
-                    ease_item.setForeground(QColor(col_warn))
+                ease_item.setFont(
+                    mono_bold if card.ease_factor < DEFAULT_EASE_FACTOR else mono_reg
+                )
+                if card.ease_factor < DEFAULT_EASE_FACTOR:
+                    ease_item.setForeground(QColor(col_difficult))
                 self.stats_difficult_table.setItem(row_idx, 3, ease_item)
 
             visible_rows = min(len(stats.difficult_cards), 6)
             header_h = max(
-                28, self.stats_difficult_table.horizontalHeader().sizeHint().height()
+                34, self.stats_difficult_table.horizontalHeader().sizeHint().height()
             )
-            self.stats_difficult_table.setFixedHeight(header_h + visible_rows * 32 + 4)
+            self.stats_difficult_table.setFixedHeight(header_h + visible_rows * row_h + 4)
 
     def open_statistics(
         self,

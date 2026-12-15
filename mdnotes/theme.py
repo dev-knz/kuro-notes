@@ -1229,7 +1229,8 @@ QFrame#FlashcardsStatsCard {{
 }}
 QLabel#FlashcardsStatsSectionTitle {{
     color: {p.text_strong};
-    font-size: 12.5px;
+    font-family: {UI_FONT};
+    font-size: 14px;
     font-weight: 600;
     background: transparent;
 }}
@@ -1238,20 +1239,22 @@ QLabel#FlashcardsStatsBadge {{
     color: {p.text_strong};
     border: 1px solid {p.border};
     border-radius: 6px;
-    padding: 2px 9px;
-    font-family: {MONO_FONT};
-    font-size: 11.5px;
+    padding: 3px 10px;
+    font-family: {UI_FONT};
+    font-size: 13px;
     font-weight: 600;
 }}
 QLabel#FlashcardsStatsLegend {{
     color: {p.text};
-    font-size: 12px;
+    font-family: {UI_FONT};
+    font-size: 13.5px;
     background: transparent;
 }}
 QLabel#FlashcardsStatsEmpty {{
     color: {p.muted};
-    font-size: 12px;
-    padding: 8px 4px;
+    font-family: {UI_FONT};
+    font-size: 13px;
+    padding: 10px 6px;
     background: transparent;
 }}
 QTableWidget#FlashcardsStatsTable {{
@@ -1260,13 +1263,24 @@ QTableWidget#FlashcardsStatsTable {{
     border: 1px solid {p.border};
     border-radius: 8px;
     gridline-color: {p.border};
-    font-size: 12px;
+    font-family: {UI_FONT};
+    font-size: 13.5px;
     selection-background-color: {p.hover};
     selection-color: {p.text_strong};
 }}
 QTableWidget#FlashcardsStatsTable::item {{
-    padding: 4px 8px;
+    padding: 8px 10px;
     border-bottom: 1px solid {p.border};
+}}
+QTableWidget#FlashcardsStatsTable QHeaderView::section {{
+    background: {p.sidebar_bg};
+    color: {p.muted};
+    border: none;
+    border-bottom: 1px solid {p.border};
+    padding: 8px 10px;
+    font-family: {UI_FONT};
+    font-size: 12px;
+    font-weight: 600;
 }}
 
 /* ---------- Caderno de desenho (.taedraw) ---------- */
