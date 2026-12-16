@@ -29,14 +29,18 @@ from mdnotes.drawing.canvas import (
     DrawingCanvas,
     build_pen_cursor,
 )
-from mdnotes.drawing.view import DrawingView
+from mdnotes.drawing.view import DEFAULT_PAPER_COLOR_KEY, MINIMAP_VISIBLE_KEY, DrawingView
 from mdnotes.drawing_model import (
     PAPER_CREAM_GOODNOTES,
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
     resolve_color,
 )
-from mdnotes.settings_dialog import SettingsDialog
+from mdnotes.settings_dialog import (
+    SETTINGS_TAB_GENERAL,
+    SETTINGS_TAB_SHORTCUTS,
+    SettingsDialog,
+)
 from mdnotes.sidebar import Sidebar
 
 
@@ -298,6 +302,105 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
         esc_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
         overlay.keyPressEvent(esc_ev)
         self.assertFalse(overlay.is_open)
+
+        overlay.cleanup()
+        host.close()
+        view.close()
+
+    def test_settings_dialog_redesign_controls_preview_and_tabs(self) -> None:
+        from PySide6.QtWidgets import QLabel, QWidget
+
+        host = QWidget()
+        host.resize(900, 680)
+        host.show()
+
+        view = DrawingView(settings=self.settings)
+        themes: list[str] = []
+        papers: list[str] = []
+        minimaps: list[bool] = []
+
+        overlay = SettingsDialog(
+            host,
+            theme_name=theme.LIGHT,
+            pen_cursor=PEN_CURSOR_CROSS,
+            default_paper_color=view.default_paper_color,
+            minimap_visible=view.minimap_user_visible,
+        )
+        overlay.themeSelected.connect(themes.append)
+        overlay.penCursorSelected.connect(view.set_pen_cursor_style)
+        overlay.defaultPaperColorSelected.connect(
+            lambda c: (papers.append(c), view.set_default_paper_color_preference(c))
+        )
+        overlay.minimapVisibilityToggled.connect(
+            lambda v: (minimaps.append(v), view.toggle_minimap(v))
+        )
+
+        # Largura fixa moderna (480px) e paleta claro/escuro no QSS
+        self.assertEqual(overlay.panel.width(), 480)
+        self.assertEqual(overlay.subtitle_label.text(), "Aparência e comportamento do caderno")
+        light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
+        dark_qss = theme.stylesheet(theme.palette(theme.DARK))
+        self.assertIn("#F8F6F1", light_qss)
+        self.assertIn("#DCD9D0", light_qss)
+        self.assertIn("#222630", dark_qss)
+        self.assertIn("#2E3340", dark_qss)
+        self.assertIn("QLabel#ShortcutKbd", light_qss)
+
+        overlay.open_settings(
+            theme_name=theme.LIGHT,
+            pen_cursor=PEN_CURSOR_CROSS,
+            default_paper_color=PAPER_CREAM_GOODNOTES,
+            minimap_visible=True,
+        )
+        self.app.processEvents()
+
+        # Cards de tema: Claro ativo inicialmente com check visível
+        self.assertTrue(overlay.theme_buttons[theme.LIGHT].isChecked())
+        self.assertTrue(overlay.theme_buttons[theme.LIGHT].check_badge.isVisible())
+        self.assertFalse(overlay.theme_buttons[theme.DARK].check_badge.isVisible())
+
+        overlay.theme_buttons[theme.DARK].click()
+        overlay.apply_theme(theme.palette(theme.DARK))
+        self.assertEqual(themes, [theme.DARK])
+        self.assertTrue(overlay.theme_buttons[theme.DARK].check_badge.isVisible())
+        self.assertFalse(overlay.theme_buttons[theme.LIGHT].check_badge.isVisible())
+
+        # Segmented control do cursor atualiza a prévia ao vivo em tempo real
+        for cursor_style in (PEN_CURSOR_DOT, PEN_CURSOR_RING, PEN_CURSOR_CROSS):
+            overlay.cursor_buttons[cursor_style].click()
+            self.assertEqual(overlay.cursor_preview.cursor_style, cursor_style)
+            self.assertEqual(view.pen_cursor_style, cursor_style)
+
+        # Preferências reais de caderno (cor padrão do papel e minimapa)
+        overlay.paper_buttons[PAPER_LIGHT_DEFAULT].click()
+        self.assertEqual(papers, [PAPER_LIGHT_DEFAULT])
+        self.assertEqual(view.default_paper_color, PAPER_LIGHT_DEFAULT)
+        self.assertEqual(self.settings.value(DEFAULT_PAPER_COLOR_KEY), PAPER_LIGHT_DEFAULT)
+
+        overlay.minimap_toggle.setChecked(False)
+        self.assertEqual(minimaps, [False])
+        self.assertFalse(view.minimap_user_visible)
+        self.assertFalse(self.settings.value(MINIMAP_VISIBLE_KEY, True, bool))
+
+        # Navegação entre abas Geral e Atalhos
+        self.assertEqual(overlay.active_tab, SETTINGS_TAB_GENERAL)
+        self.assertEqual(overlay.pages.currentIndex(), 0)
+
+        overlay.tab_buttons[SETTINGS_TAB_SHORTCUTS].click()
+        self.assertEqual(overlay.active_tab, SETTINGS_TAB_SHORTCUTS)
+        self.assertEqual(overlay.pages.currentIndex(), 1)
+        kbd_texts = {
+            lbl.text()
+            for lbl in overlay.pages.currentWidget().findChildren(QLabel, "ShortcutKbd")
+        }
+        self.assertIn("Ctrl+P", kbd_texts)
+        self.assertIn("Ctrl+\\", kbd_texts)
+        self.assertIn("Ctrl+W", kbd_texts)
+        self.assertIn("Ctrl+Tab", kbd_texts)
+
+        overlay.tab_buttons[SETTINGS_TAB_GENERAL].click()
+        self.assertEqual(overlay.active_tab, SETTINGS_TAB_GENERAL)
+        self.assertEqual(overlay.pages.currentIndex(), 0)
 
         overlay.cleanup()
         host.close()
