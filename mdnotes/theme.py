@@ -177,6 +177,18 @@ def qpalette(p: Palette) -> QPalette:
 
 
 def stylesheet(p: Palette) -> str:
+    is_dark = p.name == DARK
+    settings_bg = "#222630" if is_dark else "#F8F6F1"
+    settings_border = "#2E3340" if is_dark else "#DCD9D0"
+    settings_divider = "#2C313E" if is_dark else "#E6E3DB"
+    settings_seg_bg = "#191C24" if is_dark else "#ECEAE2"
+    settings_seg_active = "#2B303D" if is_dark else "#FFFFFF"
+    settings_card_bg = "#272C37" if is_dark else "#FFFFFF"
+    settings_card_hover = "#2D3340" if is_dark else "#F3F1EB"
+    settings_accent = "#7B98BA" if is_dark else "#4F6D8A"
+    settings_row_bg = "#1D212A" if is_dark else "#F1EFE8"
+    settings_kbd_bg = "#2A2F3B" if is_dark else "#FFFFFF"
+    settings_kbd_border = "#3A4152" if is_dark else "#D6D3C9"
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -1975,36 +1987,169 @@ QDialog QDateEdit::drop-down {{
     width: 20px;
 }}
 QFrame#SettingsCard {{
-    background: {p.input_bg};
-    border: 1px solid {p.border};
-    border-radius: 12px;
-    min-width: 380px;
+    background: {settings_bg};
+    border: 1px solid {settings_border};
+    border-radius: 14px;
+    min-width: 480px;
 }}
 QLabel#SettingsModalTitle {{
     color: {p.text_strong};
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 600;
     background: transparent;
+}}
+QLabel#SettingsModalSubtitle {{
+    color: {p.muted};
+    font-size: 12px;
+    background: transparent;
+}}
+QFrame#SettingsDivider {{
+    background: {settings_divider};
+    border: none;
 }}
 QToolButton#SettingsCloseBtn {{
     background: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: 14px;
     padding: 4px;
 }}
 QToolButton#SettingsCloseBtn:hover {{
     background: {p.hover};
 }}
+QFrame#SettingsNavBar {{
+    background: {settings_seg_bg};
+    border: 1px solid {settings_border};
+    border-radius: 9px;
+}}
+QPushButton#SettingsNavBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    min-width: 0px;
+}}
+QPushButton#SettingsNavBtn:hover {{
+    color: {p.text};
+}}
+QPushButton#SettingsNavBtn:checked {{
+    background: {settings_seg_active};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
 QLabel#SettingsSectionLabel {{
     color: {p.muted};
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
+    letter-spacing: 0.6px;
+    background: transparent;
+}}
+QLabel#SettingsRowTitle {{
+    color: {p.text_strong};
+    font-size: 12.5px;
+    font-weight: 500;
     background: transparent;
 }}
 QLabel#SettingsHintLabel {{
     color: {p.muted};
     font-size: 11.5px;
     background: transparent;
+}}
+QPushButton#SettingsThemeCard {{
+    background: {settings_card_bg};
+    border: 1.5px solid {settings_border};
+    border-radius: 10px;
+    padding: 0px;
+    min-width: 0px;
+}}
+QPushButton#SettingsThemeCard:hover {{
+    background: {settings_card_hover};
+    border-color: {p.accent};
+}}
+QPushButton#SettingsThemeCard:checked {{
+    background: {settings_card_bg};
+    border: 2px solid {settings_accent};
+}}
+QLabel#SettingsThemeCardTitle {{
+    color: {p.text_strong};
+    font-size: 12.5px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#SettingsThemeCheckBadge {{
+    background: {settings_accent};
+    border-radius: 8px;
+}}
+QFrame#SettingsSegmentBar {{
+    background: {settings_seg_bg};
+    border: 1px solid {settings_border};
+    border-radius: 8px;
+}}
+QPushButton#SettingsSegmentBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 5px 12px;
+    min-width: 0px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#SettingsSegmentBtn:hover {{
+    color: {p.text};
+}}
+QPushButton#SettingsSegmentBtn:checked {{
+    background: {settings_seg_active};
+    border: 1px solid {settings_border};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QFrame#SettingsCursorPreview {{
+    background: transparent;
+    border: 1px solid {settings_border};
+    border-radius: 8px;
+}}
+QCheckBox#SettingsToggleCheck {{
+    spacing: 0px;
+    background: transparent;
+}}
+QCheckBox#SettingsToggleCheck::indicator {{
+    width: 34px;
+    height: 19px;
+    border-radius: 9px;
+    background: {settings_seg_bg};
+    border: 1px solid {settings_border};
+}}
+QCheckBox#SettingsToggleCheck::indicator:checked {{
+    background: {settings_accent};
+    border-color: {settings_accent};
+}}
+QScrollArea#SettingsShortcutsScroll,
+QWidget#SettingsShortcutsContainer {{
+    background: transparent;
+    border: none;
+}}
+QFrame#SettingsShortcutRow {{
+    background: {settings_row_bg};
+    border: 1px solid {settings_divider};
+    border-radius: 8px;
+}}
+QLabel#SettingsShortcutDesc {{
+    color: {p.text};
+    font-size: 12.5px;
+    background: transparent;
+}}
+QLabel#ShortcutKbd {{
+    background: {settings_kbd_bg};
+    color: {p.text_strong};
+    border: 1px solid {settings_kbd_border};
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-family: "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas, monospace;
+    font-size: 11px;
+    font-weight: 600;
 }}
 QPushButton#SettingsOptionBtn {{
     background: {p.sidebar_bg};
