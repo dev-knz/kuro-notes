@@ -16,7 +16,7 @@ from PySide6.QtGui import (
     QPolygonF,
     QRadialGradient,
 )
-from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGraphicsItem, QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
 
 from ..drawing_model import (
     BACKGROUNDS,
@@ -661,20 +661,18 @@ class PageItem(QGraphicsItem):
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption, True)
 
-        self._shadow = QGraphicsDropShadowEffect()
-        self._shadow.setBlurRadius(18.0)
-        self._shadow.setOffset(0.0, 3.0)
-        self.setGraphicsEffect(self._shadow)
+        self._has_page_shadow: bool = True
         self._sync_shadow()
 
+    @property
+    def has_page_shadow(self) -> bool:
+        return self._has_page_shadow
+
     def _sync_shadow(self) -> None:
-        self._shadow.setEnabled(not self._infinite)
-        if self._dark:
-            self._shadow.setColor(QColor(0, 0, 0, 72))
-            self._shadow.setBlurRadius(16.0)
-        else:
-            self._shadow.setColor(QColor(25, 24, 20, 34))
-            self._shadow.setBlurRadius(18.0)
+        next_val = not self._infinite
+        if next_val != self._has_page_shadow:
+            self.prepareGeometryChange()
+            self._has_page_shadow = next_val
 
     @property
     def page_id(self) -> str:
@@ -780,45 +778,56 @@ class PageItem(QGraphicsItem):
             self.update()
 
     def boundingRect(self) -> QRectF:
+        if self._has_page_shadow:
+            return QRectF(-1.0, -1.0, self.page.width + 5.0, self.page.height + 6.0)
         return QRectF(0.0, 0.0, self.page.width, self.page.height)
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         if self._infinite:
             return
-        rect = QRectF(0.0, 0.0, self.page.width, self.page.height)
-        exposed = option.exposedRect.intersected(rect)
-        if exposed.isEmpty():
+        bounds = self.boundingRect()
+        if option.exposedRect.intersected(bounds).isEmpty():
             return
 
-        if self.is_pdf:
-            bg_color = QColor(
-                PAPER_DARK_DEFAULT if (self._dark and self._invert_pdf) else PAPER_LIGHT_DEFAULT
-            )
-            painter.fillRect(exposed, bg_color)
-            resolved = resolve_pdf_path(self.page.pdf_path, self._base_dir)
-            pm = QPixmap()
-            if resolved is not None and self.page.pdf_page_index is not None:
-                pm = self._pdf_cache.render_page(
-                    resolved,
-                    self.page.pdf_page_index,
-                    scale=PDF_RENDER_SCALE,
-                    invert_colors=(self._dark and self._invert_pdf),
+        rect = QRectF(0.0, 0.0, self.page.width, self.page.height)
+        if self._has_page_shadow:
+            # Sombra vetorial leve (sem QGraphicsDropShadowEffect/rasterização offscreen)
+            outer_shadow = QColor(0, 0, 0, 34) if self._dark else QColor(25, 24, 20, 18)
+            inner_shadow = QColor(0, 0, 0, 52) if self._dark else QColor(25, 24, 20, 28)
+            painter.fillRect(QRectF(2.0, 3.0, self.page.width + 1.0, self.page.height + 1.0), outer_shadow)
+            painter.fillRect(QRectF(1.0, 2.0, self.page.width, self.page.height), inner_shadow)
+
+        exposed = option.exposedRect.intersected(rect)
+        if not exposed.isEmpty():
+            if self.is_pdf:
+                bg_color = QColor(
+                    PAPER_DARK_DEFAULT if (self._dark and self._invert_pdf) else PAPER_LIGHT_DEFAULT
                 )
-            if not pm.isNull():
-                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-                painter.drawPixmap(rect, pm, QRectF(pm.rect()))
+                painter.fillRect(exposed, bg_color)
+                resolved = resolve_pdf_path(self.page.pdf_path, self._base_dir)
+                pm = QPixmap()
+                if resolved is not None and self.page.pdf_page_index is not None:
+                    pm = self._pdf_cache.render_page(
+                        resolved,
+                        self.page.pdf_page_index,
+                        scale=PDF_RENDER_SCALE,
+                        invert_colors=(self._dark and self._invert_pdf),
+                    )
+                if not pm.isNull():
+                    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+                    painter.drawPixmap(rect, pm, QRectF(pm.rect()))
+                else:
+                    painter.setPen(QColor(self._muted))
+                    painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "PDF não encontrado")
             else:
-                painter.setPen(QColor(self._muted))
-                painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "PDF não encontrado")
-        else:
-            paper_hex = self.effective_paper_color()
-            grid_hex = self.effective_grid_color()
-            bg = self.effective_background()
-            if bg in ("dots", "lines", "grid"):
-                tile = pattern_tile_pixmap(bg, paper_hex, grid_hex, self.effective_grid_spacing())
-                painter.fillRect(exposed, QBrush(tile))
-            else:
-                painter.fillRect(exposed, QColor(paper_hex))
+                paper_hex = self.effective_paper_color()
+                grid_hex = self.effective_grid_color()
+                bg = self.effective_background()
+                if bg in ("dots", "lines", "grid"):
+                    tile = pattern_tile_pixmap(bg, paper_hex, grid_hex, self.effective_grid_spacing())
+                    painter.fillRect(exposed, QBrush(tile))
+                else:
+                    painter.fillRect(exposed, QColor(paper_hex))
 
         border_color = PAGE_BORDER_DARK if self._dark else PAGE_BORDER_LIGHT
         border_pen = QPen(QColor(border_color), 1.0)
