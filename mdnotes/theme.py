@@ -340,26 +340,28 @@ QLineEdit#FindInput {{
     font-size: 12.5px;
 }}
 QFrame#ViewTabBar {{
-    background: {p.sidebar_bg};
-    border: 1px solid {p.border};
-    border-radius: 7px;
+    background: {'#1A1D24' if is_dark else '#EAE7DF'};
+    border: 1px solid {'#2A2E3A' if is_dark else '#DCD9D0'};
+    border-radius: 9px;
+    padding: 3px;
 }}
 QPushButton#ViewTabBtn {{
     background: transparent;
     color: {p.muted};
     border: 1px solid transparent;
-    border-radius: 5px;
-    padding: 3px 10px;
-    font-size: 12px;
+    border-radius: 6px;
+    padding: 5px 14px;
+    font-size: 12.5px;
     font-weight: 500;
 }}
 QPushButton#ViewTabBtn:hover {{
     color: {p.text};
+    background: {'rgba(255, 255, 255, 0.04)' if is_dark else 'rgba(0, 0, 0, 0.03)'};
 }}
 QPushButton#ViewTabBtn:checked {{
-    background: {p.input_bg};
+    background: {'#2B303C' if is_dark else '#FFFFFF'};
     color: {p.text_strong};
-    border: 1px solid {p.border};
+    border: 1px solid {'#3A4050' if is_dark else '#D8D4CA'};
     font-weight: 600;
 }}
 
@@ -396,9 +398,9 @@ QFrame#DocumentPane[splitOpen="true"][active="false"] {{
     border-top: 2px solid transparent;
 }}
 QFrame#PaneHeader {{
-    background: {p.sidebar_bg if p.name == DARK else '#EFECE6'};
+    background: {'#1B1E25' if is_dark else '#EFECE6'};
     border: none;
-    border-bottom: 1px solid {p.border if p.name == DARK else '#DCD9D0'};
+    border-bottom: 1px solid {'#2C313E' if is_dark else '#DCD9D0'};
 }}
 QWidget#DocumentTabBar, QScrollArea#DocumentTabScroll, QWidget#DocumentTabContainer {{
     background: transparent;
@@ -408,20 +410,20 @@ QFrame#DocumentTab {{
     background: transparent;
     border: 1px solid transparent;
     border-bottom: none;
-    border-top-left-radius: 7px;
-    border-top-right-radius: 7px;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
 }}
 QFrame#DocumentTab[hovered="true"][active="false"] {{
-    background: {p.hover};
+    background: {'#242833' if is_dark else '#E6E3DB'};
 }}
 QFrame#DocumentTab[active="true"] {{
-    background: {p.editor_bg};
-    border: 1px solid {p.border if p.name == DARK else '#DCD9D0'};
-    border-top: 2px solid {p.accent};
+    background: {'#252932' if is_dark else '#FFFFFF'};
+    border: 1px solid {'#333846' if is_dark else '#DCD9D0'};
+    border-top: 2px solid {settings_accent};
     border-bottom: none;
 }}
 QFrame#DocumentPane[splitOpen="true"][active="false"] QFrame#DocumentTab[active="true"] {{
-    border-top: 2px solid {p.border if p.name == DARK else '#DCD9D0'};
+    border-top: 2px solid {'#333846' if is_dark else '#DCD9D0'};
 }}
 QLabel#DocumentTabIcon {{
     background: transparent;
@@ -431,6 +433,9 @@ QLabel#DocumentTabTitle {{
     font-size: 12px;
     font-weight: 500;
     background: transparent;
+}}
+QFrame#DocumentTab[hovered="true"][active="false"] QLabel#DocumentTabTitle {{
+    color: {p.text};
 }}
 QFrame#DocumentTab[active="true"] QLabel#DocumentTabTitle {{
     color: {p.text_strong};
