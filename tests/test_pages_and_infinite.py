@@ -337,7 +337,7 @@ class InfiniteCanvasTests(unittest.TestCase):
         reloaded = loads_document(storage.read_note(p_inf))
         self.assertEqual(reloaded.mode, MODE_INFINITE)
         self.assertEqual(reloaded.background, "grid")
-        self.assertEqual(reloaded.background_color, "#f8f7e9")
+        self.assertEqual(reloaded.background_color, "#faf6ee")
 
     def test_infinite_canvas_auto_centers_on_open_and_reset_view(self) -> None:
         # 1) Quadro infinito vazio: ao abrir, centraliza automaticamente em (0, 0)

@@ -116,7 +116,7 @@ class EditorView(QWebEngineView):
         self._queue: list[str] = []
         self._theme = "light"
         self._base_url: str | None = None
-        self._bg = QColor("#fbfbfa")
+        self._bg = QColor("#f7f6f2")
         self._pdf_callbacks: dict[str, Callable[[bool], None]] = {}
 
         page = _Page(self)

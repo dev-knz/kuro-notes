@@ -221,7 +221,8 @@ class PdfCanvasViewAndExportTests(unittest.TestCase):
         pdf_stroke = c.end_stroke()
         self.assertIsNotNone(pdf_stroke)
 
-        # Insere folha em branco após a página 1 e desenha nela também
+        # Insere folha em branco seguindo o tema após a página 1 e desenha nela também
+        self.view.set_paper_color(None, persist=False)
         blank_page = self.view.insert_blank_page_after_current()
         c.add_stroke(
             Stroke("blank_st", "ink", 3.4, False, [(80.0, 90.0, 0.7), (180.0, 90.0, 0.7)]),

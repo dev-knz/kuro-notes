@@ -31,30 +31,30 @@ class Palette:
 PALETTES: dict[str, Palette] = {
     LIGHT: Palette(
         name=LIGHT,
-        sidebar_bg="#f6f6f4",
-        editor_bg="#fbfbfa",
+        sidebar_bg="#f1efe9",
+        editor_bg="#f7f6f2",
         text="#37352f",
-        text_strong="#2a2925",
-        muted="#8f8e8a",
-        hover="#ecebe8",
-        selected="#e5e4e0",
-        border="#e8e7e3",
+        text_strong="#262521",
+        muted="#85837c",
+        hover="#eae8e1",
+        selected="#e2dfd7",
+        border="#e2e0d8",
         input_bg="#ffffff",
-        accent="#9aa7b4",
+        accent="#8c9aa8",
         danger="#b5483a",
     ),
     DARK: Palette(
         name=DARK,
-        sidebar_bg="#252525",
-        editor_bg="#1f1f1f",
-        text="#d6d6d3",
-        text_strong="#ebebe8",
-        muted="#8a8a86",
-        hover="#2f2f2e",
-        selected="#373736",
-        border="#303030",
-        input_bg="#1b1b1b",
-        accent="#5d6b78",
+        sidebar_bg="#181a1f",
+        editor_bg="#1e2128",
+        text="#e6e9ef",
+        text_strong="#f4f6fa",
+        muted="#9aa3b2",
+        hover="#2c313c",
+        selected="#343b49",
+        border="#2e3340",
+        input_bg="#262a33",
+        accent="#6c7e96",
         danger="#e07a6a",
     ),
 }
@@ -991,9 +991,9 @@ QLabel#FlashcardsSubtitle {{
     background: transparent;
 }}
 QPushButton#FlashcardsPrimaryBtn {{
-    background-color: {'#e6e6e3' if p.name == DARK else '#1f2328'};
-    color: {'#1b1b1b' if p.name == DARK else '#ffffff'};
-    border: 1px solid {'#e6e6e3' if p.name == DARK else '#1f2328'};
+    background-color: {'#e6e9ef' if p.name == DARK else '#1f2328'};
+    color: {'#181a1f' if p.name == DARK else '#ffffff'};
+    border: 1px solid {'#e6e9ef' if p.name == DARK else '#1f2328'};
     border-radius: 7px;
     padding: 5px 14px;
     font-size: 12.5px;
@@ -1004,9 +1004,9 @@ QPushButton#FlashcardsPrimaryBtn:hover {{
     border-color: {'#ffffff' if p.name == DARK else '#32383f'};
 }}
 QPushButton#FlashcardsPrimaryBtn:disabled {{
-    background-color: {'#2f2f2e' if p.name == DARK else '#ecebe8'};
-    color: {'#8a8a86' if p.name == DARK else '#6e6d69'};
-    border-color: {'#3a3a38' if p.name == DARK else '#d9d8d3'};
+    background-color: {'#262a33' if p.name == DARK else '#eae8e1'};
+    color: {'#9aa3b2' if p.name == DARK else '#6e6d69'};
+    border-color: {'#2e3340' if p.name == DARK else '#d9d6cc'};
 }}
 QPushButton#FlashcardsSecondaryBtn {{
     background: {p.input_bg};
@@ -1037,9 +1037,9 @@ QPushButton#FlashcardsStudyDueBtn:hover {{
     border-color: {'rgba(147, 197, 253, 0.65)' if p.name == DARK else '#93c5fd'};
 }}
 QPushButton#FlashcardsStudyDueBtn:disabled {{
-    background-color: {'#252524' if p.name == DARK else '#f3f2ef'};
-    color: {'#7c7c78' if p.name == DARK else '#8c8b86'};
-    border-color: {'#343432' if p.name == DARK else '#dfded9'};
+    background-color: {'#262a33' if p.name == DARK else '#f1efe9'};
+    color: {'#7f8899' if p.name == DARK else '#85837c'};
+    border-color: {'#2e3340' if p.name == DARK else '#e2e0d8'};
 }}
 QFrame#FlashcardsDeckCard {{
     background: {p.input_bg};
@@ -1179,9 +1179,9 @@ QPlainTextEdit#FlashcardsEditorField:focus {{
     border-color: {p.accent};
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn {{
-    background-color: {'#e6e6e3' if p.name == DARK else '#1f2328'};
-    color: {'#1b1b1b' if p.name == DARK else '#ffffff'};
-    border: 1px solid {'#e6e6e3' if p.name == DARK else '#1f2328'};
+    background-color: {'#e6e9ef' if p.name == DARK else '#1f2328'};
+    color: {'#181a1f' if p.name == DARK else '#ffffff'};
+    border: 1px solid {'#e6e9ef' if p.name == DARK else '#1f2328'};
     border-radius: 6px;
     padding: 0px 12px;
     font-size: 12px;
@@ -1192,9 +1192,9 @@ QTableWidget QPushButton#FlashcardsStudyRowBtn:hover {{
     border-color: {'#ffffff' if p.name == DARK else '#32383f'};
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn:disabled {{
-    background-color: {'#2f2f2e' if p.name == DARK else '#ecebe8'};
-    color: {'#8a8a86' if p.name == DARK else '#6e6d69'};
-    border-color: {'#3a3a38' if p.name == DARK else '#d9d8d3'};
+    background-color: {'#262a33' if p.name == DARK else '#eae8e1'};
+    color: {'#9aa3b2' if p.name == DARK else '#6e6d69'};
+    border-color: {'#2e3340' if p.name == DARK else '#d9d6cc'};
 }}
 QFrame#FlashcardsModalPanel {{
     background: {p.input_bg};
@@ -1357,12 +1357,12 @@ QLabel#FlashcardsStudyImage {{
     font-size: 12px;
 }}
 QFrame#FlashcardsToast {{
-    background: {'#262625' if p.name == DARK else '#1f2328'};
-    border: 1px solid {'#3d3d3b' if p.name == DARK else '#32383f'};
+    background: {'#262a33' if p.name == DARK else '#1f2328'};
+    border: 1px solid {'#2e3340' if p.name == DARK else '#32383f'};
     border-radius: 9px;
 }}
 QLabel#FlashcardsToastLabel {{
-    color: {'#ecece9' if p.name == DARK else '#f7f7f5'};
+    color: {'#e6e9ef' if p.name == DARK else '#f7f6f2'};
     font-size: 12.5px;
     font-weight: 500;
     background: transparent;

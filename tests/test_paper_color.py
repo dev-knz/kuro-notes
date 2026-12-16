@@ -104,17 +104,22 @@ class PaperColorModelAndCanvasTests(unittest.TestCase):
         canvas.set_background_color(None)
         self.assertEqual(canvas._pages[0].effective_paper_color(), "#ffffff")
         canvas.set_theme(theme.palette(theme.DARK))
-        self.assertEqual(canvas._pages[0].effective_paper_color(), "#1e1e1e")
+        self.assertEqual(canvas._pages[0].effective_paper_color(), PAPER_DARK_DEFAULT)
 
         canvas.close()
         canvas.deleteLater()
 
-    def test_storage_create_drawing_accepts_background_color(self) -> None:
+    def test_storage_create_drawing_defaults_to_cream_and_accepts_override(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            path = storage.create_drawing(Path(tmp), "CadernoCreme", background_color=PAPER_CREAM_GOODNOTES)
-            doc = loads_document(storage.read_note(path))
-            self.assertEqual(doc.background_color, PAPER_CREAM_GOODNOTES)
-            self.assertEqual(doc.pages[0].background_color, PAPER_CREAM_GOODNOTES)
+            default_path = storage.create_drawing(Path(tmp), "CadernoPadrao")
+            default_doc = loads_document(storage.read_note(default_path))
+            self.assertEqual(default_doc.background_color, "#faf6ee")
+            self.assertEqual(default_doc.pages[0].background_color, PAPER_CREAM_GOODNOTES)
+
+            theme_path = storage.create_drawing(Path(tmp), "CadernoTema", background_color=None)
+            theme_doc = loads_document(storage.read_note(theme_path))
+            self.assertIsNone(theme_doc.background_color)
+            self.assertIsNone(theme_doc.pages[0].background_color)
 
 
 class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
@@ -130,6 +135,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
             drawing_path = storage.create_drawing(root, "PapelTeste")
 
             view = DrawingView(autosave_ms=50, settings=settings)
+            self.assertEqual(view.default_paper_color, PAPER_CREAM_GOODNOTES)
             view.resize(900, 700)
             view.apply_theme(theme.palette(theme.LIGHT))
             view.load_file(drawing_path)

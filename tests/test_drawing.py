@@ -432,7 +432,7 @@ class DrawingCanvasTests(unittest.TestCase):
             for bg in ("plain", "dots", "lines"):
                 c.set_background(bg)
                 self.assertFalse(c.grab().isNull())
-        self.assertEqual(c._paper, "#1e1e1e")
+        self.assertEqual(c._paper, "#1e2128")
         self.assertTrue(all(isinstance(i, StrokeItem) for i in c._items.values()))
 
     def test_canvas_pressure_sensitivity_and_gamma(self) -> None:

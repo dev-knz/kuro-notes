@@ -109,7 +109,7 @@ class _MasteryBarWidget(QWidget):
         clip.addRoundedRect(rect, radius, radius)
         painter.setClipPath(clip)
 
-        track_color = QColor("#30302e" if self._is_dark else "#e5e4df")
+        track_color = QColor("#2e3340" if self._is_dark else "#e2e0d8")
         painter.fillRect(rect, track_color)
 
         total = self._new_count + self._learning_count + self._consolidated_count

@@ -1480,14 +1480,14 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             1: "#60a5fa",
             2: "#fbbf24",
             3: "#4ade80",
-            4: "#f4f4f5",
+            4: "#e6e9ef",
         }
         for col, hex_color in dark_expected.items():
             active_item = widget.deck_table.item(0, col)
             zero_item = widget.deck_table.item(1, col)
             assert active_item is not None and zero_item is not None
             self.assertEqual(active_item.foreground().color().name().lower(), hex_color)
-            self.assertEqual(zero_item.foreground().color().name().lower(), "#a1a1aa")
+            self.assertEqual(zero_item.foreground().color().name().lower(), "#9aa3b2")
 
 
 class CardFormattingTests(unittest.TestCase):

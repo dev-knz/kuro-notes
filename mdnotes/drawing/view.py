@@ -1446,6 +1446,8 @@ class DrawingView(QWidget):
             self._palette_dirty = False
 
     def _load_default_paper_color(self) -> str | None:
+        if not self._settings.contains(DEFAULT_PAPER_COLOR_KEY):
+            return PAPER_CREAM_GOODNOTES
         raw = self._settings.value(DEFAULT_PAPER_COLOR_KEY, "", str)
         return normalize_background_color(raw)
 

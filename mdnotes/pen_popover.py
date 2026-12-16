@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
 from . import icons
 from .drawing_model import (
     DEFAULT_COLOR,
+    PAPER_DARK_DEFAULT,
+    PAPER_LIGHT_DEFAULT,
     PEN_WIDTH_MAX,
     PEN_WIDTH_MIN,
     OneEuroStrokeFilter,
@@ -105,9 +107,9 @@ class StrokePreviewWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         dark = self._palette.name == DARK
-        paper = QColor("#1e1e1e" if dark else "#ffffff")
+        paper = QColor(PAPER_DARK_DEFAULT if dark else PAPER_LIGHT_DEFAULT)
         border = QColor(self._palette.border)
-        dot_color = QColor("#363636" if dark else "#dfded9")
+        dot_color = QColor("#313744" if dark else "#dfded9")
 
         bg_rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         painter.setPen(QPen(border, 1.0))

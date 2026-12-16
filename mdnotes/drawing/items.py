@@ -24,6 +24,8 @@ from ..drawing_model import (
     DEFAULT_GRID_SPACING,
     HIGHLIGHTER_ALPHA,
     PAGE_TYPE_PDF,
+    PAPER_DARK_DEFAULT,
+    PAPER_LIGHT_DEFAULT,
     DrawingImage,
     DrawingPage,
     Stroke,
@@ -666,7 +668,7 @@ class PageItem(QGraphicsItem):
     def effective_paper_color(self) -> str:
         """Cor real do papel desta página (páginas PDF mantêm renderização original)."""
         if self.is_pdf:
-            return "#1e1e1e" if (self._dark and self._invert_pdf) else "#ffffff"
+            return PAPER_DARK_DEFAULT if (self._dark and self._invert_pdf) else PAPER_LIGHT_DEFAULT
         custom = self.page.background_color or self._default_bg_color
         return custom if custom is not None else self._paper
 
@@ -768,7 +770,9 @@ class PageItem(QGraphicsItem):
             return
 
         if self.is_pdf:
-            bg_color = QColor("#1e1e1e" if (self._dark and self._invert_pdf) else "#ffffff")
+            bg_color = QColor(
+                PAPER_DARK_DEFAULT if (self._dark and self._invert_pdf) else PAPER_LIGHT_DEFAULT
+            )
             painter.fillRect(exposed, bg_color)
             resolved = resolve_pdf_path(self.page.pdf_path, self._base_dir)
             pm = QPixmap()

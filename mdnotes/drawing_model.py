@@ -64,8 +64,8 @@ GRID_SPACING_PRESETS: tuple[tuple[str, int], ...] = (
 )
 
 PAPER_LIGHT_DEFAULT = "#ffffff"
-PAPER_DARK_DEFAULT = "#1e1e1e"
-PAPER_CREAM_GOODNOTES = "#f8f7e9"
+PAPER_DARK_DEFAULT = "#1e2128"
+PAPER_CREAM_GOODNOTES = "#faf6ee"
 PAPER_COLOR_PRESETS: tuple[tuple[str, str | None], ...] = (
     ("Tema", None),
     ("Creme", PAPER_CREAM_GOODNOTES),
@@ -146,8 +146,8 @@ def is_dark_color(hex_color: str) -> bool:
 def adaptive_pattern_color(paper_hex: str) -> str:
     """Calcula uma cor sutil e legível para pautas, pontos e grades a partir da luminância do papel.
 
-    Em papéis claros (ex.: #ffffff, #f8f7e9) mistura suavemente com cinza-chumbo (#3b3a36);
-    em papéis escuros (ex.: #1e1e1e) mistura suavemente com cinza-grafite claro (#c4c4c0).
+    Em papéis claros (ex.: #ffffff, #faf6ee) mistura suavemente com cinza-chumbo (#3b3a36);
+    em papéis escuros (ex.: #1e2128) mistura suavemente com cinza-grafite claro (#c4c4c0).
     """
     norm = normalize_hex_color(paper_hex, allow_short=True) or PAPER_LIGHT_DEFAULT
     r = int(norm[1:3], 16)

@@ -50,6 +50,8 @@ from ..drawing_model import (
     PAGE_TYPE_BLANK,
     PAGE_TYPE_PDF,
     PAGE_WIDTH,
+    PAPER_DARK_DEFAULT,
+    PAPER_LIGHT_DEFAULT,
     Drawing,
     DrawingImage,
     DrawingPage,
@@ -1223,9 +1225,9 @@ class DrawingCanvas(QGraphicsView):
     def set_theme(self, p: Palette) -> None:
         dark = p.name == DARK
         self._dark = dark
-        self._paper = "#1e1e1e" if dark else "#ffffff"
-        self._gutter = "#181818" if dark else p.sidebar_bg
-        self._grid = "#3a3a3a" if dark else "#d6d5d0"
+        self._paper = PAPER_DARK_DEFAULT if dark else PAPER_LIGHT_DEFAULT
+        self._gutter = p.sidebar_bg
+        self._grid = "#313744" if dark else "#d6d5d0"
         self._accent = p.accent
         self._input_bg = p.input_bg
         self._muted = p.muted

@@ -17,6 +17,7 @@ from PySide6.QtCore import QFile
 
 from .drawing_model import (
     PAGE_TYPE_PDF,
+    PAPER_CREAM_GOODNOTES,
     dumps_document,
     loads_document,
     normalize_portable_path,
@@ -311,19 +312,27 @@ def create_note(folder: Path, name: str | None = None) -> Path:
     return path
 
 
+_UNSET_PAPER_COLOR = object()
+
+
 def create_drawing(
     folder: Path,
     name: str | None = None,
     *,
-    background_color: str | None = None,
+    background_color: str | None | object = _UNSET_PAPER_COLOR,
     mode: str = "paged",
 ) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     default_name = "Quadro infinito" if mode == "infinite" else DEFAULT_DRAWING_NAME
     base = validate_name(name) if name else default_name
     path = unique_path(folder, base, DRAW_SUFFIX)
+    resolved_bg: str | None = (
+        PAPER_CREAM_GOODNOTES
+        if background_color is _UNSET_PAPER_COLOR
+        else background_color  # type: ignore[assignment]
+    )
     path.write_text(
-        dumps_document([], background_color=background_color, mode=mode),
+        dumps_document([], background_color=resolved_bg, mode=mode),
         encoding="utf-8",
     )
     return path

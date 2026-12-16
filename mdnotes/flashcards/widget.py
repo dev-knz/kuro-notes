@@ -722,7 +722,7 @@ class FlashcardsWidget(QWidget):
         if enabled:
             icon_color = "#93c5fd" if is_dark else "#1d4ed8"
         else:
-            icon_color = "#7c7c78" if is_dark else "#8c8b86"
+            icon_color = "#7f8899" if is_dark else "#85837c"
         self.study_due_btn.setIcon(icons.icon("play", icon_color))
 
     def _populate_deck_table(self) -> None:
@@ -748,9 +748,9 @@ class FlashcardsWidget(QWidget):
         col_new = QColor("#60a5fa" if is_dark else "#1d4ed8")
         col_learn = QColor("#fbbf24" if is_dark else "#b45309")
         col_rev = QColor("#4ade80" if is_dark else "#15803d")
-        col_total = QColor("#f4f4f5" if is_dark else "#18181b")
-        col_zero = QColor("#a1a1aa" if is_dark else "#71717a")
-        col_muted = QColor(self._palette.muted if self._palette else "#8f8e8a")
+        col_total = QColor("#e6e9ef" if is_dark else "#18181b")
+        col_zero = QColor("#9aa3b2" if is_dark else "#71717a")
+        col_muted = QColor(self._palette.muted if self._palette else "#85837c")
 
         font_active = create_mono_font(pixel_size=14, weight=QFont.Weight.DemiBold)
         font_total = create_mono_font(pixel_size=14, weight=QFont.Weight.Medium)

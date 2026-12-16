@@ -73,6 +73,19 @@ class AppAndUiTests(unittest.TestCase):
         self.assertEqual(target.value("theme"), "dark")
 
     def test_theme_palettes_and_stylesheet(self) -> None:
+        light = theme.palette(theme.LIGHT)
+        self.assertEqual(light.editor_bg, "#f7f6f2")
+        self.assertEqual(light.input_bg, "#ffffff")
+        self.assertEqual(light.border, "#e2e0d8")
+
+        dark = theme.palette(theme.DARK)
+        self.assertEqual(dark.sidebar_bg, "#181a1f")
+        self.assertEqual(dark.editor_bg, "#1e2128")
+        self.assertEqual(dark.input_bg, "#262a33")
+        self.assertEqual(dark.border, "#2e3340")
+        self.assertEqual(dark.text, "#e6e9ef")
+        self.assertEqual(dark.muted, "#9aa3b2")
+
         for name in (theme.LIGHT, theme.DARK):
             p = theme.palette(name)
             qss = theme.stylesheet(p)

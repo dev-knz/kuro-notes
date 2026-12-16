@@ -28,6 +28,7 @@ from ..drawing_model import (
     GRID_SPACING_PRESETS,
     HIGHLIGHTER_ALPHA,
     PAPER_COLOR_PRESETS,
+    PAPER_CREAM_GOODNOTES,
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
     normalize_background_color,
@@ -280,9 +281,9 @@ class PageStylePopover(QFrame):
         self.paper_preset_btns: dict[str, QToolButton] = {}
         preset_tips = {
             "Tema": "Padrão do tema (acompanha claro / escuro)",
-            "Creme": "Creme GoodNotes (#F8F7E9)",
-            "Branco": "Branco puro (#FFFFFF)",
-            "Escuro": "Papel escuro (#1E1E1E)",
+            "Creme": f"Papel creme ({PAPER_CREAM_GOODNOTES.upper()})",
+            "Branco": f"Branco puro ({PAPER_LIGHT_DEFAULT.upper()})",
+            "Escuro": f"Papel escuro ({PAPER_DARK_DEFAULT.upper()})",
         }
         for label, color_val in PAPER_COLOR_PRESETS:
             btn = QToolButton(self)
