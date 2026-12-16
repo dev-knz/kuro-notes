@@ -1462,6 +1462,13 @@ QFrame#PenPresetDock {{
     border: 1px solid #2F3542;
     border-radius: 22px;
 }}
+QFrame#PenPresetDock[collapsed="true"] {{
+    border-left: none;
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    border-top-right-radius: 10px;
+    border-bottom-right-radius: 10px;
+}}
 QToolButton#PenPresetSlotBtn {{
     background: transparent;
     border: 1px solid transparent;
@@ -1476,6 +1483,41 @@ QToolButton#PenPresetSlotBtn:checked {{
     background: rgba(255, 255, 255, 0.14);
     border: 1px solid rgba(255, 255, 255, 0.24);
     padding: 2px 1px 2px 5px;
+}}
+QToolButton#PenPresetCollapseBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 7px;
+    padding: 0px;
+}}
+QToolButton#PenPresetCollapseBtn:hover {{
+    background: rgba(255, 255, 255, 0.10);
+}}
+QToolButton#DrawColorSwatchBtn {{
+    background: transparent;
+    border: 2px solid transparent;
+    border-radius: 12px;
+    padding: 1px;
+}}
+QToolButton#DrawColorSwatchBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#DrawColorSwatchBtn:checked {{
+    background: transparent;
+    border: 2px solid {p.text_strong};
+}}
+QToolButton#DrawSizeBtn {{
+    background: transparent;
+    border: 1.5px solid transparent;
+    border-radius: 13px;
+    padding: 1px;
+}}
+QToolButton#DrawSizeBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#DrawSizeBtn:checked {{
+    background: {p.selected};
+    border: 1.5px solid {p.text_strong};
 }}
 QToolButton#DrawToolBtn {{
     background: transparent;
