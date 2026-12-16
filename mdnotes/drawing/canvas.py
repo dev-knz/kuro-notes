@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QColor,
     QCursor,
     QGuiApplication,
+    QImage,
     QKeyEvent,
     QPainter,
     QPainterPath,
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
     QGraphicsScene,
     QGraphicsView,
     QMenu,
+    QStyleOptionGraphicsItem,
 )
 
 from .. import storage
@@ -197,6 +199,8 @@ class DrawingCanvas(QGraphicsView):
     strokesErased = Signal(object)                 # list[Stroke] apagados em um gesto de borracha
     strokesTransformed = Signal(object, str)       # (list[(id, old_pts, new_pts)], descrição)
     strokeSelectionChanged = Signal(bool)          # True quando há traços selecionados via laço
+    strokeCopyRequested = Signal()                 # ação Copiar no menu de contexto do laço
+    strokeDuplicateRequested = Signal()            # ação Duplicar no menu de contexto do laço
     strokeDeleteRequested = Signal()               # Delete/Backspace pressionado com traços selecionados
     imageAdded = Signal(object)                    # DrawingImage inserida/colada
     imageRemoved = Signal(object)                  # DrawingImage removida
@@ -207,6 +211,7 @@ class DrawingCanvas(QGraphicsView):
     interactionStarted = Signal()                  # emitido ao iniciar desenho/apagamento/pan no canvas
     shapeSnapped = Signal(str)                     # emitido ao converter traço em forma geométrica (Draw-and-Hold)
     createFlashcardRequested = Signal(str, int)    # (texto_selecionado, página_1based)
+    createFlashcardImageRequested = Signal(object, int)  # (QImage_recorte_laço, página_1based_ou_0)
 
     def __init__(self, parent=None, use_opengl: bool = False) -> None:
         super().__init__(parent)
@@ -2142,6 +2147,115 @@ class DrawingCanvas(QGraphicsView):
         bottom_right = self.viewportTransform().map(scene_rect.bottomRight())
         return QRectF(top_left, bottom_right).normalized()
 
+    def cursor_scene_pos_if_hovered(self) -> QPointF | None:
+        """Retorna a posição do cursor em cena quando o mouse está sobre a viewport do canvas."""
+        vp = self.viewport()
+        if vp is None or not (self.underMouse() or vp.underMouse()):
+            return None
+        vp_pos = vp.mapFromGlobal(QCursor.pos())
+        if not vp.rect().contains(vp_pos):
+            return None
+        return self._to_scene(QPointF(vp_pos))
+
+    def selection_page_1based(self) -> int | None:
+        """Retorna a página (1-based) dos traços selecionados no modo paginado, ou None se infinito."""
+        if self.is_infinite or not self._pages:
+            return None
+        pid = self._selection_page_id
+        if pid:
+            for idx, pi in enumerate(self._pages):
+                if pi.page_id == pid:
+                    return idx + 1
+        return self.current_page_1based()
+
+    def render_selected_strokes_image(
+        self,
+        *,
+        padding: float = 14.0,
+        scale: float = 2.0,
+        transparent: bool = True,
+        background_color: str | QColor | None = None,
+    ) -> QImage:
+        """Renderiza a caixa delimitadora dos traços selecionados em um `QImage` nítido."""
+        if not self._selected_stroke_ids:
+            return QImage()
+        items = [
+            self._items[sid]
+            for sid in self._selected_stroke_ids
+            if sid in self._items and self._items[sid].stroke.points
+        ]
+        if not items:
+            return QImage()
+
+        bounds = QRectF()
+        for it in items:
+            br = it.boundingRect()
+            bounds = br if bounds.isNull() else bounds.united(br)
+        if bounds.isNull():
+            return QImage()
+
+        pad = max(2.0, float(padding))
+        src_rect = bounds.adjusted(-pad, -pad, pad, pad)
+        sc = max(1.0, min(3.0, float(scale)))
+        max_dim = 2048
+        w = max(1, int(math.ceil(src_rect.width() * sc)))
+        h = max(1, int(math.ceil(src_rect.height() * sc)))
+        if max(w, h) > max_dim:
+            factor = max_dim / float(max(w, h))
+            sc *= factor
+            w = max(1, int(math.ceil(src_rect.width() * sc)))
+            h = max(1, int(math.ceil(src_rect.height() * sc)))
+
+        img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        if transparent and background_color is None:
+            img.fill(Qt.GlobalColor.transparent)
+        else:
+            if background_color is not None:
+                bg = QColor(background_color)
+            else:
+                pi = self._pages_by_id.get(self._selection_page_id or "")
+                bg = QColor(pi.effective_paper_color() if pi is not None else self._paper)
+            img.fill(bg)
+
+        # Marca-textos abaixo da tinta normal, respeitando a ordem de desenho original
+        items.sort(key=lambda it: (0 if it.stroke.highlighter else 1, it._order))
+
+        painter = QPainter(img)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.scale(sc, sc)
+        painter.translate(-src_rect.left(), -src_rect.top())
+        option = QStyleOptionGraphicsItem()
+        for it in items:
+            it.paint(painter, option, None)
+        painter.end()
+        return img
+
+    def _emit_lasso_flashcard_request(self) -> None:
+        img = self.render_selected_strokes_image(transparent=False)
+        if img.isNull():
+            return
+        page = self.selection_page_1based() or 0
+        self.createFlashcardImageRequested.emit(img, page)
+
+    def _build_lasso_selection_context_menu(self) -> QMenu | None:
+        if not self._selected_stroke_ids:
+            return None
+        menu = QMenu(self)
+        act_card = menu.addAction("Criar flashcard da seleção")
+        act_card.triggered.connect(self._emit_lasso_flashcard_request)
+        menu.addSeparator()
+        act_copy = menu.addAction("Copiar")
+        act_copy.triggered.connect(self.strokeCopyRequested)
+        act_dup = menu.addAction("Duplicar")
+        act_dup.setEnabled(not self._read_only)
+        act_dup.triggered.connect(self.strokeDuplicateRequested)
+        menu.addSeparator()
+        act_del = menu.addAction("Excluir")
+        act_del.setEnabled(not self._read_only)
+        act_del.triggered.connect(self.strokeDeleteRequested)
+        return menu
+
     def _cancel_lasso_path(self) -> None:
         if self._lasso_path_item is not None:
             if self._lasso_path_item.scene() is self._scene:
@@ -2903,18 +3017,28 @@ class DrawingCanvas(QGraphicsView):
             moved = self._right_pan_moved
             self._end_pan()
             if not moved:
-                hit = self._image_at(self._to_scene(event.position()))
-                if hit is not None:
-                    self._show_image_context_menu(hit, event.globalPosition().toPoint())
+                scene_pos = self._to_scene(event.position())
+                lasso_menu = self._build_lasso_selection_context_menu()
+                if lasso_menu is not None:
+                    lasso_menu.exec(event.globalPosition().toPoint())
                 else:
-                    menu = self._build_pdf_selection_context_menu()
-                    if menu is not None:
-                        menu.exec(event.globalPosition().toPoint())
+                    hit = self._image_at(scene_pos)
+                    if hit is not None:
+                        self._show_image_context_menu(hit, event.globalPosition().toPoint())
+                    else:
+                        menu = self._build_pdf_selection_context_menu()
+                        if menu is not None:
+                            menu.exec(event.globalPosition().toPoint())
         elif event.button() == Qt.MouseButton.LeftButton and self._mouse_drawing:
             self._mouse_drawing = False
             self._end_interaction()
 
     def contextMenuEvent(self, event) -> None:
+        lasso_menu = self._build_lasso_selection_context_menu()
+        if lasso_menu is not None:
+            lasso_menu.exec(event.globalPos())
+            event.accept()
+            return
         menu = self._build_pdf_selection_context_menu()
         if menu is not None:
             menu.exec(event.globalPos())

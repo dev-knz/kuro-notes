@@ -126,7 +126,8 @@ VIEW_STATE_PREFIX = "viewState/"
 PEN_SETTINGS_KEY = "drawingPenSettings"
 COLOR_PALETTE_KEY = "drawingColorPalette"
 DEFAULT_PAPER_COLOR_KEY = "drawingDefaultPaperColor"
-STROKES_CLIPBOARD_MIME = "application/x-taenotes-strokes"
+STROKES_CLIPBOARD_MIME = "application/x-taedraw-strokes"
+_LEGACY_STROKES_CLIPBOARD_MIME = "application/x-taenotes-strokes"
 
 COLOR_LABELS = {
     "ink": "Preto / Branco (adapta ao tema)",
@@ -246,6 +247,7 @@ class DrawingView(QWidget):
     # (páginas salvas originalmente, páginas atuais) quando um e-book reflowable muda de paginação
     pageCountMismatch = Signal(int, int)
     createFlashcardRequested = Signal(str, int)  # (texto_selecionado, página_1based)
+    createFlashcardImageRequested = Signal(object, int)  # (QImage_recorte, página_1based_ou_0)
 
     def __init__(
         self,
@@ -308,6 +310,8 @@ class DrawingView(QWidget):
         self.canvas.strokesErased.connect(self._on_strokes_erased)
         self.canvas.strokesTransformed.connect(self._on_strokes_transformed)
         self.canvas.strokeSelectionChanged.connect(self._update_selection_bar)
+        self.canvas.strokeCopyRequested.connect(self.copy_selected_strokes)
+        self.canvas.strokeDuplicateRequested.connect(self.duplicate_selected_strokes)
         self.canvas.strokeDeleteRequested.connect(self.delete_selected_strokes)
         self.canvas.imageAdded.connect(self._on_image_added)
         self.canvas.imageRemoved.connect(self._on_image_removed)
@@ -323,6 +327,7 @@ class DrawingView(QWidget):
         self.canvas.interactionStarted.connect(self.hide_color_popover)
         self.canvas.interactionStarted.connect(self.hide_page_popover)
         self.canvas.createFlashcardRequested.connect(self.createFlashcardRequested)
+        self.canvas.createFlashcardImageRequested.connect(self.createFlashcardImageRequested)
         self._undo.indexChanged.connect(self._on_stack_changed)
 
         # Posição de leitura/viewport por documento (QSettings; não suja o arquivo)
@@ -635,6 +640,16 @@ class DrawingView(QWidget):
         sep.setFixedSize(1, 16)
         row.addWidget(sep)
 
+        self.selection_copy_btn = QToolButton(self.selection_bar)
+        self.selection_copy_btn.setObjectName("DrawToolBtn")
+        self.selection_copy_btn.setAutoRaise(True)
+        self.selection_copy_btn.setIconSize(QSize(14, 14))
+        self.selection_copy_btn.setToolTip("Copiar seleção  (Ctrl+C)")
+        self.selection_copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.selection_copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.selection_copy_btn.clicked.connect(self.copy_selected_strokes)
+        row.addWidget(self.selection_copy_btn)
+
         self.selection_duplicate_btn = QToolButton(self.selection_bar)
         self.selection_duplicate_btn.setObjectName("DrawToolBtn")
         self.selection_duplicate_btn.setAutoRaise(True)
@@ -644,6 +659,16 @@ class DrawingView(QWidget):
         self.selection_duplicate_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.selection_duplicate_btn.clicked.connect(self.duplicate_selected_strokes)
         row.addWidget(self.selection_duplicate_btn)
+
+        self.selection_flashcard_btn = QToolButton(self.selection_bar)
+        self.selection_flashcard_btn.setObjectName("DrawToolBtn")
+        self.selection_flashcard_btn.setAutoRaise(True)
+        self.selection_flashcard_btn.setIconSize(QSize(14, 14))
+        self.selection_flashcard_btn.setToolTip("Criar flashcard da seleção  (Ctrl+Shift+F)")
+        self.selection_flashcard_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.selection_flashcard_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.selection_flashcard_btn.clicked.connect(self.request_flashcard_from_selection)
+        row.addWidget(self.selection_flashcard_btn)
 
         self.selection_delete_btn = QToolButton(self.selection_bar)
         self.selection_delete_btn.setObjectName("DrawToolBtn")
@@ -1824,8 +1849,21 @@ class DrawingView(QWidget):
         self._undo.push(_StrokeChangeCommand(self.canvas, [], removed, "Excluir seleção"))
         return [s for _pid, s in removed]
 
+    def selected_strokes_image(self, *, transparent: bool = False) -> QImage:
+        """Renderiza os traços selecionados pelo laço em um `QImage` (com fundo limpo/adaptado por padrão)."""
+        return self.canvas.render_selected_strokes_image(transparent=transparent)
+
+    def request_flashcard_from_selection(self) -> bool:
+        """Emite pedido de criação de flashcard com o recorte dos traços selecionados pelo laço."""
+        img = self.selected_strokes_image(transparent=False)
+        if img.isNull():
+            return False
+        page = self.canvas.selection_page_1based() or 0
+        self.createFlashcardImageRequested.emit(img, page)
+        return True
+
     def copy_selected_strokes(self) -> bool:
-        """Copia os traços selecionados (ou texto selecionado em PDF) para a área de transferência (Ctrl+C)."""
+        """Copia os traços selecionados (vetorial + PNG transparente) ou texto PDF para o clipboard (Ctrl+C)."""
         strokes = self.canvas.selected_strokes()
         if not strokes:
             return self.canvas.copy_selected_pdf_text()
@@ -1835,26 +1873,49 @@ class DrawingView(QWidget):
         pid = self.canvas.selection_page_id or self.canvas.stroke_page_id(strokes[0].id)
         payload = {
             "page_id": pid,
+            "source_doc": str(self._path) if self._path is not None else "",
             "strokes": [s.to_dict() for s in strokes],
         }
         mime = QMimeData()
-        mime.setData(STROKES_CLIPBOARD_MIME, QByteArray(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
+        mime.setData(
+            STROKES_CLIPBOARD_MIME,
+            QByteArray(json.dumps(payload, ensure_ascii=False).encode("utf-8")),
+        )
+        raster = self.canvas.render_selected_strokes_image(transparent=True)
+        if not raster.isNull():
+            mime.setImageData(raster)
+            buf = QBuffer()
+            if buf.open(QIODevice.OpenModeFlag.WriteOnly):
+                if raster.save(buf, "PNG"):
+                    mime.setData("image/png", buf.data())
+                buf.close()
         clipboard.setMimeData(mime)
         self._paste_repeat_count = 0
         self._last_copied_page_id = pid
         return True
 
-    def _paste_strokes_from_mime(self, mime: QMimeData) -> bool:
-        if not mime.hasFormat(STROKES_CLIPBOARD_MIME):
+    def _paste_strokes_from_mime(
+        self,
+        mime: QMimeData,
+        *,
+        target_scene_pos: QPointF | None = None,
+    ) -> bool:
+        mime_key = None
+        if mime.hasFormat(STROKES_CLIPBOARD_MIME):
+            mime_key = STROKES_CLIPBOARD_MIME
+        elif mime.hasFormat(_LEGACY_STROKES_CLIPBOARD_MIME):
+            mime_key = _LEGACY_STROKES_CLIPBOARD_MIME
+        if mime_key is None:
             return False
         try:
-            raw = bytes(mime.data(STROKES_CLIPBOARD_MIME)).decode("utf-8")
+            raw = bytes(mime.data(mime_key)).decode("utf-8")
             parsed = json.loads(raw)
             raw_strokes = parsed.get("strokes", [])
             if not isinstance(raw_strokes, list) or not raw_strokes:
                 return False
             source_strokes = [Stroke.from_dict(item) for item in raw_strokes]
             source_pid = str(parsed.get("page_id") or "")
+            source_doc = str(parsed.get("source_doc") or "")
         except (UnicodeDecodeError, ValueError, TypeError, DrawingFormatError):
             return False
 
@@ -1862,31 +1923,46 @@ class DrawingView(QWidget):
         if not all_pts:
             return False
 
-        target_pid = self.canvas.page_id_at(self.canvas.current_page_index)
-        page_w, page_h, can_grow = self.canvas.page_dimensions(target_pid)
         min_x = min(p[0] for p in all_pts)
         max_x = max(p[0] for p in all_pts)
         min_y = min(p[1] for p in all_pts)
         max_y = max(p[1] for p in all_pts)
         span_w = max_x - min_x
         span_h = max_y - min_y
+        cx = 0.5 * (min_x + max_x)
+        cy = 0.5 * (min_y + max_y)
 
-        if target_pid == source_pid:
-            self._paste_repeat_count += 1
-            step = 20.0 * self._paste_repeat_count
-            dx = step
-            dy = step
-        else:
-            # Ao colar em outra página, posiciona centralizado na área visível da página alvo
+        cursor_scene = (
+            QPointF(target_scene_pos)
+            if target_scene_pos is not None
+            else self.canvas.cursor_scene_pos_if_hovered()
+        )
+        current_doc = str(self._path) if self._path is not None else ""
+
+        if cursor_scene is not None:
+            target_pid, local_center, page_w, page_h = self.canvas.scene_pos_to_page_local(cursor_scene)
+            _, _, can_grow = self.canvas.page_dimensions(target_pid)
             self._paste_repeat_count = 0
-            center_scene = self.canvas.visible_center_scene()
-            _pid, local_center, _pw, _ph = self.canvas.scene_pos_to_page_local(center_scene)
-            if _pid != target_pid:
-                local_center = QPointF(page_w / 2.0, page_h / 2.0)
-            cx = 0.5 * (min_x + max_x)
-            cy = 0.5 * (min_y + max_y)
             dx = local_center.x() - cx
             dy = local_center.y() - cy
+        else:
+            target_pid = self.canvas.page_id_at(self.canvas.current_page_index)
+            page_w, page_h, can_grow = self.canvas.page_dimensions(target_pid)
+            same_origin = target_pid == source_pid and (not source_doc or source_doc == current_doc)
+            if same_origin:
+                self._paste_repeat_count += 1
+                step = 20.0 * self._paste_repeat_count
+                dx = step
+                dy = step
+            else:
+                # Outra página ou outro arquivo .taedraw: centraliza na viewport atual
+                self._paste_repeat_count = 0
+                center_scene = self.canvas.visible_center_scene()
+                _pid, local_center, _pw, _ph = self.canvas.scene_pos_to_page_local(center_scene)
+                if _pid != target_pid:
+                    local_center = QPointF(page_w / 2.0, page_h / 2.0)
+                dx = local_center.x() - cx
+                dy = local_center.y() - cy
 
         # Clamp gentil dentro dos limites da página alvo (desativado no modo tela infinita)
         if not self.canvas.is_infinite:
@@ -1918,7 +1994,7 @@ class DrawingView(QWidget):
         self.canvas.select_strokes(new_ids, page_id=target_pid)
         return True
 
-    def paste_from_clipboard(self) -> bool:
+    def paste_from_clipboard(self, *, target_scene_pos: QPointF | None = None) -> bool:
         """Cola traços selecionados ou imagem da área de transferência no canvas (Ctrl+V)."""
         if self._read_only:
             return False
@@ -1926,7 +2002,9 @@ class DrawingView(QWidget):
         if clipboard is None:
             return False
         mime = clipboard.mimeData()
-        if mime is not None and self._paste_strokes_from_mime(mime):
+        if mime is not None and self._paste_strokes_from_mime(
+            mime, target_scene_pos=target_scene_pos
+        ):
             return True
         if self._path is None:
             return False
@@ -2686,7 +2764,9 @@ class DrawingView(QWidget):
         self.invert_pdf_btn.setIcon(icons.icon("contrast", strong))
         self.export_pdf_btn.setIcon(icons.icon("download", strong))
         self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted))
-        self.selection_duplicate_btn.setIcon(icons.icon("copy", strong, size=14))
+        self.selection_copy_btn.setIcon(icons.icon("copy", strong, size=14))
+        self.selection_duplicate_btn.setIcon(icons.icon("copy_plus", strong, size=14))
+        self.selection_flashcard_btn.setIcon(icons.icon("flashcards", strong, size=14))
         self.selection_delete_btn.setIcon(icons.icon("trash", strong, size=14))
         self._refresh_all_color_slot_buttons()
         self.color_picker_btn.setIcon(_color_wheel_icon(p.border))
