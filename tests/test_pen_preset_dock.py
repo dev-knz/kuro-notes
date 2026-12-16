@@ -9,10 +9,10 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QSize
 from PySide6.QtWidgets import QApplication, QFrame
 
-from mdnotes import storage, theme
+from mdnotes import icons, storage, theme
 from mdnotes.drawing import (
     DEFAULT_PEN_PRESETS,
     PEN_DOCK_COLLAPSED_KEY,
@@ -26,6 +26,7 @@ from mdnotes.drawing import (
     dumps_pen_presets,
     loads_pen_presets,
 )
+from mdnotes.drawing.preset_dock import _preset_slot_icon
 from mdnotes.drawing_model import PAPER_DARK_DEFAULT
 
 
@@ -204,6 +205,118 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.set_read_only(False)
             self.assertFalse(view.pen_preset_dock.isHidden())
 
+            view.close()
+            view.deleteLater()
+
+    @staticmethod
+    def _has_visible_pixels(icon_obj, logical_size: int) -> bool:
+        img = icon_obj.pixmap(QSize(logical_size, logical_size)).toImage()
+        if img.isNull():
+            return False
+        for y in range(img.height()):
+            for x in range(img.width()):
+                if img.pixelColor(x, y).alpha() > 0:
+                    return True
+        return False
+
+    def test_highlighter_vector_icon_renders_in_light_and_dark_themes(self) -> None:
+        light_pal = theme.palette(theme.LIGHT)
+        dark_pal = theme.palette(theme.DARK)
+
+        light_icon = icons.icon("highlighter", light_pal.text_strong)
+        dark_icon = icons.icon("highlighter", dark_pal.text_strong)
+        self.assertFalse(light_icon.isNull())
+        self.assertFalse(dark_icon.isNull())
+        self.assertTrue(self._has_visible_pixels(light_icon, 16))
+        self.assertTrue(self._has_visible_pixels(dark_icon, 16))
+
+        light_img = light_icon.pixmap(QSize(16, 16)).toImage()
+        dark_img = dark_icon.pixmap(QSize(16, 16)).toImage()
+        self.assertNotEqual(light_img, dark_img)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = QSettings(str(root / "prefs.ini"), QSettings.Format.IniFormat)
+            view = DrawingView(autosave_ms=50, settings=settings)
+            hl_btn = view.width_btns["highlighter"]
+
+            for theme_name in (theme.LIGHT, theme.DARK):
+                view.apply_theme(theme.palette(theme_name))
+                self.assertFalse(hl_btn.icon().isNull())
+                self.assertTrue(self._has_visible_pixels(hl_btn.icon(), 15))
+                self.assertEqual(hl_btn.size(), view.eraser_btn.size())
+                self.assertEqual(hl_btn.iconSize(), view.eraser_btn.iconSize())
+
+            view.close()
+            view.deleteLater()
+
+    def test_preset_dock_nib_icons_render_distinctly_across_themes_and_widths(self) -> None:
+        thin_pen = PenPreset(tool=PEN_PRESET_TOOL_PEN, color="#2563eb", dark_color="#60a5fa", width=1.2)
+        thick_pen = PenPreset(tool=PEN_PRESET_TOOL_PEN, color="#2563eb", dark_color="#60a5fa", width=5.4)
+        thin_hl = PenPreset(tool=PEN_PRESET_TOOL_HIGHLIGHTER, color="#facc15", width=8.0)
+        wide_hl = PenPreset(tool=PEN_PRESET_TOOL_HIGHLIGHTER, color="#facc15", width=32.0)
+
+        for theme_name in (theme.LIGHT, theme.DARK):
+            pal = theme.palette(theme_name)
+            dark_theme = theme_name == theme.DARK
+            for dark_surface in (False, True):
+                ic_thin_pen = _preset_slot_icon(
+                    thin_pen,
+                    dark_surface=dark_surface,
+                    border_hex=pal.border,
+                    dark_theme=dark_theme,
+                )
+                ic_thick_pen = _preset_slot_icon(
+                    thick_pen,
+                    dark_surface=dark_surface,
+                    border_hex=pal.border,
+                    dark_theme=dark_theme,
+                )
+                ic_thin_hl = _preset_slot_icon(
+                    thin_hl,
+                    dark_surface=dark_surface,
+                    border_hex=pal.border,
+                    dark_theme=dark_theme,
+                )
+                ic_wide_hl = _preset_slot_icon(
+                    wide_hl,
+                    dark_surface=dark_surface,
+                    border_hex=pal.border,
+                    dark_theme=dark_theme,
+                )
+
+                for ic in (ic_thin_pen, ic_thick_pen, ic_thin_hl, ic_wide_hl):
+                    self.assertFalse(ic.isNull())
+                    pm = ic.pixmap(QSize(26, 26), 2.0)
+                    self.assertGreaterEqual(pm.devicePixelRatio(), 2.0)
+                    self.assertTrue(self._has_visible_pixels(ic, 26))
+
+                self.assertNotEqual(
+                    ic_thin_pen.pixmap(QSize(26, 26)).toImage(),
+                    ic_thick_pen.pixmap(QSize(26, 26)).toImage(),
+                )
+                self.assertNotEqual(
+                    ic_thin_hl.pixmap(QSize(26, 26)).toImage(),
+                    ic_wide_hl.pixmap(QSize(26, 26)).toImage(),
+                )
+                self.assertNotEqual(
+                    ic_thin_pen.pixmap(QSize(26, 26)).toImage(),
+                    ic_thin_hl.pixmap(QSize(26, 26)).toImage(),
+                )
+
+        # Dock renderiza todos os 5 slots e mantém botões auxiliares compactos
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = QSettings(str(root / "prefs.ini"), QSettings.Format.IniFormat)
+            view = DrawingView(autosave_ms=50, settings=settings)
+            dock = view.pen_preset_dock
+            for theme_name in (theme.LIGHT, theme.DARK):
+                view.apply_theme(theme.palette(theme_name))
+                for btn in dock.slot_buttons:
+                    self.assertFalse(btn.icon().isNull())
+                    self.assertTrue(self._has_visible_pixels(btn.icon(), 26))
+                self.assertLess(dock.save_slot_btn.height(), dock.slot_buttons[0].height())
+                self.assertLess(dock.collapse_btn.height(), dock.slot_buttons[0].height())
             view.close()
             view.deleteLater()
 
