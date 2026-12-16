@@ -2148,6 +2148,26 @@ QCheckBox#SettingsToggleCheck::indicator:checked {{
     background: {settings_accent};
     border-color: {settings_accent};
 }}
+QPushButton#SettingsInlineBtn {{
+    background: {settings_card_bg};
+    color: {p.text};
+    border: 1px solid {settings_border};
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    min-width: 0px;
+}}
+QPushButton#SettingsInlineBtn:hover {{
+    background: {settings_card_hover};
+    border-color: {p.accent};
+    color: {p.text_strong};
+}}
+QToolButton#RightSidebarToggleBtn[pomodoroAlert="true"] {{
+    background: {'rgba(224, 122, 106, 0.22)' if is_dark else 'rgba(196, 85, 68, 0.14)'};
+    border: 1px solid {'#e07a6a' if is_dark else '#c45544'};
+    border-radius: 6px;
+}}
 QScrollArea#SettingsShortcutsScroll,
 QWidget#SettingsShortcutsContainer {{
     background: transparent;

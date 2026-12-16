@@ -330,6 +330,8 @@ class SettingsOverlay(QWidget):
     penCursorSelected = Signal(str)
     defaultPaperColorSelected = Signal(str)
     minimapVisibilityToggled = Signal(bool)
+    pomodoroSoundToggled = Signal(bool)
+    pomodoroSoundTestRequested = Signal()
     closed = Signal()
 
     def __init__(
@@ -340,6 +342,7 @@ class SettingsOverlay(QWidget):
         pen_cursor: str = DEFAULT_PEN_CURSOR,
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
+        pomodoro_sound_enabled: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("SettingsOverlay")
@@ -356,6 +359,7 @@ class SettingsOverlay(QWidget):
             pen_cursor=pen_cursor,
             default_paper_color=default_paper_color,
             minimap_visible=minimap_visible,
+            pomodoro_sound_enabled=pomodoro_sound_enabled,
         )
 
         esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
@@ -373,6 +377,7 @@ class SettingsOverlay(QWidget):
         pen_cursor: str,
         default_paper_color: str | None,
         minimap_visible: bool,
+        pomodoro_sound_enabled: bool,
     ) -> None:
         outer = QVBoxLayout(self)
         outer.setContentsMargins(24, 24, 24, 24)
@@ -472,6 +477,7 @@ class SettingsOverlay(QWidget):
             pen_cursor=pen_cursor,
             default_paper_color=default_paper_color,
             minimap_visible=minimap_visible,
+            pomodoro_sound_enabled=pomodoro_sound_enabled,
         )
 
     def _build_general_page(self) -> QWidget:
@@ -604,6 +610,33 @@ class SettingsOverlay(QWidget):
         minimap_row.addWidget(self.minimap_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         notebook_section.addLayout(minimap_row)
 
+        # Som ao finalizar Pomodoro + botão discreto "Testar som"
+        pomo_sound_row = QHBoxLayout()
+        pomo_sound_row.setContentsMargins(0, 2, 0, 0)
+        pomo_sound_row.setSpacing(8)
+        pomo_text_col = QVBoxLayout()
+        pomo_text_col.setSpacing(1)
+        pomo_title = QLabel("Som ao finalizar Pomodoro", page)
+        pomo_title.setObjectName("SettingsRowTitle")
+        pomo_desc = QLabel("Toca um chime suave ao concluir ciclos de foco ou pausa", page)
+        pomo_desc.setObjectName("SettingsHintLabel")
+        pomo_text_col.addWidget(pomo_title)
+        pomo_text_col.addWidget(pomo_desc)
+        pomo_sound_row.addLayout(pomo_text_col, 1)
+
+        self.test_pomodoro_sound_btn = QPushButton("Testar som", page)
+        self.test_pomodoro_sound_btn.setObjectName("SettingsInlineBtn")
+        self.test_pomodoro_sound_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.test_pomodoro_sound_btn.clicked.connect(self.pomodoroSoundTestRequested.emit)
+        pomo_sound_row.addWidget(self.test_pomodoro_sound_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.pomodoro_sound_toggle = QCheckBox(page)
+        self.pomodoro_sound_toggle.setObjectName("SettingsToggleCheck")
+        self.pomodoro_sound_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pomodoro_sound_toggle.toggled.connect(self.pomodoroSoundToggled.emit)
+        pomo_sound_row.addWidget(self.pomodoro_sound_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
+        notebook_section.addLayout(pomo_sound_row)
+
         layout.addLayout(notebook_section)
         return page
 
@@ -687,6 +720,7 @@ class SettingsOverlay(QWidget):
         pen_cursor: str,
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
+        pomodoro_sound_enabled: bool = True,
     ) -> None:
         current_theme = theme.DARK if theme_name == theme.DARK else theme.LIGHT
         for key, btn in self.theme_buttons.items():
@@ -716,6 +750,10 @@ class SettingsOverlay(QWidget):
         self.minimap_toggle.setChecked(bool(minimap_visible))
         self.minimap_toggle.blockSignals(False)
 
+        self.pomodoro_sound_toggle.blockSignals(True)
+        self.pomodoro_sound_toggle.setChecked(bool(pomodoro_sound_enabled))
+        self.pomodoro_sound_toggle.blockSignals(False)
+
     def open_settings(
         self,
         *,
@@ -723,12 +761,14 @@ class SettingsOverlay(QWidget):
         pen_cursor: str,
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
+        pomodoro_sound_enabled: bool = True,
     ) -> None:
         self.sync_state(
             theme_name=theme_name,
             pen_cursor=pen_cursor,
             default_paper_color=default_paper_color,
             minimap_visible=minimap_visible,
+            pomodoro_sound_enabled=pomodoro_sound_enabled,
         )
         self._previous_focus = QApplication.focusWidget()
         if self._host is not None:
@@ -765,6 +805,8 @@ class SettingsOverlay(QWidget):
             *self.cursor_buttons.values(),
             *self.paper_buttons.values(),
             self.minimap_toggle,
+            self.test_pomodoro_sound_btn,
+            self.pomodoro_sound_toggle,
         ):
             _repolish(widget)
 

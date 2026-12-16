@@ -332,6 +332,8 @@ class MainWindow(QMainWindow):
         self.split_btn.clicked.connect(self.toggle_split_view)
 
         self.right_toggle_btn = QToolButton()
+        self.right_toggle_btn.setObjectName("RightSidebarToggleBtn")
+        self.right_toggle_btn.setProperty("pomodoroAlert", False)
         self.right_toggle_btn.setIconSize(QSize(17, 17))
         self.right_toggle_btn.setToolTip(
             "Mostrar/ocultar barra lateral direita — Pomodoro e Tarefas  (Ctrl+Shift+\\)"
@@ -478,6 +480,12 @@ class MainWindow(QMainWindow):
         self.right_sidebar = RightSidebar(settings=self.settings, task_store=self.task_store)
         self.right_sidebar.openDateInCalendarRequested.connect(self.open_calendar_date)
         self.right_sidebar.collapseSidebarRequested.connect(self.toggle_right_sidebar)
+        self.right_sidebar.pomodoroPhaseFinished.connect(self._on_pomodoro_phase_finished)
+        self.right_sidebar.pomodoroTick.connect(self._on_pomodoro_tick)
+        self._pomodoro_alert_timer = QTimer(self)
+        self._pomodoro_alert_timer.setSingleShot(True)
+        self._pomodoro_alert_timer.setInterval(12000)
+        self._pomodoro_alert_timer.timeout.connect(self._clear_pomodoro_alert)
 
         center = QWidget()
         center.setObjectName("Central")
@@ -507,6 +515,12 @@ class MainWindow(QMainWindow):
         self._settings_overlay.penCursorSelected.connect(self._set_pen_cursor_style)
         self._settings_overlay.defaultPaperColorSelected.connect(self._set_default_paper_color)
         self._settings_overlay.minimapVisibilityToggled.connect(self._set_minimap_visible)
+        self._settings_overlay.pomodoroSoundToggled.connect(
+            self.right_sidebar.set_pomodoro_sound_enabled
+        )
+        self._settings_overlay.pomodoroSoundTestRequested.connect(
+            self.right_sidebar.play_pomodoro_chime
+        )
 
     def _build_shortcuts(self) -> None:
         def sc(keys, slot):
@@ -2769,6 +2783,7 @@ class MainWindow(QMainWindow):
             self.setUpdatesEnabled(True)
             self._focus_active_surface()
         else:
+            self._clear_pomodoro_alert()
             w = max(
                 self._right_sidebar_width,
                 self.right_sidebar.minimumWidth(),
@@ -2781,6 +2796,36 @@ class MainWindow(QMainWindow):
         self.settings.setValue("ui/right_sidebar_collapsed", not show)
         self.settings.setValue("rightSidebarVisible", show)
         self._update_right_sidebar_toggle_tooltip(show)
+
+    def _on_pomodoro_phase_finished(self, finished_mode: str, completed_cycles: int) -> None:
+        if finished_mode == "focus":
+            unit = "ciclo" if completed_cycles == 1 else "ciclos"
+            msg = f"Pomodoro concluído ({completed_cycles} {unit}) — hora de uma pausa!"
+        else:
+            msg = "Pausa concluída — pronto para voltar ao foco!"
+        self.statusBar().showMessage(msg, 6000)
+        self.right_toggle_btn.setProperty("pomodoroAlert", True)
+        style = self.right_toggle_btn.style()
+        if style is not None:
+            style.unpolish(self.right_toggle_btn)
+            style.polish(self.right_toggle_btn)
+        self.right_toggle_btn.update()
+        self._pomodoro_alert_timer.start()
+
+    def _on_pomodoro_tick(self, _mode: str, _remaining: int, running: bool) -> None:
+        if running and bool(self.right_toggle_btn.property("pomodoroAlert")):
+            self._clear_pomodoro_alert()
+
+    def _clear_pomodoro_alert(self) -> None:
+        self._pomodoro_alert_timer.stop()
+        if not bool(self.right_toggle_btn.property("pomodoroAlert")):
+            return
+        self.right_toggle_btn.setProperty("pomodoroAlert", False)
+        style = self.right_toggle_btn.style()
+        if style is not None:
+            style.unpolish(self.right_toggle_btn)
+            style.polish(self.right_toggle_btn)
+        self.right_toggle_btn.update()
 
     def _on_splitter_moved(self, _pos: int, _index: int) -> None:
         sizes = self.splitter.sizes()
@@ -2852,6 +2897,7 @@ class MainWindow(QMainWindow):
             pen_cursor=self.drawing_view.pen_cursor_style,
             default_paper_color=self.drawing_view.default_paper_color,
             minimap_visible=self.drawing_view.minimap_user_visible,
+            pomodoro_sound_enabled=self.right_sidebar.is_pomodoro_sound_enabled,
         )
 
     def _apply_theme(self) -> None:

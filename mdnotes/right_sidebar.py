@@ -11,7 +11,6 @@ from PySide6.QtCore import QDate, QEvent, QPointF, QRectF, QSettings, QSize, Qt,
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -30,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from . import icons
 from .calculator_widget import StudyCalculatorWidget
+from .pomodoro_sound import POMODORO_SOUND_ENABLED_KEY, PomodoroChimePlayer
 from .tasks import TaskStore, format_day_heading, format_short_date_badge, parse_iso_date
 from .theme import DARK, Palette, create_mono_font
 
@@ -325,6 +325,7 @@ class RightSidebar(QFrame):
     pomodoroPhaseFinished = Signal(str, int)  # (modo_encerrado, ciclos_concluidos)
     pomodoroTick = Signal(str, int, bool)     # (modo_atual, segundos_restantes, rodando)
     pomodoroCollapsedChanged = Signal(bool)
+    pomodoroSoundEnabledChanged = Signal(bool)
     collapseSidebarRequested = Signal()
     tasksChanged = Signal()
     openDateInCalendarRequested = Signal(str)  # data ISO 'YYYY-MM-DD'
@@ -335,6 +336,7 @@ class RightSidebar(QFrame):
         task_store: TaskStore | None = None,
         parent: QWidget | None = None,
         monotonic: Callable[[], float] | None = None,
+        chime_player: PomodoroChimePlayer | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("RightSidebar")
@@ -355,6 +357,12 @@ class RightSidebar(QFrame):
         self._pomodoro_collapsed: bool = bool(
             self._settings.value("ui/pomodoro_collapsed", False, bool)
         )
+        self._sound_enabled: bool = bool(
+            self._settings.value(POMODORO_SOUND_ENABLED_KEY, True, bool)
+        )
+        self._chime_player: PomodoroChimePlayer = (
+            chime_player if chime_player is not None else PomodoroChimePlayer(self)
+        )
 
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -374,6 +382,7 @@ class RightSidebar(QFrame):
 
         self._build_ui()
         self._apply_pomodoro_collapsed_state(save=False)
+        self._update_sound_button_ui()
         self._update_pomodoro_ui()
         self._rebuild_tasks_ui()
         self._apply_initial_splitter_sizes()
@@ -395,6 +404,16 @@ class RightSidebar(QFrame):
         self.cycle_badge.setObjectName("PanelBadge")
         self.cycle_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         self.cycle_badge.setToolTip("Ciclos de foco concluídos")
+
+        self.sound_toggle_btn = QToolButton()
+        self.sound_toggle_btn.setObjectName("PomodoroSoundBtn")
+        self.sound_toggle_btn.setFixedSize(24, 24)
+        self.sound_toggle_btn.setIconSize(QSize(13, 13))
+        self.sound_toggle_btn.setCheckable(True)
+        self.sound_toggle_btn.setChecked(self._sound_enabled)
+        self.sound_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sound_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.sound_toggle_btn.clicked.connect(self.toggle_pomodoro_sound)
 
         self.reset_cycles_btn = QToolButton()
         self.reset_cycles_btn.setFixedSize(24, 24)
@@ -424,6 +443,7 @@ class RightSidebar(QFrame):
         pomo_actions = QHBoxLayout()
         pomo_actions.setContentsMargins(0, 0, 0, 0)
         pomo_actions.setSpacing(2)
+        pomo_actions.addWidget(self.sound_toggle_btn)
         pomo_actions.addWidget(self.reset_cycles_btn)
         pomo_actions.addWidget(self.pomo_collapse_btn)
         pomo_actions.addWidget(self.collapse_sidebar_btn)
@@ -740,6 +760,39 @@ class RightSidebar(QFrame):
     def is_pomodoro_collapsed(self) -> bool:
         return self._pomodoro_collapsed
 
+    @property
+    def is_pomodoro_sound_enabled(self) -> bool:
+        return self._sound_enabled
+
+    def set_pomodoro_sound_enabled(self, enabled: bool, *, persist: bool = True) -> None:
+        next_val = bool(enabled)
+        changed = next_val != self._sound_enabled
+        self._sound_enabled = next_val
+        if persist:
+            self._settings.setValue(POMODORO_SOUND_ENABLED_KEY, next_val)
+        self._update_sound_button_ui()
+        if changed:
+            self.pomodoroSoundEnabledChanged.emit(next_val)
+
+    def toggle_pomodoro_sound(self) -> None:
+        self.set_pomodoro_sound_enabled(not self._sound_enabled, persist=True)
+
+    def play_pomodoro_chime(self) -> bool:
+        return self._chime_player.play()
+
+    def _update_sound_button_ui(self) -> None:
+        color = self._palette.muted if self._palette else "#8f8e8a"
+        icon_name = "volume_on" if self._sound_enabled else "volume_off"
+        self.sound_toggle_btn.blockSignals(True)
+        self.sound_toggle_btn.setChecked(self._sound_enabled)
+        self.sound_toggle_btn.blockSignals(False)
+        self.sound_toggle_btn.setIcon(icons.icon(icon_name, color, size=13))
+        self.sound_toggle_btn.setToolTip(
+            "Som do Pomodoro ativado — clique para silenciar"
+            if self._sound_enabled
+            else "Som do Pomodoro silenciado — clique para ativar"
+        )
+
     def set_pomodoro_collapsed(self, collapsed: bool) -> None:
         self._pomodoro_collapsed = bool(collapsed)
         self._apply_pomodoro_collapsed_state(save=True)
@@ -872,7 +925,8 @@ class RightSidebar(QFrame):
             self._completed_cycles += 1
             self._save_cycles()
 
-        QApplication.beep()
+        if self._sound_enabled:
+            self._chime_player.play()
         next_mode = self._next_mode_for(finished_mode, self._completed_cycles)
         self._mode = next_mode
         self._total_seconds = self._durations[next_mode] * 60
@@ -1134,6 +1188,7 @@ class RightSidebar(QFrame):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self._update_sound_button_ui()
         self.reset_cycles_btn.setIcon(icons.icon("rotate_ccw", p.muted))
         self.collapse_sidebar_btn.setIcon(icons.icon("sidebar_right", p.muted))
         self.minus_min_btn.setIcon(icons.icon("minus", p.muted))
