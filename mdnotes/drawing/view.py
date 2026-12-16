@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,6 +98,7 @@ from .canvas import (
     TOOL_LASSO,
     TOOL_PEN,
     TOOL_SELECT,
+    CanvasSceneSnapshot,
     DrawingCanvas,
 )
 from .commands import (
@@ -134,7 +136,38 @@ from .preset_dock import (
 AUTOSAVE_DEBOUNCE_MS = 700
 VIEW_STATE_DEBOUNCE_MS = 300
 VIEW_STATE_PREFIX = "viewState/"
+DRAWING_TAB_CACHE_MAX = 5
 PEN_SETTINGS_KEY = "drawingPenSettings"
+
+
+def _resolve_cache_key(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def _file_stat_sig(path: Path | None) -> tuple[int, int] | None:
+    if path is None:
+        return None
+    try:
+        st = path.stat()
+        return (int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return None
+
+
+@dataclass
+class _CachedDrawingEntry:
+    path: Path
+    snapshot: CanvasSceneSnapshot
+    file_sig: tuple[int, int] | None
+    last_text: str
+    source_page_count: int | None
+    dirty: bool
+    doc_token: int
+    change_revision: int
+    saved_revision: int
 COLOR_PALETTE_KEY = "drawingColorPalette"
 DEFAULT_PAPER_COLOR_KEY = "drawingDefaultPaperColor"
 STROKES_CLIPBOARD_MIME = "application/x-taedraw-strokes"
@@ -174,23 +207,25 @@ class _SaveRevisionTracker:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._doc_token = 0
-        self._latest_revision = 0
+        self._next_token = 0
+        self._latest_by_token: dict[int, int] = {}
 
     def reset_document(self) -> int:
         with self._lock:
-            self._doc_token += 1
-            self._latest_revision = 0
-            return self._doc_token
+            self._next_token += 1
+            token = self._next_token
+            self._latest_by_token[token] = 0
+            return token
 
     def mark_revision(self, doc_token: int, revision: int) -> None:
         with self._lock:
-            if doc_token == self._doc_token and revision > self._latest_revision:
-                self._latest_revision = revision
+            cur = self._latest_by_token.get(doc_token, 0)
+            if revision > cur:
+                self._latest_by_token[doc_token] = revision
 
     def is_current(self, doc_token: int, revision: int) -> bool:
         with self._lock:
-            return doc_token == self._doc_token and revision == self._latest_revision
+            return self._latest_by_token.get(doc_token) == revision
 
 
 class _SaveWorkerSignals(QObject):
@@ -314,6 +349,11 @@ class DrawingView(QWidget):
         self._saved_revision: int = 0
         self._async_save_in_flight: bool = False
         self._deferred_save: bool = False
+        self._file_sig: tuple[int, int] | None = None
+        self._doc_cache: OrderedDict[Path, _CachedDrawingEntry] = OrderedDict()
+        self._inflight_token_paths: dict[int, Path] = {}
+        self._cache_hits: int = 0
+        self._cache_misses: int = 0
 
         self.canvas = DrawingCanvas(self, use_opengl=use_opengl)
         self._undo = QUndoStack(self)
@@ -1458,6 +1498,7 @@ class DrawingView(QWidget):
             self._app_filter_installed = False
         self.selection_bar.hide()
         self._undo.clear()
+        self.invalidate_cache()
         self.canvas.cleanup()
 
     def closeEvent(self, event) -> None:
@@ -2823,6 +2864,7 @@ class DrawingView(QWidget):
             self._change_revision = 1
         revision = self._change_revision
         self._revision_tracker.mark_revision(self._doc_token, revision)
+        self._inflight_token_paths[self._doc_token] = _resolve_cache_key(path)
         snapshot = self._capture_save_snapshot(path, revision)
 
         self.aboutToSave.emit()
@@ -2844,6 +2886,21 @@ class DrawingView(QWidget):
 
     def _on_async_save_finished(self, doc_token: int, revision: int, text: str, error_msg: str) -> None:
         if doc_token != self._doc_token:
+            cached_path = self._inflight_token_paths.get(doc_token)
+            if cached_path is None:
+                return
+            if error_msg:
+                self.saveFailed.emit(error_msg)
+                return
+            entry = self._doc_cache.get(cached_path)
+            if entry is not None and entry.doc_token == doc_token:
+                if revision > entry.saved_revision:
+                    entry.saved_revision = revision
+                    entry.last_text = text
+                    entry.file_sig = _file_stat_sig(cached_path)
+                if revision >= entry.change_revision:
+                    entry.dirty = False
+            self.saved.emit(cached_path, text)
             return
         if revision >= self._change_revision:
             self._async_save_in_flight = False
@@ -2853,6 +2910,8 @@ class DrawingView(QWidget):
         if revision > self._saved_revision:
             self._saved_revision = revision
             self._last_text = text
+            if self._path is not None:
+                self._file_sig = _file_stat_sig(self._path)
             if self._path is not None and not self._read_only:
                 self.saved.emit(self._path, text)
         if revision == self._change_revision:
@@ -2864,19 +2923,163 @@ class DrawingView(QWidget):
         """Aguarda a conclusão de tarefas pendentes no pool de salvamento (útil em testes e troca de arquivo)."""
         return self._save_pool.waitForDone(msecs)
 
-    def load_file(self, path: Path) -> None:
-        """Carrega um .taedraw. Levanta OSError ou DrawingFormatError se não for possível."""
-        text = storage.read_note(path)
-        doc = loads_document(text)
+    def _evict_lru_cache_if_needed(self) -> None:
+        while len(self._doc_cache) > DRAWING_TAB_CACHE_MAX:
+            _old_key, evicted = self._doc_cache.popitem(last=False)
+            DrawingCanvas.dispose_scene_snapshot(evicted.snapshot)
+
+    def invalidate_cache(self, path: Path | None = None, *, is_dir: bool = False) -> None:
+        """Remove uma ou todas as cenas hidratadas do cache LRU."""
+        if path is None:
+            while self._doc_cache:
+                _k, entry = self._doc_cache.popitem(last=False)
+                DrawingCanvas.dispose_scene_snapshot(entry.snapshot)
+            return
+        target = _resolve_cache_key(path)
+        to_remove = [
+            key
+            for key in self._doc_cache
+            if key == target or (is_dir and key.is_relative_to(target))
+        ]
+        for key in to_remove:
+            entry = self._doc_cache.pop(key, None)
+            if entry is not None:
+                DrawingCanvas.dispose_scene_snapshot(entry.snapshot)
+
+    def relocate_cache(self, old_path: Path, new_path: Path, *, is_dir: bool = False) -> None:
+        """Atualiza chaves do cache LRU quando um arquivo ou pasta é renomeado/movido."""
+        old_key = _resolve_cache_key(old_path)
+        new_key = _resolve_cache_key(new_path)
+        updated: list[tuple[Path, Path, _CachedDrawingEntry]] = []
+        for key, entry in list(self._doc_cache.items()):
+            new_entry_path: Path | None = None
+            if key == old_key:
+                new_entry_path = new_key
+            elif is_dir and key.is_relative_to(old_key):
+                new_entry_path = _resolve_cache_key(new_key / key.relative_to(old_key))
+            if new_entry_path is not None:
+                updated.append((key, new_entry_path, entry))
+        for old_k, new_k, entry in updated:
+            self._doc_cache.pop(old_k, None)
+            entry.path = new_k
+            entry.snapshot.base_dir = new_k.parent
+            self._doc_cache[new_k] = entry
+
+    def stash_current_document(self, *, save_async_if_dirty: bool = True) -> bool:
+        """Guarda a cena atual já hidratada no cache LRU sem bloquear a UI."""
+        path = self._path
+        if path is None:
+            return False
+        if save_async_if_dirty and self.is_dirty and not self._read_only:
+            self.save_async()
         self._save_view_state()
+        self._view_state_armed = False
+        self._view_restore_token += 1
+        self._pending_view_state = None
+        self._save_timer.stop()
+        self._deferred_save = False
+
+        key = _resolve_cache_key(path)
+        snap = self.canvas.detach_scene_snapshot()
+        entry = _CachedDrawingEntry(
+            path=key,
+            snapshot=snap,
+            file_sig=self._file_sig if self._file_sig is not None else _file_stat_sig(key),
+            last_text=self._last_text,
+            source_page_count=self._source_page_count,
+            dirty=bool(self.is_dirty and not self._read_only),
+            doc_token=self._doc_token,
+            change_revision=self._change_revision,
+            saved_revision=self._saved_revision,
+        )
+        old_existing = self._doc_cache.pop(key, None)
+        if old_existing is not None:
+            DrawingCanvas.dispose_scene_snapshot(old_existing.snapshot)
+        self._doc_cache[key] = entry
+        self._evict_lru_cache_if_needed()
+
+        self._path = None
+        self._source_page_count = None
+        self._file_sig = None
+        self._undo.clear()
+        self._undo.setClean()
+        self._extra_dirty = False
+        self._last_text = ""
+        self._change_revision = 0
+        self._saved_revision = 0
+        self._async_save_in_flight = False
+        self.close_pdf_search()
+        return True
+
+    def load_file(
+        self,
+        path: Path,
+        *,
+        use_cache: bool = True,
+        stash_previous: bool = False,
+    ) -> bool:
+        """Carrega um .taedraw (reutilizando o cache LRU quando inalterado no disco).
+
+        Retorna True em cache hit e False em carregamento frio do disco.
+        """
+        key = _resolve_cache_key(path)
+        if stash_previous and self._path is not None and _resolve_cache_key(self._path) != key:
+            self.stash_current_document(save_async_if_dirty=True)
+
+        if use_cache and key in self._doc_cache:
+            entry = self._doc_cache.get(key)
+            assert entry is not None
+            cur_sig = _file_stat_sig(key)
+            if entry.dirty or (cur_sig is not None and entry.file_sig == cur_sig):
+                self._doc_cache.pop(key)
+                self._cache_hits += 1
+                self._save_timer.stop()
+                self._deferred_save = False
+                self._view_restore_token += 1
+                self._pending_view_state = None
+                self._path = path
+                self._source_page_count = entry.source_page_count
+                self._last_text = entry.last_text
+                self._file_sig = cur_sig if cur_sig is not None else entry.file_sig
+                self._doc_token = entry.doc_token
+                self._change_revision = entry.change_revision
+                self._saved_revision = entry.saved_revision
+                self._async_save_in_flight = False
+                self._undo.clear()
+                self._undo.setClean()
+                self._extra_dirty = entry.dirty
+                self.canvas.restore_scene_snapshot(entry.snapshot)
+                self._sync_mode_ui()
+                self._sync_page_popover_state()
+                self._refresh_all_color_slot_buttons()
+                self._update_bg_tooltip()
+                self._sync_toolbar_state()
+                self._sync_pdf_controls()
+                self.close_pdf_search()
+                self._refresh_nav_drawer_pages()
+                self._view_state_armed = True
+                self.metaChanged.emit(self.canvas.stroke_count, self.is_dirty)
+                return True
+            stale = self._doc_cache.pop(key, None)
+            if stale is not None:
+                DrawingCanvas.dispose_scene_snapshot(stale.snapshot)
+
+        self._cache_misses += 1
+        text = storage.read_note(path)
+        sig = _file_stat_sig(path)
+        doc = loads_document(text)
+        if not stash_previous:
+            self._save_view_state()
         self._save_timer.stop()
         self._deferred_save = False
         self._doc_token = self._revision_tracker.reset_document()
-        self._save_pool.waitForDone()
+        if not stash_previous:
+            self._save_pool.waitForDone()
         self._change_revision = 0
         self._saved_revision = 0
         self._async_save_in_flight = False
         self._path = path
+        self._file_sig = sig
         self._source_page_count = doc.source_page_count
         self.canvas.set_base_dir(path.parent)
         self.canvas.load_document(doc)
@@ -2899,9 +3102,11 @@ class DrawingView(QWidget):
         self._begin_view_restore(path)
         self.metaChanged.emit(self.canvas.stroke_count, False)
         self._check_source_page_count(doc)
+        return False
 
     def reload_from_text(self, path: Path, text: str) -> None:
         """Sincroniza passivamente o conteúdo do .taedraw preservando zoom e posição de leitura."""
+        self.invalidate_cache(path)
         doc = loads_document(text)
         prev_zoom = float(self.canvas.scale_factor)
         prev_infinite = self.canvas.is_infinite
@@ -2916,6 +3121,7 @@ class DrawingView(QWidget):
         self._saved_revision = 0
         self._async_save_in_flight = False
         self._path = path
+        self._file_sig = _file_stat_sig(path)
         self._source_page_count = doc.source_page_count
         self.canvas.set_base_dir(path.parent)
         self.canvas.load_document(doc)
@@ -2966,6 +3172,7 @@ class DrawingView(QWidget):
         self._saved_revision = 0
         self._async_save_in_flight = False
         self._path = None
+        self._file_sig = None
         self._source_page_count = None
         self.canvas.set_base_dir(None)
         self.canvas.clear_strokes()
@@ -3021,6 +3228,7 @@ class DrawingView(QWidget):
             self.saveFailed.emit(str(exc))
             return False
         self._last_text = text
+        self._file_sig = _file_stat_sig(path)
         self._saved_revision = self._change_revision
         self._undo.setClean()
         self._extra_dirty = False
@@ -3034,6 +3242,7 @@ class DrawingView(QWidget):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self.invalidate_cache()
         self.canvas.set_theme(p)
         dark = p.name == DARK
         strong = p.text_strong
