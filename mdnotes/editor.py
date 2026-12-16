@@ -267,6 +267,17 @@ class EditorView(QWebEngineView):
     def scroll_to_heading(self, index: int) -> None:
         self._call("scrollToHeading", int(index))
 
+    def scroll_position(self) -> float:
+        try:
+            return float(self.page().scrollPosition().y())
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    def set_scroll_position(self, y: float) -> None:
+        val = max(0.0, float(y))
+        if self._ready and val > 0.0:
+            self.page().runJavaScript(f"window.scrollTo(0, {val});")
+
     def export_pdf(
         self,
         target_path: Path,

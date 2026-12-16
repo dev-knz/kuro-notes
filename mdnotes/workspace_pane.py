@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -22,7 +24,42 @@ from .document_tabs import DocumentTabBar, DocumentTabItem
 from .drawing.view import DrawingView
 from .editor import EditorView
 
-__all__ = ["DocumentPane", "DocumentTabBar", "DocumentTabItem"]
+TAB_CACHE_MAX = 5
+
+__all__ = ["CachedMarkdownState", "DocumentPane", "DocumentTabBar", "DocumentTabItem", "TAB_CACHE_MAX"]
+
+
+def _resolve_cache_key(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except OSError:
+        return path
+
+
+def _file_stat_sig(path: Path | None) -> tuple[int, int] | None:
+    if path is None:
+        return None
+    try:
+        st = path.stat()
+        return (int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        return None
+
+
+@dataclass
+class CachedMarkdownState:
+    """Estado em memória (LRU) de uma aba Markdown aberta no painel."""
+
+    path: Path
+    markdown: str
+    last_disk_text: str
+    file_sig: tuple[int, int] | None
+    source_mode: bool = False
+    zoom_factor: float = 1.0
+    scroll_y: float = 0.0
+    headings: list[dict] = field(default_factory=list)
+    stats_text: str = ""
+    stats_tooltip: str = ""
 
 
 def _repolish(widget: QWidget) -> None:
@@ -94,6 +131,10 @@ class DocumentPane(QFrame):
         self.open_request: int = 0
         self.editor_loaded_once: bool = False
         self._read_only: bool = False
+        self.current_file_sig: tuple[int, int] | None = None
+        self._md_cache: OrderedDict[Path, CachedMarkdownState] = OrderedDict()
+        self._md_cache_hits: int = 0
+        self._md_cache_misses: int = 0
 
         # Preferências cacheadas para inicialização preguiçosa (painel secundário)
         self._workspace: Path | None = None
@@ -442,6 +483,100 @@ class DocumentPane(QFrame):
             self._editor.set_theme(theme_name, p.editor_bg)
         _repolish(self)
 
+    def capture_markdown_cache(
+        self,
+        *,
+        path: Path | None = None,
+        markdown: str | None = None,
+        file_sig: tuple[int, int] | None = None,
+    ) -> None:
+        """Armazena ou atualiza no cache LRU (até 5 itens) o estado da aba Markdown."""
+        target = path if path is not None else self.current
+        if target is None or storage.is_drawing(target) or storage.is_paged_document(target):
+            return
+        key = _resolve_cache_key(target)
+        text = markdown if markdown is not None else self.last_disk_text
+        sig = file_sig if file_sig is not None else (
+            self.current_file_sig if self.current_file_sig is not None else _file_stat_sig(key)
+        )
+        scroll_y = 0.0
+        if self._editor is not None and hasattr(self._editor, "scroll_position"):
+            try:
+                scroll_y = float(self._editor.scroll_position())
+            except (TypeError, ValueError):
+                scroll_y = 0.0
+        entry = CachedMarkdownState(
+            path=key,
+            markdown=text,
+            last_disk_text=text,
+            file_sig=sig,
+            source_mode=self.source_mode,
+            zoom_factor=float(self.zoom_factor),
+            scroll_y=scroll_y,
+            headings=list(self.headings),
+            stats_text=self.stats_text,
+            stats_tooltip=self.stats_tooltip,
+        )
+        self._md_cache.pop(key, None)
+        self._md_cache[key] = entry
+        while len(self._md_cache) > TAB_CACHE_MAX:
+            self._md_cache.popitem(last=False)
+
+    def get_cached_markdown(self, path: Path) -> CachedMarkdownState | None:
+        """Retorna entrada válida do cache LRU se o arquivo no disco não foi alterado."""
+        key = _resolve_cache_key(path)
+        entry = self._md_cache.get(key)
+        if entry is None:
+            return None
+        cur_sig = _file_stat_sig(key)
+        if cur_sig is not None and entry.file_sig == cur_sig:
+            self._md_cache.move_to_end(key)
+            self._md_cache_hits += 1
+            return entry
+        self._md_cache.pop(key, None)
+        return None
+
+    def invalidate_tab_cache(self, path: Path | None = None, *, is_dir: bool = False) -> None:
+        """Invalida o cache LRU de Markdown e de Desenho/PDF para `path` (ou tudo se None)."""
+        if path is None:
+            self._md_cache.clear()
+            if self._drawing_view is not None:
+                self._drawing_view.invalidate_cache()
+            return
+        target = _resolve_cache_key(path)
+        for key in list(self._md_cache):
+            if key == target or (is_dir and key.is_relative_to(target)):
+                self._md_cache.pop(key, None)
+        if self._drawing_view is not None:
+            self._drawing_view.invalidate_cache(target, is_dir=is_dir)
+            if not is_dir and storage.is_paged_document(target):
+                self._drawing_view.invalidate_cache(storage.pdf_annotation_path(target))
+
+    def relocate_tab_cache(self, old_path: Path, new_path: Path, *, is_dir: bool = False) -> None:
+        """Migra entradas do cache LRU após renomear ou mover arquivo/pasta."""
+        old_key = _resolve_cache_key(old_path)
+        new_key = _resolve_cache_key(new_path)
+        updated: list[tuple[Path, Path, CachedMarkdownState]] = []
+        for key, entry in list(self._md_cache.items()):
+            new_entry_path: Path | None = None
+            if key == old_key:
+                new_entry_path = new_key
+            elif is_dir and key.is_relative_to(old_key):
+                new_entry_path = _resolve_cache_key(new_key / key.relative_to(old_key))
+            if new_entry_path is not None:
+                updated.append((key, new_entry_path, entry))
+        for old_k, new_k, entry in updated:
+            self._md_cache.pop(old_k, None)
+            entry.path = new_k
+            self._md_cache[new_k] = entry
+        if self._drawing_view is not None:
+            self._drawing_view.relocate_cache(old_key, new_key, is_dir=is_dir)
+            if not is_dir and storage.is_paged_document(new_key):
+                self._drawing_view.relocate_cache(
+                    storage.pdf_annotation_path(old_key),
+                    storage.pdf_annotation_path(new_key),
+                )
+
     def relocate_view_state(self, old_path: Path, new_path: Path) -> None:
         if self._drawing_view is not None:
             self._drawing_view.relocate_view_state(old_path, new_path)
@@ -451,6 +586,7 @@ class DocumentPane(QFrame):
             self._drawing_view.canvas.pdf_cache.close_all()
 
     def cleanup(self) -> None:
+        self._md_cache.clear()
         if not self._initialized:
             return
         if self._drawing_view is not None:

@@ -53,7 +53,7 @@ from .right_sidebar import RightSidebar
 from .settings_dialog import SettingsOverlay
 from .sidebar import Sidebar
 from .tasks import TaskStore
-from .workspace_pane import DocumentPane
+from .workspace_pane import DocumentPane, _file_stat_sig
 
 DEFAULT_SIDEBAR_WIDTH = 250
 DEFAULT_RIGHT_SIDEBAR_WIDTH = 270
@@ -1020,6 +1020,7 @@ class MainWindow(QMainWindow):
                 return
             if target_pane.last_disk_text != text:
                 target_pane.last_disk_text = text
+                target_pane.current_file_sig = _file_stat_sig(path)
                 target_pane.editor_dirty = False
                 assert target_pane.current is not None
                 _load_editor_document(
@@ -1028,6 +1029,11 @@ class MainWindow(QMainWindow):
                     text,
                     focus=False,
                     preserve_scroll=True,
+                )
+                target_pane.capture_markdown_cache(
+                    path=target_pane.current,
+                    markdown=text,
+                    file_sig=target_pane.current_file_sig,
                 )
 
         # Garante que a atualização passiva nunca roube o foco/cursor do painel editável
@@ -1148,7 +1154,9 @@ class MainWindow(QMainWindow):
                 self.right_pane.set_read_only(False)
             self.right_pane.current = None
             self.right_pane.tab_bar.clear()
+            self.right_pane.invalidate_tab_cache()
             self.right_pane.last_disk_text = ""
+            self.right_pane.current_file_sig = None
             self.right_pane.editor_dirty = False
             self.right_pane.source_mode = False
             self.right_pane.headings = []
@@ -1203,6 +1211,7 @@ class MainWindow(QMainWindow):
 
         if not self._same_file(pane.current, path):
             pane.tab_bar.remove_tab(path)
+            pane.invalidate_tab_cache(path)
             self._save_workspace_tabs()
             return
 
@@ -1214,7 +1223,11 @@ class MainWindow(QMainWindow):
                 return
             next_path = pane.tab_bar.remove_tab(path)
             while next_path is not None and not next_path.is_file():
+                pane.invalidate_tab_cache(next_path)
                 next_path = pane.tab_bar.remove_tab(next_path)
+            if pane.is_initialized and pane.is_drawing():
+                pane.drawing_view.clear_document()
+            pane.invalidate_tab_cache(path)
             if next_path is not None:
                 self._load(next_path, focus=(pane is self.active_pane), pane=pane)
             else:
@@ -1786,7 +1799,13 @@ class MainWindow(QMainWindow):
 
             if not pane.editor_dirty:
                 pane.last_disk_text = disk_text
+                pane.current_file_sig = _file_stat_sig(current)
                 _load_editor_document(pane.editor, current, disk_text, focus=False, preserve_scroll=True)
+                pane.capture_markdown_cache(
+                    path=current,
+                    markdown=disk_text,
+                    file_sig=pane.current_file_sig,
+                )
                 continue
 
             resolved = current.resolve()
@@ -1805,7 +1824,13 @@ class MainWindow(QMainWindow):
                 prompted_paths[resolved] = should_reload
             if should_reload:
                 pane.last_disk_text = disk_text
+                pane.current_file_sig = _file_stat_sig(current)
                 _load_editor_document(pane.editor, current, disk_text, focus=False, preserve_scroll=True)
+                pane.capture_markdown_cache(
+                    path=current,
+                    markdown=disk_text,
+                    file_sig=pane.current_file_sig,
+                )
 
     def _check_external_drawing_change(self, pane: DocumentPane) -> None:
         if not pane.is_initialized:
@@ -1859,6 +1884,8 @@ class MainWindow(QMainWindow):
         self.left_pane.current = None
         self.left_pane.tab_bar.clear()
         self.right_pane.tab_bar.clear()
+        self.left_pane.invalidate_tab_cache()
+        self.right_pane.invalidate_tab_cache()
         storage.clear_search_cache()
         self._sync_watcher()
         self.settings.setValue("folder", str(folder))
@@ -1982,6 +2009,44 @@ class MainWindow(QMainWindow):
             return
         self.active_pane.focus_surface()
 
+    def _prepare_pane_for_tab_switch(self, pane: DocumentPane, continuation) -> None:
+        """Prepara `pane` para troca de aba sem bloquear a renderização da nova aba.
+
+        - Em desenhos/PDFs: agenda `save_async()` em background se houver alterações e
+          guarda a cena já hidratada no cache LRU em O(1).
+        - Em Markdown: se não há alterações pendentes, captura o estado (zoom/scroll/modo)
+          no cache LRU e troca imediatamente; se dirty, faz flush e atualiza o cache.
+        """
+        if not pane.is_initialized or pane.current is None:
+            continuation()
+            return
+        if pane.is_drawing():
+            pane.drawing_view.stash_current_document(save_async_if_dirty=not pane.read_only)
+            continuation()
+            return
+        if pane.read_only or not pane.editor_dirty:
+            pane.capture_markdown_cache()
+            continuation()
+            return
+
+        leaving_path = pane.current
+
+        def done(result: dict | None) -> None:
+            if result and not pane.read_only:
+                saved_path = Path(result["id"])
+                saved_md = result["markdown"]
+                self._write(saved_path, saved_md, source_pane=pane)
+                pane.capture_markdown_cache(
+                    path=saved_path,
+                    markdown=saved_md,
+                    file_sig=_file_stat_sig(saved_path),
+                )
+            else:
+                pane.capture_markdown_cache(path=leaving_path)
+            continuation()
+
+        pane.editor.flush(done)
+
     def open_note(
         self,
         path: Path,
@@ -2024,9 +2089,9 @@ class MainWindow(QMainWindow):
             and self._same_file(peer.current, path)
         )
         if peer_has_target:
-            self._flush_pane_then(peer, lambda: self._flush_pane_then(target, go))
+            self._flush_pane_then(peer, lambda: self._prepare_pane_for_tab_switch(target, go))
         else:
-            self._flush_pane_then(target, go)
+            self._prepare_pane_for_tab_switch(target, go)
 
     def _format_title(self, path: Path) -> str:
         if self.folder and path.is_relative_to(self.folder):
@@ -2045,14 +2110,19 @@ class MainWindow(QMainWindow):
         is_duplicate = self._peer_holds_path(target, shown)
         target.set_read_only(is_duplicate)
         try:
-            target.drawing_view.load_file(notebook_path)
+            target.drawing_view.load_file(
+                notebook_path,
+                use_cache=True,
+                stash_previous=True,
+            )
         except (OSError, DrawingFormatError) as exc:
             QMessageBox.warning(self, __app_name__, f"Não foi possível abrir o caderno:\n{exc}")
             self._refresh_list()
             return
         target.current = shown
+        target.current_file_sig = _file_stat_sig(notebook_path)
         target.tab_bar.add_or_activate(shown)
-        target.tab_bar.set_dirty(shown, False)
+        target.tab_bar.set_dirty(shown, False if target.read_only else target.drawing_view.is_dirty)
         target.last_disk_text = ""
         target.editor_dirty = False
         target.source_mode = False
@@ -2067,7 +2137,11 @@ class MainWindow(QMainWindow):
             self.sidebar.select(shown)
             self.title_label.setText(title)
         self._show_notes_surface(target)
-        self._on_drawing_meta(target, target.drawing_view.canvas.stroke_count, False)
+        self._on_drawing_meta(
+            target,
+            target.drawing_view.canvas.stroke_count,
+            target.drawing_view.is_dirty,
+        )
         self._save_workspace_tabs()
 
     def _load(self, path: Path, focus: bool = False, pane: DocumentPane | None = None) -> None:
@@ -2085,18 +2159,29 @@ class MainWindow(QMainWindow):
         if storage.is_drawing(path):
             self._load_drawing(path, pane=target)
             return
-        try:
-            text = storage.read_note(path)
-        except OSError as exc:
-            QMessageBox.warning(self, __app_name__, f"Não foi possível abrir a nota:\n{exc}")
-            self._refresh_list()
-            return
+
+        cached = target.get_cached_markdown(path)
+        if cached is not None:
+            text = cached.markdown
+            sig = cached.file_sig
+        else:
+            target._md_cache_misses += 1
+            try:
+                text = storage.read_note(path)
+            except OSError as exc:
+                QMessageBox.warning(self, __app_name__, f"Não foi possível abrir a nota:\n{exc}")
+                self._refresh_list()
+                return
+            sig = _file_stat_sig(path)
+
         is_duplicate = self._peer_holds_path(target, path)
         target.set_read_only(is_duplicate)
+        if target.is_initialized and target.drawing_view.path is not None:
+            target.drawing_view.stash_current_document(save_async_if_dirty=not target.read_only)
         target.current = path
+        target.current_file_sig = sig
         target.tab_bar.add_or_activate(path)
         target.tab_bar.set_dirty(path, False)
-        target.drawing_view.clear_document()
         target.last_disk_text = text
         target.editor_dirty = False
         title = self._format_title(path)
@@ -2109,12 +2194,21 @@ class MainWindow(QMainWindow):
             self.sidebar.select(path)
             self.title_label.setText(title)
         _load_editor_document(target.editor, path, text, focus=focus)
+        if cached is not None:
+            target.set_zoom_factor(cached.zoom_factor)
+            if cached.source_mode and hasattr(target.editor, "set_source_mode"):
+                target.editor.set_source_mode(True)
+            if cached.scroll_y > 0.0 and hasattr(target.editor, "set_scroll_position"):
+                target.editor.set_scroll_position(cached.scroll_y)
+        else:
+            target.capture_markdown_cache(path=path, markdown=text, file_sig=sig)
         self._show_notes_surface(target)
         self._save_workspace_tabs()
 
     def _show_empty(self, message: str | None = None, pane: DocumentPane | None = None) -> None:
         target = pane if pane is not None else self.active_pane
         target.current = None
+        target.current_file_sig = None
         target.tab_bar.set_active(None)
         target.last_disk_text = ""
         target.editor_dirty = False
@@ -2163,17 +2257,28 @@ class MainWindow(QMainWindow):
         try:
             self._ignore_file_events_until = time.monotonic() + 0.65
             changed = storage.write_note(resolved_path, markdown)
+            written_sig = _file_stat_sig(resolved_path)
             watched_files = set(self._watcher.files())
             for pane in self._open_panes():
                 if pane.current is None or pane.is_drawing():
+                    if pane is not source_pane:
+                        pane.invalidate_tab_cache(resolved_path)
                     continue
                 if not self._same_file(pane.current, resolved_path):
+                    if pane is not source_pane:
+                        pane.invalidate_tab_cache(resolved_path)
                     continue
                 if str(pane.current) not in watched_files:
                     self._watcher.addPath(str(pane.current))
                     watched_files.add(str(pane.current))
                 if not pane.read_only:
                     pane.last_disk_text = markdown
+                    pane.current_file_sig = written_sig
+                    pane.capture_markdown_cache(
+                        path=resolved_path,
+                        markdown=markdown,
+                        file_sig=written_sig,
+                    )
                 elif source_pane is not None and pane is not source_pane and pane.last_disk_text != markdown:
                     # Atualização passiva unidirecional (debounced) no painel somente leitura
                     self._schedule_passive_sync(pane, resolved_path, markdown, is_drawing=False)
@@ -2355,6 +2460,7 @@ class MainWindow(QMainWindow):
 
         for pane in self._panes():
             pane.tab_bar.relocate_path(old_path, new_path, is_dir=was_dir)
+            pane.relocate_tab_cache(old_path, new_path, is_dir=was_dir)
         for pane in self._open_panes():
             if pane.current == old_path:
                 self._retarget_pane(pane, new_path)
@@ -2497,6 +2603,7 @@ class MainWindow(QMainWindow):
             affected_panes: list[DocumentPane] = []
             for pane in self._open_panes():
                 pane.tab_bar.remove_matching(path, is_dir=is_dir)
+                pane.invalidate_tab_cache(path, is_dir=is_dir)
                 if pane.current == path or (
                     is_dir and pane.current is not None and pane.current.is_relative_to(path)
                 ):
