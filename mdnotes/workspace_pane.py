@@ -1,0 +1,363 @@
+"""Painel individual de documento para a área de trabalho (suporta Tela Dividida)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QKeySequence, QMouseEvent, QShortcut
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import icons, storage, theme
+from .drawing.view import DrawingView
+from .editor import EditorView
+
+
+def _repolish(widget: QWidget) -> None:
+    """Força o Qt a reavaliar seletores QSS baseados em propriedades dinâmicas."""
+    style = widget.style()
+    if style is not None:
+        style.unpolish(widget)
+        style.polish(widget)
+    widget.update()
+
+
+class DocumentPane(QFrame):
+    """Encapsula um slot independente de documento (Editor Markdown + Canvas de Desenho/PDF).
+
+    Cada painel mantém seu próprio estado de arquivo aberto, dirty, zoom, modo código-fonte,
+    cabeçalhos de sumário e histórico de disco, permitindo trabalhar com dois documentos
+    lado a lado (ou duas visões sincronizadas do mesmo arquivo).
+    """
+
+    activated = Signal(object)               # DocumentPane
+    closeRequested = Signal()                # botão × no painel secundário
+    renameRequested = Signal(object)         # DocumentPane (atalho F2)
+    saveRequested = Signal(object, str, str) # (pane, doc_id, markdown)
+    imagePasteRequested = Signal(object, str, str)
+    noteLinkClicked = Signal(object, str)
+    metaUpdated = Signal(object, dict)
+    exportPdfRequested = Signal(object)
+    exportHtmlRequested = Signal(object)
+    editorReady = Signal(object)
+    drawingMetaChanged = Signal(object, int, bool)
+    drawingAboutToSave = Signal(object)
+    drawingSaved = Signal(object, Path, str)
+    drawingSaveFailed = Signal(object, str)
+    pageCountMismatch = Signal(object, int, int)
+
+    def __init__(
+        self,
+        pane_id: str,
+        *,
+        is_secondary: bool,
+        editor_factory: Callable[[], EditorView],
+        drawing_factory: Callable[[], DrawingView],
+        eager_init: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.pane_id = pane_id
+        self.is_secondary = is_secondary
+        self._editor_factory = editor_factory
+        self._drawing_factory = drawing_factory
+
+        self.setObjectName("DocumentPane")
+        self.setProperty("active", not is_secondary)
+        self.setProperty("splitOpen", False)
+
+        # Estado independente do documento aberto neste painel
+        self.current: Path | None = None
+        self.last_disk_text: str = ""
+        self.editor_dirty: bool = False
+        self.source_mode: bool = False
+        self.headings: list[dict] = []
+        self.stats_text: str = ""
+        self.stats_tooltip: str = ""
+        self.open_request: int = 0
+        self.editor_loaded_once: bool = False
+
+        # Preferências cacheadas para inicialização preguiçosa (painel secundário)
+        self._workspace: Path | None = None
+        self._theme_name: str = theme.LIGHT
+        self._palette: theme.Palette | None = None
+        self._zoom_factor: float = 1.0
+        self._pen_cursor_style: str | None = None
+
+        self._editor: EditorView | None = None
+        self._drawing_view: DrawingView | None = None
+        self._initialized: bool = False
+        self._f2_shortcuts: list[QShortcut] = []
+
+        # Cabeçalho compacto do painel (exibido apenas quando a tela dividida está aberta)
+        self.header = QFrame(self)
+        self.header.setObjectName("PaneHeader")
+        self.header.setFixedHeight(28)
+        self.header.installEventFilter(self)
+        self.header.hide()
+
+        self.header_title = QLabel("Nenhuma nota aberta", self.header)
+        self.header_title.setObjectName("PaneTitle")
+        self.header_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.header_title.installEventFilter(self)
+
+        self.header_stats = QLabel("", self.header)
+        self.header_stats.setObjectName("PaneStats")
+        self.header_stats.installEventFilter(self)
+
+        header_layout = QHBoxLayout(self.header)
+        header_layout.setContentsMargins(10, 0, 6, 0)
+        header_layout.setSpacing(6)
+        header_layout.addWidget(self.header_title, 1)
+        header_layout.addWidget(self.header_stats)
+
+        self.close_btn: QToolButton | None = None
+        if self.is_secondary:
+            self.close_btn = QToolButton(self.header)
+            self.close_btn.setObjectName("PaneCloseBtn")
+            self.close_btn.setIconSize(QSize(13, 13))
+            self.close_btn.setFixedSize(QSize(22, 22))
+            self.close_btn.setToolTip("Fechar painel dividido  (Ctrl+\\)")
+            self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.close_btn.clicked.connect(self.closeRequested)
+            header_layout.addWidget(self.close_btn)
+
+        self.surface_stack = QStackedWidget(self)
+        self.surface_stack.setObjectName("PaneSurfaceStack")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.header)
+        layout.addWidget(self.surface_stack, 1)
+
+        if eager_init:
+            self.ensure_initialized()
+
+    # ------------------------------------------------------------------ #
+    # Inicialização e superfícies                                        #
+    # ------------------------------------------------------------------ #
+
+    @property
+    def is_initialized(self) -> bool:
+        return self._initialized
+
+    @property
+    def editor(self) -> EditorView:
+        self.ensure_initialized()
+        assert self._editor is not None
+        return self._editor
+
+    @property
+    def drawing_view(self) -> DrawingView:
+        self.ensure_initialized()
+        assert self._drawing_view is not None
+        return self._drawing_view
+
+    def ensure_initialized(self) -> None:
+        """Instancia editor Markdown e canvas de desenho (sob demanda para o painel direito)."""
+        if self._initialized:
+            return
+        self._initialized = True
+
+        editor = self._editor_factory()
+        drawing_view = self._drawing_factory()
+        self._editor = editor
+        self._drawing_view = drawing_view
+
+        self.surface_stack.addWidget(editor)
+        self.surface_stack.addWidget(drawing_view)
+        self.surface_stack.setCurrentWidget(editor)
+
+        editor.saveRequested.connect(lambda doc_id, md: self.saveRequested.emit(self, doc_id, md))
+        editor.imagePasteRequested.connect(
+            lambda data_url, filename: self.imagePasteRequested.emit(self, data_url, filename)
+        )
+        editor.noteLinkClicked.connect(lambda href: self.noteLinkClicked.emit(self, href))
+        editor.metaUpdated.connect(self._on_editor_meta_updated)
+        editor.exportPdfRequested.connect(lambda: self.exportPdfRequested.emit(self))
+        editor.exportHtmlRequested.connect(lambda: self.exportHtmlRequested.emit(self))
+        editor.ready.connect(lambda: self.editorReady.emit(self))
+
+        drawing_view.metaChanged.connect(
+            lambda strokes, dirty: self.drawingMetaChanged.emit(self, strokes, dirty)
+        )
+        drawing_view.aboutToSave.connect(lambda: self.drawingAboutToSave.emit(self))
+        drawing_view.saved.connect(
+            lambda path, text: self.drawingSaved.emit(self, path, text)
+        )
+        drawing_view.saveFailed.connect(lambda msg: self.drawingSaveFailed.emit(self, msg))
+        drawing_view.pageCountMismatch.connect(
+            lambda saved, cur: self.pageCountMismatch.emit(self, saved, cur)
+        )
+
+        for target_widget in (editor, drawing_view):
+            f2_sc = QShortcut(QKeySequence("F2"), target_widget)
+            f2_sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            f2_sc.activated.connect(lambda: self.renameRequested.emit(self))
+            self._f2_shortcuts.append(f2_sc)
+            target_widget.installEventFilter(self)
+
+        if hasattr(drawing_view, "canvas"):
+            drawing_view.canvas.installEventFilter(self)
+            vp = drawing_view.canvas.viewport()
+            if vp is not None:
+                vp.installEventFilter(self)
+
+        # Aplica estado acumulado antes da inicialização preguiçosa
+        if self._workspace is not None:
+            if hasattr(editor, "set_base_dir"):
+                editor.set_base_dir(self._workspace)
+            drawing_view.set_workspace(self._workspace)
+        if self._palette is not None:
+            drawing_view.apply_theme(self._palette)
+            editor.set_theme(self._theme_name, self._palette.editor_bg)
+        if hasattr(editor, "setZoomFactor"):
+            editor.setZoomFactor(self._zoom_factor)
+        if self._pen_cursor_style is not None:
+            drawing_view.set_pen_cursor_style(self._pen_cursor_style, persist=False)
+
+    def _on_editor_meta_updated(self, *args) -> None:
+        if len(args) == 1 and isinstance(args[0], dict):
+            self.metaUpdated.emit(self, args[0])
+
+    # ------------------------------------------------------------------ #
+    # Estado visual, foco e metadados                                    #
+    # ------------------------------------------------------------------ #
+
+    def is_drawing(self) -> bool:
+        return self.current is not None and (
+            storage.is_drawing(self.current) or storage.is_paged_document(self.current)
+        )
+
+    def watched_file(self) -> Path | None:
+        if self.is_drawing() and self._drawing_view is not None and self._drawing_view.path is not None:
+            return self._drawing_view.path
+        return self.current
+
+    def is_active(self) -> bool:
+        return bool(self.property("active"))
+
+    def set_active(self, active: bool) -> None:
+        if bool(self.property("active")) == bool(active):
+            return
+        self.setProperty("active", bool(active))
+        _repolish(self)
+        _repolish(self.header_title)
+
+    def set_split_open(self, split_open: bool) -> None:
+        self.header.setVisible(bool(split_open))
+        if bool(self.property("splitOpen")) == bool(split_open):
+            return
+        self.setProperty("splitOpen", bool(split_open))
+        _repolish(self)
+
+    def set_header_title(self, title: str) -> None:
+        text = title.strip() if title else "Nenhuma nota aberta"
+        self.header_title.setText(text)
+        self.header_title.setToolTip(text if title else "")
+
+    def set_header_stats(self, text: str, tooltip: str = "") -> None:
+        self.stats_text = text
+        self.stats_tooltip = tooltip
+        self.header_stats.setText(text)
+        self.header_stats.setToolTip(tooltip)
+
+    def show_surface(self) -> None:
+        if not self._initialized:
+            return
+        assert self._drawing_view is not None and self._editor is not None
+        self.surface_stack.setCurrentWidget(
+            self._drawing_view if self.is_drawing() else self._editor
+        )
+
+    def focus_surface(self) -> None:
+        if not self._initialized:
+            return
+        if self.is_drawing() and self._drawing_view is not None:
+            self._drawing_view.canvas.setFocus()
+        elif self.current is not None and self._editor is not None:
+            self._editor.focus_editor()
+
+    # ------------------------------------------------------------------ #
+    # Zoom, workspace, tema e limpeza                                    #
+    # ------------------------------------------------------------------ #
+
+    @property
+    def zoom_factor(self) -> float:
+        if self._editor is not None and hasattr(self._editor, "zoomFactor"):
+            try:
+                return float(self._editor.zoomFactor())
+            except (TypeError, ValueError):
+                pass
+        return self._zoom_factor
+
+    def set_zoom_factor(self, factor: float) -> None:
+        self._zoom_factor = float(factor)
+        if self._editor is not None and hasattr(self._editor, "setZoomFactor"):
+            self._editor.setZoomFactor(self._zoom_factor)
+
+    def set_workspace(self, folder: Path | None) -> None:
+        self._workspace = folder
+        if not self._initialized:
+            return
+        if self._editor is not None and hasattr(self._editor, "set_base_dir"):
+            self._editor.set_base_dir(folder)
+        if self._drawing_view is not None:
+            self._drawing_view.set_workspace(folder)
+
+    def set_pen_cursor_style(self, style: str, *, persist: bool = True) -> None:
+        self._pen_cursor_style = style
+        if self._drawing_view is not None:
+            self._drawing_view.set_pen_cursor_style(style, persist=persist)
+
+    def apply_theme(self, theme_name: str, p: theme.Palette) -> None:
+        self._theme_name = theme_name
+        self._palette = p
+        if self.close_btn is not None:
+            self.close_btn.setIcon(icons.icon("close", p.muted, size=13))
+        if self._initialized:
+            assert self._drawing_view is not None and self._editor is not None
+            self._drawing_view.apply_theme(p)
+            self._editor.set_theme(theme_name, p.editor_bg)
+        _repolish(self)
+
+    def relocate_view_state(self, old_path: Path, new_path: Path) -> None:
+        if self._drawing_view is not None:
+            self._drawing_view.relocate_view_state(old_path, new_path)
+
+    def release_paged_handles(self) -> None:
+        if self._drawing_view is not None:
+            self._drawing_view.canvas.pdf_cache.close_all()
+
+    def cleanup(self) -> None:
+        if not self._initialized:
+            return
+        if self._drawing_view is not None:
+            self._drawing_view.cleanup()
+        if self._editor is not None and hasattr(self._editor, "cleanup"):
+            self._editor.cleanup()
+
+    # ------------------------------------------------------------------ #
+    # Detecção de clique para ativação do painel                         #
+    # ------------------------------------------------------------------ #
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self.activated.emit(self)
+        super().mousePressEvent(event)
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonPress:
+            if obj is not self.close_btn:
+                self.activated.emit(self)
+        return super().eventFilter(obj, event)

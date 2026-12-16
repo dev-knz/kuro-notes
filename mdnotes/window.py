@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 
 from . import __app_name__, icons, storage, theme
 from .calendar_view import CalendarView
-from .drawing.view import DrawingView
+from .drawing.view import VIEW_STATE_PREFIX, DrawingView
 from .drawing_model import DrawingFormatError, resolve_portable_path
 from .editor import EditorView
 from .flashcards import FlashcardsWidget
@@ -47,14 +47,33 @@ from .right_sidebar import RightSidebar
 from .settings_dialog import SettingsOverlay
 from .sidebar import Sidebar
 from .tasks import TaskStore
+from .workspace_pane import DocumentPane
 
 DEFAULT_SIDEBAR_WIDTH = 250
 DEFAULT_RIGHT_SIDEBAR_WIDTH = 270
 DEFAULT_FOLDER = Path.home() / "Notas"
+SECONDARY_VIEW_STATE_PREFIX = "drawing/view_state_secondary/"
 
 TAB_NOTES = "notes"
 TAB_CALENDAR = "calendar"
 TAB_FLASHCARDS = "flashcards"
+
+
+def _load_editor_document(
+    editor,
+    path: Path,
+    text: str,
+    *,
+    focus: bool = False,
+    preserve_scroll: bool = False,
+) -> None:
+    if preserve_scroll:
+        try:
+            editor.load_document(path, text, focus, preserve_scroll=True)
+            return
+        except TypeError:
+            pass
+    editor.load_document(path, text, focus)
 
 
 class MainWindow(QMainWindow):
@@ -62,26 +81,19 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings if settings is not None else QSettings()
         self.task_store = TaskStore(settings=self.settings)
+        self._editor_cls = EditorView
         self.folder: Path | None = None
-        self.current: Path | None = None
         self._active_tab: str = TAB_NOTES
         self.theme_name = self.settings.value("theme", theme.LIGHT, str)
         self.sort_by = self.settings.value("sortOrder", "name", str)
         self.pinned: set[Path] = self._load_pinned()
         self._closing = False
-        self._editor_loaded_once = False
+        self._closing_split = False
         self._sidebar_width = int(self.settings.value("sidebarWidth", DEFAULT_SIDEBAR_WIDTH))
         self._right_sidebar_width = int(
             self.settings.value("rightSidebarWidth", DEFAULT_RIGHT_SIDEBAR_WIDTH)
         )
         self._sidebar_anim: QVariantAnimation | None = None
-        self._open_request = 0
-
-        # Estado e metadados da nota aberta
-        self._editor_dirty = False
-        self._source_mode = False
-        self._headings: list[dict] = []
-        self._last_disk_text: str = ""
         self._ignore_file_events_until: float = 0.0
 
         self.setWindowTitle(__app_name__)
@@ -91,7 +103,11 @@ class MainWindow(QMainWindow):
         self._build_shortcuts()
         self._apply_theme()
 
-        # Observa a pasta, subpastas e o arquivo aberto para refletir mudanças externas.
+        app = QApplication.instance()
+        if app is not None:
+            app.focusChanged.connect(self._on_app_focus_changed)
+
+        # Observa a pasta, subpastas e os arquivos abertos para refletir mudanças externas.
         self._watcher = QFileSystemWatcher(self)
         self._watcher.directoryChanged.connect(self._on_watched_directory_changed)
         self._watcher.fileChanged.connect(self._on_watched_file_changed)
@@ -103,6 +119,91 @@ class MainWindow(QMainWindow):
         self._restore_geometry()
 
     # ------------------------------------------------------------------ #
+    # Propriedades de compatibilidade e acesso aos painéis               #
+    # ------------------------------------------------------------------ #
+
+    @property
+    def current(self) -> Path | None:
+        return self.active_pane.current
+
+    @current.setter
+    def current(self, value: Path | None) -> None:
+        self.active_pane.current = value
+
+    @property
+    def _editor_dirty(self) -> bool:
+        return self.active_pane.editor_dirty
+
+    @_editor_dirty.setter
+    def _editor_dirty(self, value: bool) -> None:
+        self.active_pane.editor_dirty = bool(value)
+
+    @property
+    def _source_mode(self) -> bool:
+        return self.active_pane.source_mode
+
+    @_source_mode.setter
+    def _source_mode(self, value: bool) -> None:
+        self.active_pane.source_mode = bool(value)
+
+    @property
+    def _headings(self) -> list[dict]:
+        return self.active_pane.headings
+
+    @_headings.setter
+    def _headings(self, value: list[dict]) -> None:
+        self.active_pane.headings = list(value)
+
+    @property
+    def _last_disk_text(self) -> str:
+        return self.active_pane.last_disk_text
+
+    @_last_disk_text.setter
+    def _last_disk_text(self, value: str) -> None:
+        self.active_pane.last_disk_text = value
+
+    @property
+    def is_split_open(self) -> bool:
+        return not self.right_pane.isHidden()
+
+    def _panes(self) -> tuple[DocumentPane, DocumentPane]:
+        return (self.left_pane, self.right_pane)
+
+    def _open_panes(self) -> tuple[DocumentPane, ...]:
+        return (self.left_pane, self.right_pane) if self.is_split_open else (self.left_pane,)
+
+    def _peer_pane(self, pane: DocumentPane) -> DocumentPane:
+        return self.right_pane if pane is self.left_pane else self.left_pane
+
+    def _active_editor(self) -> EditorView:
+        return self.active_pane.editor
+
+    def _active_drawing_view(self) -> DrawingView:
+        return self.active_pane.drawing_view
+
+    def _create_drawing_view(self, *, is_secondary: bool = False) -> DrawingView:
+        prefix = SECONDARY_VIEW_STATE_PREFIX if is_secondary else VIEW_STATE_PREFIX
+        return DrawingView(settings=self.settings, view_state_prefix=prefix)
+
+    def _connect_pane(self, pane: DocumentPane) -> None:
+        pane.activated.connect(self._on_pane_activated)
+        pane.renameRequested.connect(self._rename_pane)
+        pane.saveRequested.connect(self._on_save_requested)
+        pane.imagePasteRequested.connect(self._on_image_pasted)
+        pane.noteLinkClicked.connect(self._on_note_link_clicked)
+        pane.metaUpdated.connect(self._on_meta_updated)
+        pane.exportPdfRequested.connect(lambda p: self.export_pdf(pane=p))
+        pane.exportHtmlRequested.connect(lambda p: self.export_html(pane=p))
+        pane.editorReady.connect(self._on_editor_ready)
+        pane.drawingMetaChanged.connect(self._on_drawing_meta)
+        pane.drawingAboutToSave.connect(self._on_drawing_about_to_save)
+        pane.drawingSaved.connect(self._on_drawing_saved)
+        pane.drawingSaveFailed.connect(self._on_drawing_save_failed)
+        pane.pageCountMismatch.connect(self._on_page_count_mismatch)
+        if pane.is_secondary:
+            pane.closeRequested.connect(self.close_split_view)
+
+    # ------------------------------------------------------------------ #
     # Construção da interface                                            #
     # ------------------------------------------------------------------ #
 
@@ -111,6 +212,7 @@ class MainWindow(QMainWindow):
         self.sidebar.set_sort_order(self.sort_by)
         self.sidebar.set_pinned(self.pinned)
         self.sidebar.noteActivated.connect(self.open_note)
+        self.sidebar.openToSideRequested.connect(self.open_note_to_side)
         self.sidebar.newNoteRequested.connect(self.new_note)
         self.sidebar.newDrawingRequested.connect(self.new_drawing)
         self.sidebar.newFolderRequested.connect(self.new_subfolder)
@@ -131,7 +233,7 @@ class MainWindow(QMainWindow):
         # Barra superior discreta (lateral + abas Notas/Calendário + ferramentas do editor + lateral direita)
         self.toggle_btn = QToolButton()
         self.toggle_btn.setIconSize(QSize(17, 17))
-        self.toggle_btn.setToolTip("Mostrar/ocultar barra lateral  (Ctrl+\\)")
+        self.toggle_btn.setToolTip("Mostrar/ocultar barra lateral  (Ctrl+Shift+B)")
         self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_btn.clicked.connect(self.toggle_sidebar)
 
@@ -196,6 +298,14 @@ class MainWindow(QMainWindow):
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn.clicked.connect(self.show_export_menu)
 
+        self.split_btn = QToolButton()
+        self.split_btn.setObjectName("SplitViewBtn")
+        self.split_btn.setIconSize(QSize(15, 15))
+        self.split_btn.setCheckable(True)
+        self.split_btn.setToolTip("Dividir tela  (Ctrl+\\)")
+        self.split_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.split_btn.clicked.connect(self.toggle_split_view)
+
         self.right_toggle_btn = QToolButton()
         self.right_toggle_btn.setIconSize(QSize(17, 17))
         self.right_toggle_btn.setToolTip(
@@ -213,7 +323,9 @@ class MainWindow(QMainWindow):
         self.find_input.setObjectName("FindInput")
         self.find_input.setPlaceholderText("Buscar na nota…")
         self.find_input.setFixedWidth(180)
-        self.find_input.textChanged.connect(lambda text: self.editor.find_in_page(text, False))
+        self.find_input.textChanged.connect(
+            lambda text: self._active_editor().find_in_page(text, False)
+        )
         self.find_input.installEventFilter(self)
 
         self.find_prev_btn = QToolButton()
@@ -252,6 +364,7 @@ class MainWindow(QMainWindow):
         editor_tools_layout.addWidget(self.toc_btn)
         editor_tools_layout.addWidget(self.source_btn)
         editor_tools_layout.addWidget(self.export_btn)
+        editor_tools_layout.addWidget(self.split_btn)
         editor_tools_layout.addWidget(self.find_bar)
 
         self.topbar_spacer = QWidget()
@@ -269,14 +382,38 @@ class MainWindow(QMainWindow):
         top_layout.addWidget(self.topbar_spacer, 1)
         top_layout.addWidget(self.right_toggle_btn)
 
-        self.editor = EditorView()
-        self.editor.saveRequested.connect(self._on_save_requested)
-        self.editor.imagePasteRequested.connect(self._on_image_pasted)
-        self.editor.noteLinkClicked.connect(self._on_note_link_clicked)
-        self.editor.metaUpdated.connect(self._on_meta_updated)
-        self.editor.exportPdfRequested.connect(self.export_pdf)
-        self.editor.exportHtmlRequested.connect(self.export_html)
-        self.editor.ready.connect(self._on_editor_ready)
+        # Área principal de documentos com suporte a Tela Dividida (QSplitter horizontal)
+        self.left_pane = DocumentPane(
+            "left",
+            is_secondary=False,
+            editor_factory=self._editor_cls,
+            drawing_factory=lambda: self._create_drawing_view(is_secondary=False),
+            eager_init=True,
+        )
+        self.right_pane = DocumentPane(
+            "right",
+            is_secondary=True,
+            editor_factory=self._editor_cls,
+            drawing_factory=lambda: self._create_drawing_view(is_secondary=True),
+            eager_init=False,
+        )
+        self.right_pane.hide()
+        self.active_pane: DocumentPane = self.left_pane
+        self._connect_pane(self.left_pane)
+        self._connect_pane(self.right_pane)
+
+        # Referências diretas ao painel primário (compatibilidade)
+        self.editor = self.left_pane.editor
+        self.drawing_view = self.left_pane.drawing_view
+
+        self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.workspace_splitter.setObjectName("WorkspaceSplitter")
+        self.workspace_splitter.setHandleWidth(1)
+        self.workspace_splitter.setChildrenCollapsible(False)
+        self.workspace_splitter.addWidget(self.left_pane)
+        self.workspace_splitter.addWidget(self.right_pane)
+        self.workspace_splitter.setStretchFactor(0, 1)
+        self.workspace_splitter.setStretchFactor(1, 1)
 
         self.flashcards_view = FlashcardsWidget()
         self.flashcards_view.studyFinished.connect(self._on_flashcards_study_finished)
@@ -288,16 +425,9 @@ class MainWindow(QMainWindow):
         )
         self.calendar_view.studyDeckRequested.connect(self.open_flashcard_deck_study)
 
-        self.drawing_view = DrawingView(settings=self.settings)
-        self.drawing_view.metaChanged.connect(self._on_drawing_meta)
-        self.drawing_view.aboutToSave.connect(self._on_drawing_about_to_save)
-        self.drawing_view.saveFailed.connect(self._on_drawing_save_failed)
-        self.drawing_view.pageCountMismatch.connect(self._on_page_count_mismatch)
-
         self.central_stack = QStackedWidget()
-        self.central_stack.addWidget(self.editor)
+        self.central_stack.addWidget(self.workspace_splitter)
         self.central_stack.addWidget(self.calendar_view)
-        self.central_stack.addWidget(self.drawing_view)
         self.central_stack.addWidget(self.flashcards_view)
 
         self.right_sidebar = RightSidebar(settings=self.settings, task_store=self.task_store)
@@ -328,7 +458,7 @@ class MainWindow(QMainWindow):
         self._modal_overlay = FlashcardModalOverlay(self)
         self._settings_overlay = SettingsOverlay(self)
         self._settings_overlay.themeSelected.connect(self.set_theme)
-        self._settings_overlay.penCursorSelected.connect(self.drawing_view.set_pen_cursor_style)
+        self._settings_overlay.penCursorSelected.connect(self._set_pen_cursor_style)
 
     def _build_shortcuts(self) -> None:
         def sc(keys, slot):
@@ -348,7 +478,8 @@ class MainWindow(QMainWindow):
         sc("Ctrl+2", lambda: self.set_active_tab(TAB_CALENDAR))
         sc("Ctrl+3", lambda: self.set_active_tab(TAB_FLASHCARDS))
         sc("Ctrl+Shift+C", self.toggle_calendar_tab)
-        sc(["Ctrl+\\", "Ctrl+Shift+B"], self.toggle_sidebar)
+        sc("Ctrl+\\", self.toggle_split_view)
+        sc("Ctrl+Shift+B", self.toggle_sidebar)
         sc(["Ctrl+Shift+\\", "Ctrl+Alt+B"], self.toggle_right_sidebar)
         sc("Ctrl+Shift+T", self.focus_right_task_input)
         sc("Ctrl+Shift+L", self.toggle_theme)
@@ -356,10 +487,6 @@ class MainWindow(QMainWindow):
         sc("Ctrl+/", self.toggle_source_mode)
         sc("Ctrl+Shift+O", self.show_toc_menu)
         sc("Ctrl+Shift+E", self.export_pdf)
-        for target_widget in (self.editor, self.drawing_view):
-            f2_sc = QShortcut(QKeySequence("F2"), target_widget)
-            f2_sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-            f2_sc.activated.connect(self._rename_current)
         sc(["Ctrl+=", "Ctrl++"], lambda: self._zoom(+0.1))
         sc("Ctrl+-", lambda: self._zoom(-0.1))
         sc("Ctrl+0", lambda: self._zoom(None))
@@ -398,7 +525,8 @@ class MainWindow(QMainWindow):
         self._update_toggle_icon()
         self._update_right_sidebar_toggle_tooltip(right_visible)
         zoom = float(self.settings.value("zoom", 1.0))
-        self.editor.setZoomFactor(zoom)
+        self.left_pane.set_zoom_factor(zoom)
+        self.right_pane.set_zoom_factor(zoom)
 
     def _load_pinned(self) -> set[Path]:
         raw = self.settings.value("pinnedNotes", [], list)
@@ -410,7 +538,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("pinnedNotes", sorted(str(p) for p in self.pinned))
 
     # ------------------------------------------------------------------ #
-    # Alternância entre abas (Notas / Calendário)                        #
+    # Alternância entre abas (Notas / Calendário / Flashcards)           #
     # ------------------------------------------------------------------ #
 
     @property
@@ -450,14 +578,13 @@ class MainWindow(QMainWindow):
         self._update_surface_controls()
         self._update_toggle_icon()
 
-    def _current_is_drawing(self) -> bool:
-        return self.current is not None and (
-            storage.is_drawing(self.current) or storage.is_paged_document(self.current)
-        )
+    def _current_is_drawing(self, pane: DocumentPane | None = None) -> bool:
+        target = pane if pane is not None else self.active_pane
+        return target.is_drawing()
 
     def _notes_surface(self) -> QWidget:
-        """Widget da aba Notas: canvas de desenho para .taedraw/.pdf/.epub/.fb2/.cbz, editor Markdown para o resto."""
-        return self.drawing_view if self._current_is_drawing() else self.editor
+        """Widget da aba Notas: container QSplitter com os painéis de documento."""
+        return self.workspace_splitter
 
     def _update_surface_controls(self) -> None:
         """Ferramentas do editor Markdown (sumário, código, busca) não se aplicam a desenhos/PDFs."""
@@ -465,11 +592,15 @@ class MainWindow(QMainWindow):
         self.toc_btn.setVisible(not is_draw)
         self.source_btn.setVisible(not is_draw)
         self.export_btn.setVisible(True)
+        self.split_btn.setVisible(True)
         if is_draw:
             self.find_bar.hide()
 
-    def _show_notes_surface(self) -> None:
-        self._update_surface_controls()
+    def _show_notes_surface(self, pane: DocumentPane | None = None) -> None:
+        target = pane if pane is not None else self.active_pane
+        target.show_surface()
+        if target is self.active_pane:
+            self._update_surface_controls()
         if self._active_tab == TAB_NOTES:
             self.central_stack.setCurrentWidget(self._notes_surface())
 
@@ -489,21 +620,204 @@ class MainWindow(QMainWindow):
         self.calendar_view.refresh_flashcard_reviews()
 
     # ------------------------------------------------------------------ #
+    # Tela Dividida (Split View) e rastreamento de foco entre painéis    #
+    # ------------------------------------------------------------------ #
+
+    def _panes_share_same_file(self) -> bool:
+        if not self.is_split_open:
+            return False
+        left = self.left_pane.current
+        right = self.right_pane.current
+        if left is None or right is None:
+            return False
+        try:
+            return left.resolve() == right.resolve()
+        except OSError:
+            return left == right
+
+    def _on_app_focus_changed(self, _old, new_widget) -> None:
+        if self._closing or not self.is_split_open or new_widget is None:
+            return
+        try:
+            if new_widget is self.right_pane or self.right_pane.isAncestorOf(new_widget):
+                self.set_active_pane(self.right_pane)
+            elif new_widget is self.left_pane or self.left_pane.isAncestorOf(new_widget):
+                self.set_active_pane(self.left_pane)
+        except RuntimeError:
+            pass
+
+    def _on_pane_activated(self, pane: DocumentPane) -> None:
+        self.set_active_pane(pane)
+
+    def _update_split_button(self) -> None:
+        is_open = self.is_split_open
+        self.split_btn.blockSignals(True)
+        self.split_btn.setChecked(is_open)
+        self.split_btn.blockSignals(False)
+        self.split_btn.setToolTip(
+            "Fechar tela dividida  (Ctrl+\\)" if is_open else "Dividir tela  (Ctrl+\\)"
+        )
+
+    def _sync_topbar_from_active_pane(self) -> None:
+        pane = self.active_pane
+        title = self._format_title(pane.current) if pane.current else ""
+        self.title_label.setText(title)
+        self.stats_label.setText(pane.stats_text)
+        self.stats_label.setToolTip(pane.stats_tooltip)
+        self.source_btn.blockSignals(True)
+        self.source_btn.setChecked(pane.source_mode and not pane.is_drawing())
+        self.source_btn.blockSignals(False)
+        self._update_surface_controls()
+
+    def set_active_pane(self, pane: DocumentPane, *, sync_sidebar: bool = True) -> None:
+        if pane is self.right_pane and not self.is_split_open:
+            return
+        old_pane = self.active_pane
+        if pane is old_pane:
+            self.left_pane.set_active(pane is self.left_pane)
+            self.right_pane.set_active(pane is self.right_pane)
+            return
+
+        # Evita conflito de edição se o mesmo arquivo estiver aberto nos dois painéis
+        if self._panes_share_same_file():
+            if old_pane.is_drawing():
+                if old_pane.is_initialized and old_pane.drawing_view.is_dirty:
+                    old_pane.drawing_view.flush()
+            elif old_pane.editor_dirty:
+                self._flush_pane_then(old_pane, lambda: None)
+
+        self.active_pane = pane
+        self.left_pane.set_active(pane is self.left_pane)
+        self.right_pane.set_active(pane is self.right_pane)
+        self._sync_topbar_from_active_pane()
+        if sync_sidebar:
+            self.sidebar.select(pane.current)
+
+    def _apply_equal_split_sizes(self) -> None:
+        total = max(self.workspace_splitter.width(), self.central_stack.width(), 2)
+        half = total // 2
+        self.workspace_splitter.setSizes([half, max(1, total - half)])
+
+    def open_split_view(self, path: Path | None = None, *, focus_right: bool = True) -> None:
+        """Exibe o painel direito (50% / 50%) abrindo `path` ou duplicando a nota atual."""
+        if self._active_tab != TAB_NOTES:
+            self.set_active_tab(TAB_NOTES)
+        was_open = self.is_split_open
+        self.right_pane.ensure_initialized()
+        if self.folder is not None:
+            self.right_pane.set_workspace(self.folder)
+
+        if not was_open:
+            self.right_pane.show()
+            self.left_pane.set_split_open(True)
+            self.right_pane.set_split_open(True)
+            self._apply_equal_split_sizes()
+            self._update_split_button()
+
+        target_path = path
+        if target_path is None and (not was_open or self.right_pane.current is None):
+            target_path = self.left_pane.current
+
+        if focus_right:
+            self.set_active_pane(self.right_pane, sync_sidebar=(target_path is None))
+
+        if target_path is not None:
+            self.open_note(target_path, focus=focus_right, pane=self.right_pane)
+        elif not was_open:
+            self._show_empty(pane=self.right_pane)
+
+    def open_note_to_side(self, path: Path, focus: bool = True) -> None:
+        """Abre um arquivo diretamente no painel direito (ação 'Abrir ao lado')."""
+        if path.is_dir():
+            return
+        self.open_split_view(path=path, focus_right=focus)
+
+    def close_split_view(self) -> None:
+        """Salva pendências do painel direito, oculta-o e restaura o painel esquerdo para 100%."""
+        if not self.is_split_open or self._closing_split:
+            return
+        self._closing_split = True
+
+        def _finish_close() -> None:
+            self._closing_split = False
+            if self.right_pane.is_initialized:
+                self.right_pane.drawing_view.clear_document()
+                if hasattr(self.right_pane.editor, "show_empty"):
+                    self.right_pane.editor.show_empty(None)
+            self.right_pane.current = None
+            self.right_pane.last_disk_text = ""
+            self.right_pane.editor_dirty = False
+            self.right_pane.source_mode = False
+            self.right_pane.headings = []
+            self.right_pane.set_header_title("")
+            self.right_pane.set_header_stats("")
+            self.right_pane.hide()
+
+            self.left_pane.set_split_open(False)
+            self.right_pane.set_split_open(False)
+            self.active_pane = self.left_pane
+            self.left_pane.set_active(True)
+            self.right_pane.set_active(False)
+
+            total = max(self.workspace_splitter.width(), self.central_stack.width(), 1)
+            self.workspace_splitter.setSizes([total, 0])
+            self._update_split_button()
+            self._sync_topbar_from_active_pane()
+            self.sidebar.select(self.left_pane.current)
+            self._sync_watcher()
+            self._focus_active_surface()
+
+        self._flush_pane_then(self.right_pane, _finish_close)
+
+    def toggle_split_view(self) -> None:
+        """Alterna abertura e fechamento da Tela Dividida (Ctrl+\\)."""
+        if self.is_split_open:
+            self.close_split_view()
+        else:
+            self.open_split_view()
+
+    # ------------------------------------------------------------------ #
     # Desenhos (.taedraw): status e auto-save                            #
     # ------------------------------------------------------------------ #
 
-    def _on_drawing_meta(self, strokes: int, dirty: bool) -> None:
-        if not self._current_is_drawing():
+    def _on_drawing_meta(self, pane: DocumentPane, strokes: int, dirty: bool) -> None:
+        if not pane.is_drawing():
             return
         unit = "traço" if strokes == 1 else "traços"
         state_str = "Editando…" if dirty else "Salvo"
-        self.stats_label.setText(f"{strokes} {unit} · {state_str}")
-        self.stats_label.setToolTip("")
+        text = f"{strokes} {unit} · {state_str}"
+        pane.set_header_stats(text, "")
+        if pane is self.active_pane:
+            self.stats_label.setText(text)
+            self.stats_label.setToolTip("")
 
-    def _on_drawing_about_to_save(self) -> None:
+    def _on_drawing_about_to_save(self, _pane: DocumentPane) -> None:
         self._ignore_file_events_until = time.monotonic() + 0.65
 
-    def _on_page_count_mismatch(self, saved: int, current: int) -> None:
+    def _on_drawing_saved(self, source_pane: DocumentPane, saved_path: Path, saved_text: str) -> None:
+        """Sincroniza o painel irmão se o mesmo caderno/PDF estiver aberto nos dois lados."""
+        if not self.is_split_open:
+            return
+        peer = self._peer_pane(source_pane)
+        if not peer.is_initialized or not peer.is_drawing():
+            return
+        peer_path = peer.drawing_view.path
+        if peer_path is None:
+            return
+        try:
+            same = peer_path.resolve() == saved_path.resolve()
+        except OSError:
+            same = peer_path == saved_path
+        if not same:
+            return
+        if peer.drawing_view.last_text == saved_text or peer.drawing_view.is_dirty:
+            return
+        try:
+            peer.drawing_view.reload_from_text(saved_path, saved_text)
+        except (OSError, DrawingFormatError):
+            pass
+
+    def _on_page_count_mismatch(self, _pane: DocumentPane, saved: int, current: int) -> None:
         """Aviso discreto na barra de status: a paginação do e-book mudou desde a criação das anotações."""
         self.statusBar().showMessage(
             f"Este e-book agora tem {current} páginas (eram {saved} quando foi anotado); "
@@ -511,8 +825,8 @@ class MainWindow(QMainWindow):
             12000,
         )
 
-    def _on_drawing_save_failed(self, message: str) -> None:
-        name = self.current.name if self.current else "desenho"
+    def _on_drawing_save_failed(self, pane: DocumentPane, message: str) -> None:
+        name = pane.current.name if pane.current else "desenho"
         self.statusBar().showMessage(f"Erro ao salvar “{name}”: {message}", 8000)
 
     # ------------------------------------------------------------------ #
@@ -527,24 +841,26 @@ class MainWindow(QMainWindow):
         if self._active_tab != TAB_NOTES:
             self.set_active_tab(TAB_NOTES)
         if self._current_is_drawing():
-            self.drawing_view.open_pdf_search()
+            self._active_drawing_view().open_pdf_search()
             return
         self.find_bar.show()
         self.find_input.setFocus()
         self.find_input.selectAll()
         if self.find_input.text():
-            self.editor.find_in_page(self.find_input.text(), backward=False)
+            self._active_editor().find_in_page(self.find_input.text(), backward=False)
 
     def close_find_bar(self) -> None:
         self.find_bar.hide()
-        self.editor.find_in_page("")
+        for pane in self._open_panes():
+            if pane.is_initialized and hasattr(pane.editor, "find_in_page"):
+                pane.editor.find_in_page("")
         if self.current:
-            self.editor.focus_editor()
+            self._active_editor().focus_editor()
 
     def _find_step(self, backward: bool = False) -> None:
         text = self.find_input.text()
         if text:
-            self.editor.find_in_page(text, backward=backward)
+            self._active_editor().find_in_page(text, backward=backward)
 
     def eventFilter(self, obj, event) -> bool:
         if obj is self.find_input and event.type() == QEvent.Type.KeyPress:
@@ -562,32 +878,39 @@ class MainWindow(QMainWindow):
     # Metadados, Sumário (TOC), Modo Código-Fonte e Exportação           #
     # ------------------------------------------------------------------ #
 
-    def _on_meta_updated(self, meta: dict) -> None:
-        if self._current_is_drawing():
+    def _on_meta_updated(self, pane: DocumentPane, meta: dict) -> None:
+        if pane.is_drawing():
             return
-        self._editor_dirty = bool(meta.get("dirty", False))
-        self._source_mode = bool(meta.get("sourceMode", False))
-        self._headings = list(meta.get("headings") or [])
+        pane.editor_dirty = bool(meta.get("dirty", False))
+        pane.source_mode = bool(meta.get("sourceMode", False))
+        pane.headings = list(meta.get("headings") or [])
 
-        self.source_btn.blockSignals(True)
-        self.source_btn.setChecked(self._source_mode)
-        self.source_btn.blockSignals(False)
+        if pane is self.active_pane:
+            self.source_btn.blockSignals(True)
+            self.source_btn.setChecked(pane.source_mode)
+            self.source_btn.blockSignals(False)
 
-        if not self.current:
-            self.stats_label.setText("")
-            self.stats_label.setToolTip("")
+        if not pane.current:
+            pane.set_header_stats("", "")
+            if pane is self.active_pane:
+                self.stats_label.setText("")
+                self.stats_label.setToolTip("")
             return
 
         words = int(meta.get("words", 0))
         chars = int(meta.get("chars", 0))
         read_min = max(1, round(words / 200)) if words > 0 else 0
-        state_str = "Editando…" if self._editor_dirty else "Salvo"
+        state_str = "Editando…" if pane.editor_dirty else "Salvo"
         word_unit = "palavra" if words == 1 else "palavras"
-        self.stats_label.setText(f"{words} {word_unit} · {state_str}")
-        self.stats_label.setToolTip(
+        stats_text = f"{words} {word_unit} · {state_str}"
+        stats_tip = (
             f"{words} {word_unit} · {chars} caracteres"
             + (f" · ~{read_min} min de leitura" if read_min else "")
         )
+        pane.set_header_stats(stats_text, stats_tip)
+        if pane is self.active_pane:
+            self.stats_label.setText(stats_text)
+            self.stats_label.setToolTip(stats_tip)
 
     def toggle_source_mode(self) -> None:
         if not self.current or self._current_is_drawing():
@@ -595,19 +918,20 @@ class MainWindow(QMainWindow):
             return
         if self._active_tab != TAB_NOTES:
             self.set_active_tab(TAB_NOTES)
-        self.editor.toggle_source_mode()
+        self._active_editor().toggle_source_mode()
 
     def show_toc_menu(self) -> None:
         if not self.current or self._current_is_drawing():
             return
         if self._active_tab != TAB_NOTES:
             self.set_active_tab(TAB_NOTES)
+        pane = self.active_pane
         menu = QMenu(self)
-        if not self._headings:
+        if not pane.headings:
             empty = menu.addAction("Nenhum cabeçalho (#) nesta nota")
             empty.setEnabled(False)
         else:
-            for h in self._headings:
+            for h in pane.headings:
                 level = max(1, min(6, int(h.get("level", 1))))
                 text = str(h.get("text", "")).strip()
                 idx = int(h.get("index", 0))
@@ -615,7 +939,7 @@ class MainWindow(QMainWindow):
                 prefix = f"H{level}"
                 act = menu.addAction(f"{indent}{prefix}  {text}")
                 act.triggered.connect(
-                    lambda _=False, i=idx: self.editor.scroll_to_heading(i)
+                    lambda _=False, i=idx, p=pane: p.editor.scroll_to_heading(i)
                 )
         pos = self.toc_btn.mapToGlobal(self.toc_btn.rect().bottomLeft())
         menu.exec(pos)
@@ -647,14 +971,18 @@ class MainWindow(QMainWindow):
         pos = self.export_btn.mapToGlobal(self.export_btn.rect().bottomLeft())
         menu.exec(pos)
 
-    def export_pdf(self) -> None:
-        if not self.current:
+    def export_pdf(self, pane: DocumentPane | None = None) -> None:
+        target_pane = pane if pane is not None else self.active_pane
+        current = target_pane.current
+        if not current:
             return
-        if self._current_is_drawing():
-            suggested = f"{self.current.stem}-anotado" if storage.is_paged_document(self.current) else self.current.stem
-            self.drawing_view.choose_and_export_pdf(suggested_stem=suggested)
+        if target_pane.is_drawing():
+            suggested = (
+                f"{current.stem}-anotado" if storage.is_paged_document(current) else current.stem
+            )
+            target_pane.drawing_view.choose_and_export_pdf(suggested_stem=suggested)
             return
-        default_target = str(self.current.with_suffix(".pdf"))
+        default_target = str(current.with_suffix(".pdf"))
         target_str, _ = QFileDialog.getSaveFileName(
             self,
             "Exportar nota como PDF",
@@ -676,14 +1004,16 @@ class MainWindow(QMainWindow):
                         f"Não foi possível exportar o PDF em:\n{target}",
                     )
 
-            self.editor.export_pdf(target, _finished)
+            target_pane.editor.export_pdf(target, _finished)
 
-        self._flush_then(_do_export)
+        self._flush_pane_then(target_pane, _do_export)
 
-    def export_html(self) -> None:
-        if not self.current or self._current_is_drawing():
+    def export_html(self, pane: DocumentPane | None = None) -> None:
+        target_pane = pane if pane is not None else self.active_pane
+        current = target_pane.current
+        if not current or target_pane.is_drawing():
             return
-        default_target = str(self.current.with_suffix(".html"))
+        default_target = str(current.with_suffix(".html"))
         target_str, _ = QFileDialog.getSaveFileName(
             self,
             "Exportar nota como HTML",
@@ -695,7 +1025,7 @@ class MainWindow(QMainWindow):
         target = Path(target_str)
         if target.suffix.lower() not in (".html", ".htm"):
             target = target.with_suffix(".html")
-        title = self.current.stem
+        title = current.stem
 
         def _do_export() -> None:
             def _finished(ok: bool) -> None:
@@ -706,9 +1036,9 @@ class MainWindow(QMainWindow):
                         f"Não foi possível exportar o HTML em:\n{target}",
                     )
 
-            self.editor.export_html(target, title, _finished)
+            target_pane.editor.export_html(target, title, _finished)
 
-        self._flush_then(_do_export)
+        self._flush_pane_then(target_pane, _do_export)
 
     def clean_orphan_assets(self) -> None:
         if not self.folder:
@@ -760,14 +1090,15 @@ class MainWindow(QMainWindow):
     # Links internos entre notas (.md)                                   #
     # ------------------------------------------------------------------ #
 
-    def _resolve_note_link(self, raw_href: str) -> Path | None:
+    def _resolve_note_link(self, raw_href: str, pane: DocumentPane | None = None) -> Path | None:
         if not self.folder:
             return None
         href = raw_href.strip()
         if not href:
             return None
 
-        base_dir = self.current.parent if self.current else self.folder
+        target_pane = pane if pane is not None else self.active_pane
+        base_dir = target_pane.current.parent if target_pane.current else self.folder
         candidates: list[Path] = []
         for root in (base_dir, self.folder):
             resolved = resolve_portable_path(href, base_dir=root)
@@ -793,16 +1124,17 @@ class MainWindow(QMainWindow):
 
         return None
 
-    def _on_note_link_clicked(self, raw_href: str) -> None:
+    def _on_note_link_clicked(self, pane: DocumentPane, raw_href: str) -> None:
         if not self.folder:
             return
-        resolved = self._resolve_note_link(raw_href)
+        self.set_active_pane(pane, sync_sidebar=False)
+        resolved = self._resolve_note_link(raw_href, pane=pane)
         if resolved is not None and resolved.is_file():
-            self.open_note(resolved, focus=True)
+            self.open_note(resolved, focus=True, pane=pane)
             return
 
         # Se a nota referenciada não existir, oferece criá-la
-        base_dir = self.current.parent if self.current else self.folder
+        base_dir = pane.current.parent if pane.current else self.folder
         raw_name = PureWindowsPath(raw_href.strip()).stem or raw_href.strip()
         try:
             clean_name = storage.validate_name(raw_name)
@@ -829,7 +1161,7 @@ class MainWindow(QMainWindow):
                 storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
                 new_path,
             )
-            self._load(new_path, focus=True)
+            self._load(new_path, focus=True, pane=pane)
 
         self._flush_then(_create_linked)
 
@@ -848,10 +1180,15 @@ class MainWindow(QMainWindow):
         if folder and folder != self.folder:
             self._flush_then(lambda: self.set_folder(folder))
 
-    def _watched_active_file(self) -> Path | None:
-        if self._current_is_drawing() and self.drawing_view.path is not None:
-            return self.drawing_view.path
-        return self.current
+    def _watched_active_files(self) -> list[Path]:
+        files: list[Path] = []
+        seen: set[Path] = set()
+        for pane in self._open_panes():
+            watched = pane.watched_file()
+            if watched and watched.is_file() and watched not in seen:
+                seen.add(watched)
+                files.append(watched)
+        return files
 
     def _sync_watcher(self) -> None:
         if self._watcher.directories():
@@ -862,8 +1199,7 @@ class MainWindow(QMainWindow):
             dirs = [str(d) for d in storage.iter_all_dirs(self.folder)]
             if dirs:
                 self._watcher.addPaths(dirs)
-        watched = self._watched_active_file()
-        if watched and watched.is_file():
+        for watched in self._watched_active_files():
             self._watcher.addPath(str(watched))
 
     def _on_watched_directory_changed(self, _path_str: str) -> None:
@@ -877,9 +1213,9 @@ class MainWindow(QMainWindow):
         self._refresh_list()
 
     def _on_watched_file_changed(self, _path_str: str) -> None:
-        watched = self._watched_active_file()
-        if watched and watched.is_file():
-            if str(watched) not in self._watcher.files():
+        existing = set(self._watcher.files())
+        for watched in self._watched_active_files():
+            if str(watched) not in existing:
                 self._watcher.addPath(str(watched))
         if time.monotonic() < self._ignore_file_events_until:
             return
@@ -888,47 +1224,59 @@ class MainWindow(QMainWindow):
     def _check_external_file_change(self) -> None:
         if time.monotonic() < self._ignore_file_events_until:
             return
-        if self._current_is_drawing():
-            self._check_external_drawing_change()
-            return
-        if not self.current or not self.current.is_file():
-            return
-        try:
-            disk_text = storage.read_note(self.current)
-        except OSError:
-            return
-        if disk_text == self._last_disk_text:
-            return
+        prompted_paths: dict[Path, bool] = {}
+        for pane in self._open_panes():
+            if pane.is_drawing():
+                self._check_external_drawing_change(pane)
+                continue
+            current = pane.current
+            if not current or not current.is_file():
+                continue
+            try:
+                disk_text = storage.read_note(current)
+            except OSError:
+                continue
+            if disk_text == pane.last_disk_text:
+                continue
 
-        if not self._editor_dirty:
-            self._last_disk_text = disk_text
-            self.editor.load_document(self.current, disk_text, focus=False)
+            if not pane.editor_dirty:
+                pane.last_disk_text = disk_text
+                _load_editor_document(pane.editor, current, disk_text, focus=False, preserve_scroll=True)
+                continue
+
+            resolved = current.resolve()
+            if resolved in prompted_paths:
+                should_reload = prompted_paths[resolved]
+            else:
+                ans = QMessageBox.question(
+                    self,
+                    "Nota modificada externamente",
+                    f'A nota "{current.stem}" foi alterada por outro programa.\n'
+                    "Deseja recarregar a versão do disco (descartando edições não salvas)?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                should_reload = ans == QMessageBox.StandardButton.Yes
+                prompted_paths[resolved] = should_reload
+            if should_reload:
+                pane.last_disk_text = disk_text
+                _load_editor_document(pane.editor, current, disk_text, focus=False, preserve_scroll=True)
+
+    def _check_external_drawing_change(self, pane: DocumentPane) -> None:
+        if not pane.is_initialized:
             return
-
-        ans = QMessageBox.question(
-            self,
-            "Nota modificada externamente",
-            f'A nota "{self.current.stem}" foi alterada por outro programa.\n'
-            "Deseja recarregar a versão do disco (descartando edições não salvas)?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if ans == QMessageBox.StandardButton.Yes:
-            self._last_disk_text = disk_text
-            self.editor.load_document(self.current, disk_text, focus=False)
-
-    def _check_external_drawing_change(self) -> None:
-        path = self.drawing_view.path
-        if path is None or not path.is_file() or self.drawing_view.is_dirty:
+        view = pane.drawing_view
+        path = view.path
+        if path is None or not path.is_file() or view.is_dirty:
             return
         try:
             disk_text = storage.read_note(path)
         except OSError:
             return
-        if disk_text == self.drawing_view.last_text:
+        if disk_text == view.last_text:
             return
         try:
-            self.drawing_view.load_file(path)
+            view.reload_from_text(path, disk_text)
         except (OSError, DrawingFormatError):
             pass
 
@@ -940,16 +1288,32 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, __app_name__, f"Não foi possível usar a pasta:\n{exc}")
             return
 
+        if self.is_split_open:
+            if self.right_pane.is_initialized:
+                self.right_pane.drawing_view.clear_document()
+                if hasattr(self.right_pane.editor, "show_empty"):
+                    self.right_pane.editor.show_empty(None)
+            self.right_pane.current = None
+            self.right_pane.last_disk_text = ""
+            self.right_pane.editor_dirty = False
+            self.right_pane.hide()
+            self.left_pane.set_split_open(False)
+            self.right_pane.set_split_open(False)
+            self.active_pane = self.left_pane
+            self.left_pane.set_active(True)
+            self.right_pane.set_active(False)
+            self._update_split_button()
+
         self.folder = folder
-        self.current = None
+        self.left_pane.current = None
         storage.clear_search_cache()
         self._sync_watcher()
         self.settings.setValue("folder", str(folder))
         self.sidebar.set_folder(folder)
-        self.editor.set_base_dir(folder)
+        self.left_pane.set_workspace(folder)
+        self.right_pane.set_workspace(folder)
         self.flashcards_view.set_workspace(folder)
         self.calendar_view.refresh_flashcard_reviews()
-        self.drawing_view.set_workspace(folder)
         self.setWindowTitle(f"{folder.name} — {__app_name__}")
 
         notes = storage.list_notes(folder, sort_by=self.sort_by, pinned=self.pinned)
@@ -960,63 +1324,92 @@ class MainWindow(QMainWindow):
         if target not in notes:
             target = notes[0] if notes else None
         if target:
-            self._load(target)
+            self._load(target, pane=self.left_pane)
         else:
-            self._show_empty()
+            self._show_empty(pane=self.left_pane)
 
     def _refresh_list(self) -> None:
         if not self.folder:
             return
         if not self.folder.is_dir():
-            self._show_empty("A pasta de notas não está mais disponível")
+            for pane in self._open_panes():
+                self._show_empty("A pasta de notas não está mais disponível", pane=pane)
             self.sidebar.set_notes([], None)
             return
         self._sync_watcher()
         notes = storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned)
-        if self.current and self.current not in notes:
-            self._show_empty()
+        for pane in self._open_panes():
+            if pane.current and pane.current not in notes:
+                self._show_empty(pane=pane)
         self.sidebar.set_notes(notes, self.current)
 
     # ------------------------------------------------------------------ #
     # Abertura e salvamento                                              #
     # ------------------------------------------------------------------ #
 
-    def _flush_then(self, continuation) -> None:
-        """Salva o que estiver pendente no editor e então continua."""
+    def _flush_pane_then(self, pane: DocumentPane, continuation) -> None:
+        """Salva o que estiver pendente em um único painel e então continua."""
+        if not pane.is_initialized:
+            continuation()
+            return
 
         def done(result: dict | None) -> None:
             if result:
-                self._write(Path(result["id"]), result["markdown"])
+                self._write(Path(result["id"]), result["markdown"], source_pane=pane)
             continuation()
 
-        self.drawing_view.flush()
-        self.editor.flush(done)
+        pane.drawing_view.flush()
+        pane.editor.flush(done)
+
+    def _flush_then(self, continuation) -> None:
+        """Salva o que estiver pendente em todos os painéis (ativo primeiro) e então continua."""
+        primary = self.active_pane
+        peer = self._peer_pane(primary)
+        if not self.is_split_open or not peer.is_initialized:
+            self._flush_pane_then(primary, continuation)
+            return
+
+        def after_primary() -> None:
+            self._flush_pane_then(peer, continuation)
+
+        self._flush_pane_then(primary, after_primary)
 
     def _focus_active_surface(self) -> None:
         if self._active_tab != TAB_NOTES:
             return
-        if self._current_is_drawing():
-            self.drawing_view.canvas.setFocus()
-        elif self.current:
-            self.editor.focus_editor()
+        self.active_pane.focus_surface()
 
-    def open_note(self, path: Path, focus: bool = False) -> None:
+    def open_note(self, path: Path, focus: bool = False, pane: DocumentPane | None = None) -> None:
         if path.is_dir():
             return
         if self._active_tab != TAB_NOTES:
             self.set_active_tab(TAB_NOTES)
-        if path == self.current:
-            if focus:
-                self._focus_active_surface()
+        target = pane if pane is not None else self.active_pane
+        if target is self.right_pane and not self.is_split_open:
+            self.open_split_view(path=path, focus_right=focus)
             return
-        self._open_request += 1
-        request = self._open_request
+        if path == target.current:
+            if focus:
+                target.focus_surface()
+            return
+        target.open_request += 1
+        request = target.open_request
 
         def go() -> None:
-            if request == self._open_request:
-                self._load(path, focus)
+            if request == target.open_request:
+                self._load(path, focus, pane=target)
 
-        self._flush_then(go)
+        peer = self._peer_pane(target)
+        peer_has_target = (
+            self.is_split_open
+            and peer.is_initialized
+            and peer.current is not None
+            and peer.current == path
+        )
+        if peer_has_target:
+            self._flush_pane_then(peer, lambda: self._flush_pane_then(target, go))
+        else:
+            self._flush_pane_then(target, go)
 
     def _format_title(self, path: Path) -> str:
         if self.folder and path.is_relative_to(self.folder):
@@ -1024,25 +1417,38 @@ class MainWindow(QMainWindow):
             return " / ".join(rel.parts)
         return path.stem
 
-    def _load_drawing(self, notebook_path: Path, display_path: Path | None = None) -> None:
+    def _load_drawing(
+        self,
+        notebook_path: Path,
+        display_path: Path | None = None,
+        pane: DocumentPane | None = None,
+    ) -> None:
+        target = pane if pane is not None else self.active_pane
         shown = display_path if display_path is not None else notebook_path
         try:
-            self.drawing_view.load_file(notebook_path)
+            target.drawing_view.load_file(notebook_path)
         except (OSError, DrawingFormatError) as exc:
             QMessageBox.warning(self, __app_name__, f"Não foi possível abrir o caderno:\n{exc}")
             self._refresh_list()
             return
-        self.current = shown
-        self._last_disk_text = ""
-        self._editor_dirty = False
+        target.current = shown
+        target.last_disk_text = ""
+        target.editor_dirty = False
+        target.source_mode = False
+        target.headings = []
+        title = self._format_title(shown)
+        target.set_header_title(title)
         self._sync_watcher()
-        self.sidebar.select(shown)
-        self.title_label.setText(self._format_title(shown))
-        self.settings.setValue("lastNote", str(shown))
-        self._show_notes_surface()
-        self._on_drawing_meta(self.drawing_view.canvas.stroke_count, False)
+        if target is self.left_pane:
+            self.settings.setValue("lastNote", str(shown))
+        if target is self.active_pane:
+            self.sidebar.select(shown)
+            self.title_label.setText(title)
+        self._show_notes_surface(target)
+        self._on_drawing_meta(target, target.drawing_view.canvas.stroke_count, False)
 
-    def _load(self, path: Path, focus: bool = False) -> None:
+    def _load(self, path: Path, focus: bool = False, pane: DocumentPane | None = None) -> None:
+        target = pane if pane is not None else self.active_pane
         if storage.is_paged_document(path):
             try:
                 self._ignore_file_events_until = time.monotonic() + 0.65
@@ -1051,10 +1457,10 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, __app_name__, f"Não foi possível abrir o documento:\n{exc}")
                 self._refresh_list()
                 return
-            self._load_drawing(notebook, display_path=path)
+            self._load_drawing(notebook, display_path=path, pane=target)
             return
         if storage.is_drawing(path):
-            self._load_drawing(path)
+            self._load_drawing(path, pane=target)
             return
         try:
             text = storage.read_note(path)
@@ -1062,33 +1468,51 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, __app_name__, f"Não foi possível abrir a nota:\n{exc}")
             self._refresh_list()
             return
-        self.current = path
-        self.drawing_view.clear_document()
-        self._last_disk_text = text
-        self._editor_dirty = False
+        target.current = path
+        target.drawing_view.clear_document()
+        target.last_disk_text = text
+        target.editor_dirty = False
+        title = self._format_title(path)
+        target.set_header_title(title)
         self._sync_watcher()
-        self.sidebar.select(path)
-        self.title_label.setText(self._format_title(path))
-        self.editor.load_document(path, text, focus)
-        self.settings.setValue("lastNote", str(path))
-        self._show_notes_surface()
+        if target is self.left_pane:
+            self.settings.setValue("lastNote", str(path))
+        if target is self.active_pane:
+            self.sidebar.select(path)
+            self.title_label.setText(title)
+        _load_editor_document(target.editor, path, text, focus=focus)
+        self._show_notes_surface(target)
 
-    def _show_empty(self, message: str | None = None) -> None:
-        self.current = None
-        self._last_disk_text = ""
-        self._editor_dirty = False
-        self._headings = []
-        self.title_label.setText("")
-        self.stats_label.setText("")
-        self.sidebar.select(None)
-        self.drawing_view.clear_document()
-        self.editor.show_empty(message)
-        self._show_notes_surface()
+    def _show_empty(self, message: str | None = None, pane: DocumentPane | None = None) -> None:
+        target = pane if pane is not None else self.active_pane
+        target.current = None
+        target.last_disk_text = ""
+        target.editor_dirty = False
+        target.source_mode = False
+        target.headings = []
+        target.set_header_title("")
+        target.set_header_stats("", "")
+        if target is self.active_pane:
+            self.title_label.setText("")
+            self.stats_label.setText("")
+            self.stats_label.setToolTip("")
+            self.sidebar.select(None)
+        if target.is_initialized:
+            target.drawing_view.clear_document()
+            if hasattr(target.editor, "show_empty"):
+                target.editor.show_empty(message)
+        self._show_notes_surface(target)
 
-    def _on_save_requested(self, doc_id: str, markdown: str) -> None:
-        self._write(Path(doc_id), markdown)
+    def _on_save_requested(self, pane: DocumentPane, doc_id: str, markdown: str) -> None:
+        self._write(Path(doc_id), markdown, source_pane=pane)
 
-    def _write(self, path: Path, markdown: str) -> None:
+    def _write(
+        self,
+        path: Path,
+        markdown: str,
+        *,
+        source_pane: DocumentPane | None = None,
+    ) -> None:
         if self.folder is None:
             return
         try:
@@ -1103,10 +1527,32 @@ class MainWindow(QMainWindow):
         try:
             self._ignore_file_events_until = time.monotonic() + 0.65
             changed = storage.write_note(resolved_path, markdown)
-            if self.current is not None and resolved_path == self.current.resolve():
-                self._last_disk_text = markdown
-                if str(self.current) not in self._watcher.files():
-                    self._watcher.addPath(str(self.current))
+            watched_files = set(self._watcher.files())
+            for pane in self._open_panes():
+                if pane.current is None or pane.is_drawing():
+                    continue
+                try:
+                    same = resolved_path == pane.current.resolve()
+                except OSError:
+                    same = False
+                if not same:
+                    continue
+                prev_disk = pane.last_disk_text
+                pane.last_disk_text = markdown
+                if str(pane.current) not in watched_files:
+                    self._watcher.addPath(str(pane.current))
+                    watched_files.add(str(pane.current))
+                if source_pane is not None and pane is not source_pane and prev_disk != markdown:
+                    # Sincroniza o painel irmão sem perder scroll e evita reescrita defasada
+                    pane.editor_dirty = False
+                    if pane.is_initialized:
+                        _load_editor_document(
+                            pane.editor,
+                            pane.current,
+                            markdown,
+                            focus=False,
+                            preserve_scroll=True,
+                        )
             if changed and self.sort_by == "recent":
                 self.sidebar.set_notes(
                     storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
@@ -1118,29 +1564,29 @@ class MainWindow(QMainWindow):
     def save_now(self) -> None:
         self._flush_then(lambda: None)
 
-    def _on_editor_ready(self) -> None:
+    def _on_editor_ready(self, pane: DocumentPane) -> None:
         if (
-            self._editor_loaded_once
-            and self.current
-            and self.current.exists()
-            and not self._current_is_drawing()
+            pane.editor_loaded_once
+            and pane.current
+            and pane.current.exists()
+            and not pane.is_drawing()
         ):
-            text = storage.read_note(self.current)
-            self._last_disk_text = text
-            self.editor.load_document(self.current, text)
-        self._editor_loaded_once = True
+            text = storage.read_note(pane.current)
+            pane.last_disk_text = text
+            _load_editor_document(pane.editor, pane.current, text)
+        pane.editor_loaded_once = True
 
-    def _on_image_pasted(self, data_url: str, filename: str) -> None:
-        if not self.current and not self.folder:
+    def _on_image_pasted(self, pane: DocumentPane, data_url: str, filename: str) -> None:
+        if not pane.current and not self.folder:
             return
-        base_dir = self.current.parent if self.current else self.folder
+        base_dir = pane.current.parent if pane.current else self.folder
         try:
             rel_path = storage.save_image(base_dir, data_url, filename)
         except (storage.NoteError, OSError) as exc:
             QMessageBox.warning(self, __app_name__, f"Não foi possível salvar a imagem:\n{exc}")
             return
         alt = Path(filename).stem if filename else "imagem"
-        self.editor.insert_image(rel_path, alt)
+        pane.editor.insert_image(rel_path, alt)
 
     # ------------------------------------------------------------------ #
     # Criar / renomear / mover / excluir / fixar / ordenar               #
@@ -1161,13 +1607,14 @@ class MainWindow(QMainWindow):
             except OSError as exc:
                 QMessageBox.warning(self, __app_name__, f"Não foi possível criar a nota:\n{exc}")
                 return
-            self._open_request += 1
+            pane = self.active_pane
+            pane.open_request += 1
             self.set_active_tab(TAB_NOTES)
             self.sidebar.set_notes(
                 storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
                 path,
             )
-            self._load(path)
+            self._load(path, pane=pane)
             self._ensure_sidebar_visible()
             self.sidebar.start_rename(path)
 
@@ -1186,19 +1633,20 @@ class MainWindow(QMainWindow):
             try:
                 path = storage.create_drawing(
                     directory,
-                    background_color=self.drawing_view.default_paper_color,
+                    background_color=self._active_drawing_view().default_paper_color,
                     mode=mode,
                 )
             except OSError as exc:
                 QMessageBox.warning(self, __app_name__, f"Não foi possível criar o desenho:\n{exc}")
                 return
-            self._open_request += 1
+            pane = self.active_pane
+            pane.open_request += 1
             self.set_active_tab(TAB_NOTES)
             self.sidebar.set_notes(
                 storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
                 path,
             )
-            self._load(path)
+            self._load(path, pane=pane)
             self._ensure_sidebar_visible()
             self.sidebar.start_rename(path)
 
@@ -1249,14 +1697,18 @@ class MainWindow(QMainWindow):
         self.sort_by = sort_by
         self.settings.setValue("sortOrder", sort_by)
 
-    def _rename_current(self) -> None:
-        if self.current and not self.sidebar.is_renaming():
+    def _rename_pane(self, pane: DocumentPane) -> None:
+        if pane.current and not self.sidebar.is_renaming():
             self._ensure_sidebar_visible()
-            self.sidebar.start_rename(self.current)
+            self.sidebar.start_rename(pane.current)
+
+    def _rename_current(self) -> None:
+        self._rename_pane(self.active_pane)
 
     def _update_paths_after_relocate(self, old_path: Path, new_path: Path, was_dir: bool) -> None:
-        """Atualiza referências de notas fixadas e nota aberta após renomear ou mover."""
-        self.drawing_view.relocate_view_state(old_path, new_path)
+        """Atualiza referências de notas fixadas e painéis abertos após renomear ou mover."""
+        for pane in self._panes():
+            pane.relocate_view_state(old_path, new_path)
         if old_path in self.pinned:
             self.pinned.discard(old_path)
             self.pinned.add(new_path)
@@ -1273,30 +1725,38 @@ class MainWindow(QMainWindow):
             self._save_pinned()
             self.sidebar.set_pinned(self.pinned)
 
-        if self.current == old_path:
-            self._retarget_current(new_path)
-        elif was_dir and self.current and self.current.is_relative_to(old_path):
-            self._retarget_current(new_path / self.current.relative_to(old_path))
+        for pane in self._open_panes():
+            if pane.current == old_path:
+                self._retarget_pane(pane, new_path)
+            elif was_dir and pane.current and pane.current.is_relative_to(old_path):
+                self._retarget_pane(pane, new_path / pane.current.relative_to(old_path))
 
-    def _retarget_current(self, new_path: Path) -> None:
-        """Atualiza o item aberto (nota, desenho ou PDF) após renomear/mover para `new_path`."""
-        self.current = new_path
+    def _retarget_pane(self, pane: DocumentPane, new_path: Path) -> None:
+        """Atualiza o item aberto em `pane` (nota, desenho ou PDF) após renomear/mover."""
+        pane.current = new_path
         if storage.is_paged_document(new_path):
             companion = storage.pdf_annotation_path(new_path)
             if companion.is_file():
                 try:
-                    self.drawing_view.load_file(companion)
+                    pane.drawing_view.load_file(companion)
                 except (OSError, DrawingFormatError):
-                    self.drawing_view.set_path(companion)
+                    pane.drawing_view.set_path(companion)
             else:
-                self.drawing_view.set_path(companion)
+                pane.drawing_view.set_path(companion)
         elif storage.is_drawing(new_path):
-            self.drawing_view.set_path(new_path)
+            pane.drawing_view.set_path(new_path)
         else:
-            self.editor.set_doc_id(new_path)
-            self.editor.set_base_dir(new_path.parent)
-        self.title_label.setText(self._format_title(new_path))
-        self.settings.setValue("lastNote", str(new_path))
+            pane.editor.set_doc_id(new_path)
+            pane.editor.set_base_dir(new_path.parent)
+        title = self._format_title(new_path)
+        pane.set_header_title(title)
+        if pane is self.active_pane:
+            self.title_label.setText(title)
+        if pane is self.left_pane:
+            self.settings.setValue("lastNote", str(new_path))
+
+    def _retarget_current(self, new_path: Path) -> None:
+        self._retarget_pane(self.active_pane, new_path)
 
     def _release_paged_handles(self, path: Path) -> None:
         """Fecha handles de documentos paginados abertos (evita WinError 32 no Windows).
@@ -1304,7 +1764,8 @@ class MainWindow(QMainWindow):
         Chamado antes de renomear, mover ou excluir `path`; o cache reabre sob demanda.
         """
         if path.is_dir() or storage.is_paged_document(path):
-            self.drawing_view.canvas.pdf_cache.close_all()
+            for pane in self._panes():
+                pane.release_paged_handles()
 
     def rename_note(self, path: Path, new_name: str) -> None:
         def do_rename() -> None:
@@ -1402,22 +1863,32 @@ class MainWindow(QMainWindow):
                 self._save_pinned()
                 self.sidebar.set_pinned(self.pinned)
 
-            was_current = self.current == path or (
-                is_dir and self.current is not None and self.current.is_relative_to(path)
-            )
-            if was_current:
-                self.current = None
+            affected_panes: list[DocumentPane] = []
+            for pane in self._open_panes():
+                if pane.current == path or (
+                    is_dir and pane.current is not None and pane.current.is_relative_to(path)
+                ):
+                    pane.current = None
+                    affected_panes.append(pane)
+
             self._sync_watcher()
             remaining = storage.list_notes(
                 self.folder, sort_by=self.sort_by, pinned=self.pinned
             )
             self.sidebar.set_notes(remaining, self.current)
-            if was_current:
-                target = neighbor if (neighbor and neighbor.exists()) else (remaining[0] if remaining else None)
-                if target:
-                    self._load(target)
+            for pane in affected_panes:
+                if pane is self.left_pane:
+                    target = (
+                        neighbor
+                        if (neighbor and neighbor.exists())
+                        else (remaining[0] if remaining else None)
+                    )
+                    if target:
+                        self._load(target, pane=pane)
+                    else:
+                        self._show_empty(pane=pane)
                 else:
-                    self._show_empty()
+                    self._show_empty(pane=pane)
 
         self._flush_then(do_delete)
 
@@ -1541,6 +2012,7 @@ class MainWindow(QMainWindow):
         self.toc_btn.setIcon(icons.icon("toc", p.muted))
         self.source_btn.setIcon(icons.icon("code", p.muted))
         self.export_btn.setIcon(icons.icon("download", p.muted))
+        self.split_btn.setIcon(icons.icon("split_horizontal", p.muted))
         self.find_prev_btn.setIcon(icons.icon("chevron_up", p.muted))
         self.find_next_btn.setIcon(icons.icon("chevron_down", p.muted))
         self.find_close_btn.setIcon(icons.icon("close", p.muted))
@@ -1560,6 +2032,10 @@ class MainWindow(QMainWindow):
     def toggle_theme(self) -> None:
         self.set_theme(theme.DARK if self.theme_name == theme.LIGHT else theme.LIGHT)
 
+    def _set_pen_cursor_style(self, style: str) -> None:
+        self.left_pane.set_pen_cursor_style(style, persist=True)
+        self.right_pane.set_pen_cursor_style(style, persist=False)
+
     def open_settings(self) -> None:
         if self._settings_overlay.is_open:
             self._settings_overlay.dismiss()
@@ -1577,24 +2053,26 @@ class MainWindow(QMainWindow):
         self.sidebar.apply_theme(p, self.theme_name == theme.DARK)
         self.right_sidebar.apply_theme(p)
         self.calendar_view.apply_theme(p)
-        self.drawing_view.apply_theme(p)
         self.flashcards_view.apply_theme(p)
         self._modal_overlay.apply_theme(p)
         self._settings_overlay.apply_theme(p)
-        self.editor.set_theme(self.theme_name, p.editor_bg)
+        for pane in self._panes():
+            pane.apply_theme(self.theme_name, p)
         self._update_toggle_icon()
 
     def _zoom(self, delta: float | None) -> None:
-        if self._active_tab == TAB_NOTES and self._current_is_drawing():
+        pane = self.active_pane
+        if self._active_tab == TAB_NOTES and pane.is_drawing():
             if delta is None:
-                self.drawing_view.reset_zoom()
+                pane.drawing_view.reset_zoom()
             else:
-                self.drawing_view.zoom_by(1.0 + delta)
+                pane.drawing_view.zoom_by(1.0 + delta)
             return
-        factor = 1.0 if delta is None else self.editor.zoomFactor() + delta
+        factor = 1.0 if delta is None else pane.zoom_factor + delta
         factor = round(min(max(factor, 0.6), 2.0), 2)
-        self.editor.setZoomFactor(factor)
-        self.settings.setValue("zoom", factor)
+        pane.set_zoom_factor(factor)
+        if pane is self.left_pane:
+            self.settings.setValue("zoom", factor)
 
     # ------------------------------------------------------------------ #
     # Encerramento                                                       #
@@ -1621,11 +2099,16 @@ class MainWindow(QMainWindow):
             if self._closing:
                 return
             self._closing = True
+            app = QApplication.instance()
+            if app is not None:
+                try:
+                    app.focusChanged.disconnect(self._on_app_focus_changed)
+                except (RuntimeError, TypeError):
+                    pass
             self._settings_overlay.cleanup()
-            self.drawing_view.cleanup()
+            for pane in self._panes():
+                pane.cleanup()
             self.flashcards_view.cleanup()
-            if hasattr(self.editor, "cleanup"):
-                self.editor.cleanup()
             self.close()
 
         self._flush_then(finish)
