@@ -150,7 +150,8 @@ QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 | `Ctrl+S` | Force an immediate save |
 | `F2` / Double-click | Rename the selected note, drawing, subfolder, or task |
 | `Delete` | Delete the selected note, drawing, subfolder, or task |
-| `Ctrl+\` or `Ctrl+Shift+B` | Show / hide the left sidebar |
+| `Ctrl+\` | Toggle side-by-side Split View (open / close right pane) |
+| `Ctrl+Shift+B` | Show / hide the left sidebar |
 | `Ctrl+Shift+\` or `Ctrl+Alt+B` | Show / hide the right sidebar (Pomodoro, Tasks, and Calculator) |
 | `Ctrl+Shift+T` | Focus the new-task field in the right sidebar |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Switch between the **Notes**, **Calendar**, and **Flashcards** tabs |

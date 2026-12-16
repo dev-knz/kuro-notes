@@ -149,7 +149,8 @@ QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 | `Ctrl+S` | Forçar salvamento imediato |
 | `F2` / Duplo-clique | Renomear nota, desenho, subpasta ou tarefa selecionada |
 | `Delete` | Excluir nota, desenho, subpasta ou tarefa selecionada |
-| `Ctrl+\` ou `Ctrl+Shift+B` | Mostrar / ocultar barra lateral esquerda |
+| `Ctrl+\` | Alternar Tela Dividida lado a lado (abrir / fechar painel direito) |
+| `Ctrl+Shift+B` | Mostrar / ocultar barra lateral esquerda |
 | `Ctrl+Shift+\` ou `Ctrl+Alt+B` | Mostrar / ocultar barra lateral direita (Pomodoro, Tarefas e Calculadora) |
 | `Ctrl+Shift+T` | Focar campo de nova tarefa na barra lateral direita |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Alternar entre as abas **Notas**, **Calendário** e **Flashcards** |
