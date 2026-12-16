@@ -171,6 +171,7 @@ class _CachedDrawingEntry:
     saved_revision: int
 COLOR_PALETTE_KEY = "drawingColorPalette"
 DEFAULT_PAPER_COLOR_KEY = "drawingDefaultPaperColor"
+MINIMAP_VISIBLE_KEY = "drawingMinimapVisible"
 STROKES_CLIPBOARD_MIME = "application/x-taedraw-strokes"
 _LEGACY_STROKES_CLIPBOARD_MIME = "application/x-taenotes-strokes"
 TOOLBAR_COLOR_SLOT_INDICES: tuple[int, ...] = (0, 1, 4, 2, 5)
@@ -346,7 +347,9 @@ class DrawingView(QWidget):
         self._paper_pref_dirty: bool = False
         self._paste_repeat_count: int = 0
         self._last_copied_page_id: str | None = None
-        self._minimap_user_visible: bool = True
+        self._minimap_user_visible: bool = bool(
+            self._settings.value(MINIMAP_VISIBLE_KEY, True, bool)
+        )
 
         # Pool dedicado (1 worker serializado) para auto-save assíncrono não-bloqueante
         self._save_pool = QThreadPool(self)
@@ -949,9 +952,15 @@ class DrawingView(QWidget):
         if hasattr(self, "minimap"):
             self.minimap.invalidate_content()
 
-    def toggle_minimap(self, visible: bool | None = None) -> None:
+    @property
+    def minimap_user_visible(self) -> bool:
+        return self._minimap_user_visible
+
+    def toggle_minimap(self, visible: bool | None = None, *, persist: bool = True) -> None:
         target = (not self._minimap_user_visible) if visible is None else bool(visible)
         self._minimap_user_visible = target
+        if persist:
+            self._settings.setValue(MINIMAP_VISIBLE_KEY, target)
         self.minimap_toggle_btn.blockSignals(True)
         self.minimap_toggle_btn.setChecked(target)
         self.minimap_toggle_btn.blockSignals(False)
@@ -1788,6 +1797,14 @@ class DrawingView(QWidget):
     @property
     def default_paper_color(self) -> str | None:
         return self._default_paper_color
+
+    def set_default_paper_color_preference(self, color: str | None, *, persist: bool = True) -> None:
+        """Atualiza a cor padrão do papel para novos cadernos sem alterar documentos já abertos."""
+        norm = normalize_background_color(color)
+        self._default_paper_color = norm
+        if persist:
+            self._save_default_paper_color()
+            self._paper_pref_dirty = False
 
     def _is_dark(self) -> bool:
         return self._palette is not None and self._palette.name == DARK
