@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QSizePolicy,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -116,6 +117,8 @@ class DocumentPane(QFrame):
         self._drawing_factory = drawing_factory
 
         self.setObjectName("DocumentPane")
+        self.setMinimumWidth(180)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.setProperty("active", not is_secondary)
         self.setProperty("splitOpen", False)
         self.setProperty("readOnly", False)
@@ -151,6 +154,8 @@ class DocumentPane(QFrame):
         # Cabeçalho do painel com barra de abas de documentos abertos
         self.header = QFrame(self)
         self.header.setObjectName("PaneHeader")
+        self.header.setMinimumWidth(0)
+        self.header.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.header.setFixedHeight(32)
         self.header.installEventFilter(self)
 
@@ -211,6 +216,8 @@ class DocumentPane(QFrame):
 
         self.surface_stack = QStackedWidget(self)
         self.surface_stack.setObjectName("PaneSurfaceStack")
+        self.surface_stack.setMinimumWidth(0)
+        self.surface_stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -220,6 +227,14 @@ class DocumentPane(QFrame):
 
         if eager_init:
             self.ensure_initialized()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(180, 120)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if bool(self.property("splitOpen")):
+            self.header_stats.setVisible(self.width() >= 360)
 
     # ------------------------------------------------------------------ #
     # Inicialização e superfícies                                        #

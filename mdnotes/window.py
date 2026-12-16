@@ -434,6 +434,7 @@ class MainWindow(QMainWindow):
 
         self.workspace_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.workspace_splitter.setObjectName("WorkspaceSplitter")
+        self.workspace_splitter.setMinimumWidth(0)
         self.workspace_splitter.setHandleWidth(1)
         self.workspace_splitter.setChildrenCollapsible(False)
         self.workspace_splitter.addWidget(self.left_pane)
@@ -453,6 +454,7 @@ class MainWindow(QMainWindow):
         self.calendar_view.studyDeckRequested.connect(self.open_flashcard_deck_study)
 
         self.central_stack = QStackedWidget()
+        self.central_stack.setMinimumWidth(0)
         self.central_stack.addWidget(self.workspace_splitter)
         self.central_stack.addWidget(self.calendar_view)
         self.central_stack.addWidget(self.flashcards_view)
@@ -463,6 +465,7 @@ class MainWindow(QMainWindow):
 
         center = QWidget()
         center.setObjectName("Central")
+        center.setMinimumWidth(0)
         center_layout = QVBoxLayout(center)
         center_layout.setContentsMargins(0, 0, 0, 0)
         center_layout.setSpacing(0)

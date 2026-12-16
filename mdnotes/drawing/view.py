@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QSizePolicy,
     QTextEdit,
     QToolButton,
     QVBoxLayout,
@@ -286,6 +287,18 @@ class _AsyncSaveWorker(QRunnable):
                 self._on_done(self)
 
 
+class _ResponsiveToolbar(QFrame):
+    """Barra superior que permite encolhimento livre no QSplitter sem impor largura mínima rígida."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, self.height() if self.height() > 0 else 42)
+
+
 class DrawingView(QWidget):
     """Área central para arquivos .taedraw."""
 
@@ -308,6 +321,8 @@ class DrawingView(QWidget):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("DrawingView")
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self._settings = settings if settings is not None else QSettings()
         self._view_state_prefix = view_state_prefix
         self._read_only: bool = False
@@ -485,7 +500,7 @@ class DrawingView(QWidget):
         return group, grp_layout
 
     def _build_toolbar(self) -> None:
-        self._toolbar = QFrame(self)
+        self._toolbar = _ResponsiveToolbar(self)
         self._toolbar.setObjectName("DrawToolbar")
         self._toolbar.setFixedHeight(42)
         row = QHBoxLayout(self._toolbar)
@@ -1341,9 +1356,30 @@ class DrawingView(QWidget):
         self._reposition_toolbar()
         self._refresh_minimap()
 
+    def minimumSizeHint(self) -> QSize:
+        return QSize(180, 120)
+
+    def _sync_compact_toolbar_layout(self) -> None:
+        if not hasattr(self, "add_page_btn") or not hasattr(self, "reset_zoom_btn"):
+            return
+        narrow = self.width() > 0 and self.width() < 520
+        btn_style = (
+            Qt.ToolButtonStyle.ToolButtonIconOnly
+            if narrow
+            else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        )
+        self.add_page_btn.setToolButtonStyle(btn_style)
+        self.reset_zoom_btn.setToolButtonStyle(btn_style)
+        if hasattr(self, "page_label") and hasattr(self, "page_jump_input"):
+            if narrow and not self.page_jump_input.isVisible():
+                self.page_label.hide()
+            elif not narrow and not self.canvas.is_infinite and not self.page_jump_input.isVisible():
+                self.page_label.show()
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._update_zoom_label()
+        self._sync_compact_toolbar_layout()
         self._position_pen_dock()
 
     def showEvent(self, event) -> None:

@@ -689,6 +689,64 @@ class DocumentTabsTests(unittest.TestCase):
         self.assertEqual(DRAWING_TAB_CACHE_MAX, 2)
         self.assertLessEqual(len(dv._doc_cache), DRAWING_TAB_CACHE_MAX)
 
+    def test_split_view_free_resizing_with_six_plus_tabs_per_pane(self) -> None:
+        notes = [storage.create_note(self.workspace, f"DocumentoMuitoLongo{i}") for i in range(6)]
+        draw_a = storage.create_drawing(self.workspace, "CadernoSplitA")
+        draw_b = storage.create_drawing(self.workspace, "CadernoSplitB")
+
+        win = self._make_window()
+        win.resize(1280, 760)
+        win.set_folder(self.workspace)
+        # Oculta sidebars para dar largura limpa ao workspace_splitter
+        win._set_sidebar_visible(False)
+        win._set_right_sidebar_visible(False)
+        self._app.processEvents()
+
+        # Abre 7 abas no painel esquerdo (6 notas + 1 desenho)
+        for p in notes:
+            win.open_note(p, pane=win.left_pane)
+        win.open_note(draw_a, pane=win.left_pane)
+
+        # Abre Split View e abre 7 abas no painel direito (6 notas + 1 desenho)
+        win.open_split_view(path=draw_b)
+        for p in notes:
+            win.open_note(p, pane=win.right_pane)
+        win.open_note(draw_b, pane=win.right_pane)
+        self._app.processEvents()
+
+        self.assertGreaterEqual(win.left_pane.tab_bar.count(), 7)
+        self.assertGreaterEqual(win.right_pane.tab_bar.count(), 7)
+
+        # Janela principal não ultrapassa a largura configurada
+        self.assertLessEqual(win.width(), 1280)
+
+        # minimumSizeHint de cada painel permanece compacto (<= 280px)
+        self.assertLessEqual(win.left_pane.minimumSizeHint().width(), 280)
+        self.assertLessEqual(win.right_pane.minimumSizeHint().width(), 280)
+        self.assertEqual(win.left_pane.tab_bar.minimumSizeHint().width(), 0)
+        self.assertEqual(win.left_pane.drawing_view._toolbar.minimumSizeHint().width(), 0)
+
+        # Divisor do Split View pode ser movido livremente para 25%/75% e 75%/25%
+        splitter = win.workspace_splitter
+        total = sum(splitter.sizes())
+        self.assertGreaterEqual(total, 800)
+
+        left_25 = int(total * 0.25)
+        right_75 = total - left_25
+        splitter.setSizes([left_25, right_75])
+        self._app.processEvents()
+        sizes_25_75 = splitter.sizes()
+        self.assertLessEqual(abs(sizes_25_75[0] - left_25), 10)
+        self.assertLessEqual(abs(sizes_25_75[1] - right_75), 10)
+
+        left_75 = int(total * 0.75)
+        right_25 = total - left_75
+        splitter.setSizes([left_75, right_25])
+        self._app.processEvents()
+        sizes_75_25 = splitter.sizes()
+        self.assertLessEqual(abs(sizes_75_25[0] - left_75), 10)
+        self.assertLessEqual(abs(sizes_75_25[1] - right_25), 10)
+
 
 if __name__ == "__main__":
     unittest.main()
