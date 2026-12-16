@@ -223,7 +223,9 @@ class DocumentTabsTests(unittest.TestCase):
         self._app.processEvents()
 
         bar = win.left_pane.tab_bar
-        self.assertFalse(win.left_pane.header.isHidden())
+        self.assertTrue(win.left_pane.header.isHidden())
+        self.assertIs(bar.parent(), win.inline_tab_host)
+        self.assertFalse(win.inline_tab_host.isHidden())
         self.assertTrue(win.title_label.isHidden())
         self.assertEqual(bar.count(), 4)
         self.assertEqual(
@@ -746,6 +748,83 @@ class DocumentTabsTests(unittest.TestCase):
         sizes_75_25 = splitter.sizes()
         self.assertLessEqual(abs(sizes_75_25[0] - left_75), 10)
         self.assertLessEqual(abs(sizes_75_25[1] - right_25), 10)
+
+    def test_inline_header_tabs_single_pane_calendar_flashcards_and_split_transitions(self) -> None:
+        from PySide6.QtWidgets import QSizePolicy
+
+        from mdnotes.window import TAB_CALENDAR, TAB_FLASHCARDS, TAB_NOTES
+
+        nota_a = storage.create_note(self.workspace, "NotaInlineA")
+        nota_b = storage.create_note(self.workspace, "NotaInlineB")
+        storage.write_note(nota_a, "# A")
+        storage.write_note(nota_b, "# B")
+
+        win = self._make_window()
+        win.set_folder(self.workspace)
+        win.open_note(nota_a)
+        win.open_note(nota_b)
+        self._app.processEvents()
+
+        # 1. Modo Notas em painel único: DocumentTabBar inline na TopBar ao lado de Notas|Calendário|Flashcards
+        self.assertFalse(win.is_split_open)
+        self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
+        self.assertTrue(win.topbar.isAncestorOf(win.left_pane.tab_bar))
+        self.assertTrue(bool(win.left_pane.tab_bar.property("inline")))
+        self.assertFalse(win.inline_tab_host.isHidden())
+        self.assertFalse(win.topbar_tabs_divider.isHidden())
+        self.assertTrue(win.left_pane.header.isHidden())
+        self.assertEqual(
+            win.left_pane.tab_bar.sizePolicy().horizontalPolicy(),
+            QSizePolicy.Policy.Expanding,
+        )
+        self.assertGreater(
+            win.inline_tab_host.geometry().left(),
+            win.view_tab_bar.geometry().right(),
+        )
+
+        # 2. Alternar para Calendário oculta a DocumentTabBar inline e o divisor
+        win.set_active_tab(TAB_CALENDAR)
+        self._app.processEvents()
+        self.assertTrue(win.inline_tab_host.isHidden())
+        self.assertTrue(win.topbar_tabs_divider.isHidden())
+        self.assertTrue(win.left_pane.header.isHidden())
+
+        # 3. Alternar para Flashcards mantém a DocumentTabBar inline oculta
+        win.set_active_tab(TAB_FLASHCARDS)
+        self._app.processEvents()
+        self.assertTrue(win.inline_tab_host.isHidden())
+        self.assertTrue(win.topbar_tabs_divider.isHidden())
+
+        # 4. Voltar para Notas restaura a DocumentTabBar inline no cabeçalho unificado
+        win.set_active_tab(TAB_NOTES)
+        self._app.processEvents()
+        self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
+        self.assertFalse(win.inline_tab_host.isHidden())
+        self.assertFalse(win.topbar_tabs_divider.isHidden())
+        self.assertTrue(win.left_pane.header.isHidden())
+        self.assertEqual(win.left_pane.tab_bar.count(), 2)
+
+        # 5. Ativar Split View (Ctrl+\): oculta host inline e exibe abas independentes por painel
+        win.toggle_split_view()
+        self._app.processEvents()
+        self.assertTrue(win.is_split_open)
+        self.assertTrue(win.inline_tab_host.isHidden())
+        self.assertTrue(win.topbar_tabs_divider.isHidden())
+        self.assertIs(win.left_pane.tab_bar.parent(), win.left_pane.header)
+        self.assertIs(win.right_pane.tab_bar.parent(), win.right_pane.header)
+        self.assertFalse(bool(win.left_pane.tab_bar.property("inline")))
+        self.assertFalse(win.left_pane.header.isHidden())
+        self.assertFalse(win.right_pane.header.isHidden())
+
+        # 6. Sair do Split View (Ctrl+\): retorna para cabeçalho unificado sem linha extra
+        win.toggle_split_view()
+        self._app.processEvents()
+        self.assertFalse(win.is_split_open)
+        self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
+        self.assertTrue(bool(win.left_pane.tab_bar.property("inline")))
+        self.assertFalse(win.inline_tab_host.isHidden())
+        self.assertFalse(win.topbar_tabs_divider.isHidden())
+        self.assertTrue(win.left_pane.header.isHidden())
 
 
 if __name__ == "__main__":

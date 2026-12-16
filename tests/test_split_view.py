@@ -218,7 +218,8 @@ class SplitViewTests(unittest.TestCase):
         self.assertFalse(win.right_pane.is_initialized)
         self.assertIs(win.active_pane, win.left_pane)
         self.assertFalse(win.left_pane.property("splitOpen"))
-        self.assertFalse(win.left_pane.header.isHidden())
+        self.assertTrue(win.left_pane.header.isHidden())
+        self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
         self.assertTrue(win.left_pane.header_stats.isHidden())
         self.assertFalse(win.split_btn.isChecked())
 
@@ -274,7 +275,8 @@ class SplitViewTests(unittest.TestCase):
         self.assertIs(win.active_pane, win.left_pane)
         self.assertTrue(win.left_pane.property("active"))
         self.assertFalse(win.left_pane.property("splitOpen"))
-        self.assertFalse(win.left_pane.header.isHidden())
+        self.assertTrue(win.left_pane.header.isHidden())
+        self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
         self.assertTrue(win.left_pane.header_stats.isHidden())
         self.assertEqual(win.workspace_splitter.sizes()[1], 0)
 
