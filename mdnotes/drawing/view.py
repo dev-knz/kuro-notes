@@ -1045,27 +1045,31 @@ class DrawingView(QWidget):
         self._reposition_pdf_search_bar()
         self._update_selection_bar()
         self._reposition_minimap()
-        self._reposition_pen_preset_dock()
+        self._position_pen_dock()
 
-    def _reposition_pen_preset_dock(self) -> None:
+    def _position_pen_dock(self) -> None:
         if not hasattr(self, "pen_preset_dock"):
             return
         if self._read_only:
             self.pen_preset_dock.hide()
             return
-        self.pen_preset_dock.adjustSize()
         canvas_left = self.canvas.x() if hasattr(self, "canvas") else 0
         canvas_top = self.canvas.y() if hasattr(self, "canvas") else 0
-        x = canvas_left if self.pen_preset_dock.is_collapsed else canvas_left + 12
-        toolbar_bottom = max(canvas_top, self._toolbar.y() + self._toolbar.height()) + 10
+        x = canvas_left if self.pen_preset_dock.is_collapsed else canvas_left + 8
+        toolbar_height = max(canvas_top, self._toolbar.y() + self._toolbar.height())
+        min_y = toolbar_height + 8
         dock_h = self.pen_preset_dock.height()
-        avail_h = max(0, self.height() - toolbar_bottom)
-        centered_y = toolbar_bottom + max(0, (avail_h - dock_h) // 2)
-        y = max(toolbar_bottom, min(centered_y, max(toolbar_bottom, self.height() - dock_h - 12)))
+        viewport_h = max(0, self.height() - toolbar_height)
+        centered_y = toolbar_height + (viewport_h - dock_h) // 2
+        max_y = max(min_y, self.height() - dock_h - 8)
+        y = max(min_y, min(centered_y, max_y))
         self.pen_preset_dock.move(x, y)
         if not self.pen_preset_dock.isVisible():
             self.pen_preset_dock.show()
         self.pen_preset_dock.raise_()
+
+    def _reposition_pen_preset_dock(self) -> None:
+        self._position_pen_dock()
 
     def _reposition_pdf_search_bar(self) -> None:
         if not hasattr(self, "pdf_search_bar") or not self.pdf_search_bar.isVisible():
@@ -1340,6 +1344,7 @@ class DrawingView(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._update_zoom_label()
+        self._position_pen_dock()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -1651,7 +1656,7 @@ class DrawingView(QWidget):
         self._settings.setValue(PEN_DOCK_COLLAPSED_KEY, bool(collapsed))
         self._settings.sync()
         self._sync_canvas_left_padding()
-        self._reposition_pen_preset_dock()
+        self._position_pen_dock()
 
     def _sync_pen_preset_dock_state(self) -> None:
         if not hasattr(self, "pen_preset_dock"):

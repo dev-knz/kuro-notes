@@ -3440,14 +3440,16 @@ class DrawingCanvas(QGraphicsView):
         return self._left_dock_padding
 
     def set_left_dock_padding(self, padding_px: float) -> None:
-        """Define o padding horizontal esquerdo (em px de tela) reservado ao dock lateral."""
+        """Define o padding horizontal esquerdo (em px de tela) reservado ao dock lateral sem deslocar o scroll."""
         val = max(0.0, float(padding_px))
         if abs(val - self._left_dock_padding) < 0.5:
             return
+        vbar = self.verticalScrollBar()
+        prev_v = vbar.value() if vbar is not None else None
         self._left_dock_padding = val
         self._update_scene_rect()
-        if self.isVisible() and not self._manual_zoom and self._pages and not self.is_infinite:
-            self.reset_view(scroll_to_top=False)
+        if vbar is not None and prev_v is not None:
+            vbar.setValue(prev_v)
 
     def fit_scale(self) -> float:
         if self.is_infinite:

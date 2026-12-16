@@ -39,7 +39,9 @@ PRESET_SLOT_COUNT = 5
 HIGHLIGHTER_WIDTH_MIN = 4.0
 HIGHLIGHTER_WIDTH_MAX = 40.0
 PEN_DOCK_WIDTH = 44
+PEN_DOCK_EXPANDED_HEIGHT = 220
 PEN_DOCK_COLLAPSED_WIDTH = 18
+PEN_DOCK_COLLAPSED_HEIGHT = 50
 PEN_DOCK_BG_DARK = "#1E222B"
 PEN_DOCK_BORDER_DARK = "#2E3340"
 PEN_DOCK_BG_LIGHT = "#F4F2EC"
@@ -353,7 +355,7 @@ class PenPresetDock(QFrame):
         super().__init__(parent)
         self.setObjectName("PenPresetDock")
         self.setProperty("collapsed", False)
-        self.setFixedWidth(PEN_DOCK_WIDTH)
+        self.setFixedSize(PEN_DOCK_WIDTH, PEN_DOCK_EXPANDED_HEIGHT)
         self._presets: list[PenPreset] = list(DEFAULT_PEN_PRESETS)
         self._active_index: int | None = None
         self._collapsed: bool = False
@@ -403,7 +405,6 @@ class PenPresetDock(QFrame):
 
         self._refresh_buttons()
         self._sync_collapsed_appearance()
-        self.adjustSize()
 
     @property
     def presets(self) -> list[PenPreset]:
@@ -440,7 +441,7 @@ class PenPresetDock(QFrame):
         changed = val != self._collapsed
         self._collapsed = val
         self._sync_collapsed_appearance()
-        self.adjustSize()
+        self.raise_()
         if changed and emit:
             self.collapsedChanged.emit(val)
 
@@ -455,10 +456,10 @@ class PenPresetDock(QFrame):
         self.setProperty("collapsed", self._collapsed)
         dark_theme = self._is_dark_theme()
         if self._collapsed:
-            self.setFixedWidth(PEN_DOCK_COLLAPSED_WIDTH)
+            self.setFixedSize(PEN_DOCK_COLLAPSED_WIDTH, PEN_DOCK_COLLAPSED_HEIGHT)
             self._root_layout.setContentsMargins(0, 0, 0, 0)
             self._root_layout.setSpacing(0)
-            self.collapse_btn.setFixedSize(PEN_DOCK_COLLAPSED_WIDTH, 44)
+            self.collapse_btn.setFixedSize(PEN_DOCK_COLLAPSED_WIDTH, PEN_DOCK_COLLAPSED_HEIGHT)
             self.collapse_btn.setIconSize(QSize(12, 12))
             chevron_color = (
                 "#C5CCD8"
@@ -468,7 +469,7 @@ class PenPresetDock(QFrame):
             self.collapse_btn.setIcon(icons.icon("chevron_right", chevron_color, size=12, stroke=1.8))
             self.collapse_btn.setToolTip("Expandir dock de presets de caneta")
         else:
-            self.setFixedWidth(PEN_DOCK_WIDTH)
+            self.setFixedSize(PEN_DOCK_WIDTH, PEN_DOCK_EXPANDED_HEIGHT)
             self._root_layout.setContentsMargins(3, 8, 3, 6)
             self._root_layout.setSpacing(3)
             self.collapse_btn.setFixedSize(28, 14)

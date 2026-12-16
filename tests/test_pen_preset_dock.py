@@ -414,6 +414,80 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.close()
             view.deleteLater()
 
+    def test_expand_collapse_repeated_geometry_narrow_split_view_and_scroll_stability(self) -> None:
+        from mdnotes.drawing.preset_dock import (
+            PEN_DOCK_COLLAPSED_HEIGHT,
+            PEN_DOCK_COLLAPSED_WIDTH,
+            PEN_DOCK_EXPANDED_HEIGHT,
+            PEN_DOCK_WIDTH,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = QSettings(str(root / "prefs.ini"), QSettings.Format.IniFormat)
+            drawing_path = storage.create_drawing(root, "SplitGeometry")
+
+            view = DrawingView(autosave_ms=50, settings=settings)
+            view.resize(960, 700)
+            view.apply_theme(theme.palette(theme.LIGHT))
+            view.load_file(drawing_path)
+            view.show()
+            self._app.processEvents()
+
+            dock = view.pen_preset_dock
+            tb = view._toolbar
+            self.assertIs(dock.parent(), view)
+
+            # Simula scroll e zoom do usuário e testa múltiplos ciclos expandir/recolher em largura normal e estreita (Split View)
+            for vw, vh in ((960, 700), (460, 520)):
+                view.resize(vw, vh)
+                self._app.processEvents()
+                vbar = view.canvas.verticalScrollBar()
+                if vbar is not None and vbar.maximum() > 40:
+                    vbar.setValue(40)
+                scroll_before = vbar.value() if vbar is not None else 0
+                zoom_before = float(view.canvas.scale_factor)
+                toolbar_bottom = tb.y() + tb.height()
+
+                for _ in range(3):
+                    # Estado expandido
+                    if dock.is_collapsed:
+                        dock.collapse_btn.click()
+                        self._app.processEvents()
+                    self.assertTrue(dock.isVisible())
+                    self.assertEqual(dock.width(), PEN_DOCK_WIDTH)
+                    self.assertEqual(dock.height(), PEN_DOCK_EXPANDED_HEIGHT)
+                    self.assertEqual(dock.x(), view.canvas.x() + 8)
+                    self.assertGreaterEqual(dock.y(), toolbar_bottom + 8)
+                    self.assertLessEqual(dock.y() + dock.height(), view.height())
+
+                    # Alterna para recolhido
+                    dock.collapse_btn.click()
+                    self._app.processEvents()
+                    self.assertTrue(dock.isVisible())
+                    self.assertEqual(dock.width(), PEN_DOCK_COLLAPSED_WIDTH)
+                    self.assertEqual(dock.height(), PEN_DOCK_COLLAPSED_HEIGHT)
+                    self.assertEqual(dock.x(), view.canvas.x())
+                    self.assertGreaterEqual(dock.y(), toolbar_bottom + 8)
+                    self.assertLessEqual(dock.y() + dock.height(), view.height())
+
+                    # Alterna de volta para expandido
+                    dock.collapse_btn.click()
+                    self._app.processEvents()
+                    self.assertTrue(dock.isVisible())
+                    self.assertEqual(dock.width(), PEN_DOCK_WIDTH)
+                    self.assertEqual(dock.height(), PEN_DOCK_EXPANDED_HEIGHT)
+                    self.assertEqual(dock.x(), view.canvas.x() + 8)
+                    self.assertGreaterEqual(dock.y(), toolbar_bottom + 8)
+                    self.assertLessEqual(dock.y() + dock.height(), view.height())
+
+                if vbar is not None:
+                    self.assertEqual(vbar.value(), scroll_before)
+                self.assertAlmostEqual(view.canvas.scale_factor, zoom_before, places=4)
+
+            view.close()
+            view.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
