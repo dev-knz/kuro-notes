@@ -112,6 +112,11 @@ _PATHS: dict[str, str] = {
     "chevron_left": '<path d="m15 18-6-6 6-6"/>',
     "chevron_right": '<path d="m9 18 6-6-6-6"/>',
     "pen": '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    "highlighter": (
+        '<path d="M9 11l5.6-5.6a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L14 16Z"/>'
+        '<path d="M9.5 11.5 4 17v3h3l5.5-5.5"/>'
+        '<path d="M12 20h9"/>'
+    ),
     "eraser": (
         '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>'
         '<path d="M22 21H7"/><path d="m5 11 9 9"/>'

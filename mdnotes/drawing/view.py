@@ -3009,7 +3009,7 @@ class DrawingView(QWidget):
         self.color_picker_btn.setIcon(_color_wheel_icon(p.border))
         self.width_btns["thin"].setIcon(_width_icon(strong, 1.4, False))
         self.width_btns["medium"].setIcon(_width_icon(strong, 3.2, False))
-        self.width_btns["highlighter"].setIcon(_width_icon(strong, 9.0, True))
+        self.width_btns["highlighter"].setIcon(icons.icon("highlighter", strong))
         self.pen_preset_dock.apply_theme(p)
         self._sync_pen_preset_dock_state()
         self.pen_popover.apply_theme(p)

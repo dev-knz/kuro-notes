@@ -7,7 +7,7 @@ import math
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -27,7 +27,7 @@ from ..drawing_model import (
     normalize_hex_color,
     resolve_color,
 )
-from ..theme import Palette
+from ..theme import DARK, Palette
 
 PEN_PRESETS_SETTINGS_KEY = "drawingPenPresets"
 PEN_DOCK_COLLAPSED_KEY = "drawingPenDockCollapsed"
@@ -183,51 +183,140 @@ def _preset_slot_icon(
     *,
     dark_surface: bool,
     border_hex: str,
-    size: int = 22,
+    dark_theme: bool = False,
+    size: int = 26,
 ) -> QIcon:
-    """Desenha ícone compacto de caneta ou marca-texto refletindo cor e espessura do preset."""
-    pm = QPixmap(size, size)
+    """Desenha ícone vetorial de ponta de caneta ou marca-texto refletindo cor e espessura."""
+    app = QGuiApplication.instance()
+    ratio = max(2.0, app.devicePixelRatio() if app else 1.0)
+    pm = QPixmap(QSize(round(size * ratio), round(size * ratio)))
     pm.fill(Qt.GlobalColor.transparent)
+    pm.setDevicePixelRatio(ratio)
+
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    scale = size / 26.0
+    painter.scale(scale, scale)
 
     color = QColor(preset.resolved_color(dark_surface=dark_surface))
-    outline = QColor(border_hex)
-    cx = size / 2.0
+    if dark_theme:
+        body_fill = QColor("#363b47")
+        cone_fill = QColor("#464d5c")
+        outline = QColor(border_hex).lighter(128)
+        nib_outline = QColor(255, 255, 255, 80)
+    else:
+        body_fill = QColor("#f4f3ef")
+        cone_fill = QColor("#e6e4de")
+        outline = QColor(border_hex).darker(122)
+        nib_outline = QColor(0, 0, 0, 70)
+
+    cy = 10.8
 
     if preset.tool == PEN_PRESET_TOOL_HIGHLIGHTER:
-        # Faixa translúcida diagonal + ponta chanfrada de marca-texto
-        hl_fill = QColor(color)
-        hl_fill.setAlpha(max(135, HIGHLIGHTER_ALPHA + 45))
-        bar = QRectF(3.0, 5.0, size - 6.0, size - 10.0)
-        painter.setPen(QPen(outline, 0.9))
-        painter.setBrush(hl_fill)
-        painter.drawRoundedRect(bar, 4.0, 4.0)
+        w_ratio = max(
+            0.0,
+            min(
+                1.0,
+                (preset.width - HIGHLIGHTER_WIDTH_MIN)
+                / (HIGHLIGHTER_WIDTH_MAX - HIGHLIGHTER_WIDTH_MIN),
+            ),
+        )
 
-        # Ponta chanfrada estilizada no centro
-        tip = QPainterPath()
-        tip.moveTo(cx - 4.0, size - 6.5)
-        tip.lineTo(cx + 4.0, size - 6.5)
-        tip.lineTo(cx + 2.5, 6.5)
-        tip.lineTo(cx - 2.5, 6.5)
-        tip.closeSubpath()
+        # Corpo largo do marca-texto
+        body_rect = QRectF(1.4, cy - 4.8, 12.0, 9.6)
+        painter.setPen(QPen(outline, 0.95))
+        painter.setBrush(body_fill)
+        painter.drawRoundedRect(body_rect, 2.2, 2.2)
+
+        # Faixa larga colorida no corpo
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(color)
-        painter.drawPath(tip)
-    else:
-        # Círculo colorido com diâmetro proporcional à espessura + aro sutil
-        ratio = max(0.0, min(1.0, (preset.width - 1.0) / 5.0))
-        radius = 4.2 + ratio * 3.8
-        painter.setPen(QPen(outline, 1.0))
-        painter.setBrush(color)
-        painter.drawEllipse(QPointF(cx, cx - 1.0), radius, radius)
+        painter.drawRect(QRectF(4.6, cy - 4.35, 5.8, 8.7))
 
-        # Traço fino inferior indicando caneta (comprimento proporcional à espessura)
-        bar_w = 6.0 + ratio * 6.0
-        pen_bar = QPen(color, max(1.4, min(2.6, 1.2 + ratio * 1.4)))
-        pen_bar.setCapStyle(Qt.PenCapStyle.RoundCap)
+        # Colarinho chanfrado
+        collar = QPainterPath()
+        collar.moveTo(13.2, cy - 4.4)
+        collar.lineTo(17.2, cy - 3.1)
+        collar.lineTo(17.2, cy + 3.1)
+        collar.lineTo(13.2, cy + 4.4)
+        collar.closeSubpath()
+        painter.setPen(QPen(outline, 0.9))
+        painter.setBrush(cone_fill)
+        painter.drawPath(collar)
+
+        # Ponta chanfrada (chisel tip) na cor do preset, variando altura com a espessura
+        half_h = 2.3 + w_ratio * 1.4
+        tip = QPainterPath()
+        tip.moveTo(17.2, cy - half_h)
+        tip.lineTo(20.9, cy - half_h)
+        tip.lineTo(23.9, cy + half_h * 0.45)
+        tip.lineTo(23.9, cy + half_h)
+        tip.lineTo(17.2, cy + half_h)
+        tip.closeSubpath()
+        painter.setPen(QPen(nib_outline, 0.65))
+        painter.setBrush(color)
+        painter.drawPath(tip)
+
+        # Faixa translúcida indicadora de largura do destaque
+        hl_fill = QColor(color)
+        hl_fill.setAlpha(max(130, HIGHLIGHTER_ALPHA + 40))
+        bar_w = 10.5 + w_ratio * 5.5
+        bar_h = 2.6 + w_ratio * 1.6
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(hl_fill)
+        painter.drawRoundedRect(
+            QRectF(13.0 - bar_w / 2.0, 21.0 - bar_h / 2.0, bar_w, bar_h),
+            1.3,
+            1.3,
+        )
+    else:
+        w_ratio = max(0.0, min(1.0, (preset.width - 0.8) / 5.2))
+
+        # Corpo cilíndrico da caneta
+        body_rect = QRectF(1.6, cy - 3.6, 11.8, 7.2)
+        painter.setPen(QPen(outline, 0.95))
+        painter.setBrush(body_fill)
+        painter.drawRoundedRect(body_rect, 2.0, 2.0)
+
+        # Faixa colorida no corpo da caneta
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawRect(QRectF(5.8, cy - 3.15, 4.1, 6.3))
+
+        # Bico cônico afinando para a ponta
+        cone = QPainterPath()
+        cone.moveTo(13.2, cy - 3.35)
+        cone.lineTo(18.8, cy - 1.45)
+        cone.lineTo(18.8, cy + 1.45)
+        cone.lineTo(13.2, cy + 3.35)
+        cone.closeSubpath()
+        painter.setPen(QPen(outline, 0.9))
+        painter.setBrush(cone_fill)
+        painter.drawPath(cone)
+
+        # Ponta (nib) na cor do preset, com largura sutilmente proporcional à espessura
+        nib_base = 1.25 + w_ratio * 0.9
+        tip_r = 0.55 + w_ratio * 0.7
+        tip_x = 23.3
+        nib = QPainterPath()
+        nib.moveTo(18.6, cy - nib_base)
+        nib.lineTo(tip_x - tip_r * 0.5, cy - tip_r * 0.85)
+        nib.quadTo(tip_x + 0.35, cy, tip_x - tip_r * 0.5, cy + tip_r * 0.85)
+        nib.lineTo(18.6, cy + nib_base)
+        nib.closeSubpath()
+        painter.setPen(QPen(nib_outline, 0.6))
+        painter.setBrush(color)
+        painter.drawPath(nib)
+
+        # Traço indicador inferior refletindo cor e espessura configurada
+        stroke_w = 1.15 + w_ratio * 2.05
+        line_w = 8.0 + w_ratio * 6.5
+        pen_bar = QPen(color, stroke_w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         painter.setPen(pen_bar)
-        painter.drawLine(QPointF(cx - bar_w / 2.0, size - 3.2), QPointF(cx + bar_w / 2.0, size - 3.2))
+        painter.drawLine(
+            QPointF(13.0 - line_w / 2.0, 21.0),
+            QPointF(13.0 + line_w / 2.0, 21.0),
+        )
 
     painter.end()
     return QIcon(pm)
@@ -251,14 +340,14 @@ class PenPresetDock(QFrame):
         self._palette: Palette | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(5, 6, 5, 6)
-        layout.setSpacing(4)
+        layout.setContentsMargins(4, 6, 4, 5)
+        layout.setSpacing(3)
 
         self._slots_container = QWidget(self)
         self._slots_container.setObjectName("PenPresetSlotsContainer")
         slots_layout = QVBoxLayout(self._slots_container)
         slots_layout.setContentsMargins(0, 0, 0, 0)
-        slots_layout.setSpacing(4)
+        slots_layout.setSpacing(3)
 
         self.slot_buttons: list[QToolButton] = []
         self._slot_group = QButtonGroup(self)
@@ -268,8 +357,8 @@ class PenPresetDock(QFrame):
             btn.setObjectName("PenPresetSlotBtn")
             btn.setAutoRaise(True)
             btn.setCheckable(True)
-            btn.setFixedSize(32, 32)
-            btn.setIconSize(QSize(22, 22))
+            btn.setFixedSize(36, 30)
+            btn.setIconSize(QSize(26, 26))
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -283,14 +372,14 @@ class PenPresetDock(QFrame):
 
         self._sep = QFrame(self._slots_container)
         self._sep.setObjectName("PenPresetDockSep")
-        self._sep.setFixedSize(20, 1)
+        self._sep.setFixedSize(16, 1)
         slots_layout.addWidget(self._sep, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.save_slot_btn = QToolButton(self._slots_container)
         self.save_slot_btn.setObjectName("PenPresetActionBtn")
         self.save_slot_btn.setAutoRaise(True)
-        self.save_slot_btn.setFixedSize(28, 24)
-        self.save_slot_btn.setIconSize(QSize(13, 13))
+        self.save_slot_btn.setFixedSize(24, 20)
+        self.save_slot_btn.setIconSize(QSize(11, 11))
         self.save_slot_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_slot_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.save_slot_btn.setToolTip(
@@ -304,8 +393,8 @@ class PenPresetDock(QFrame):
         self.collapse_btn = QToolButton(self)
         self.collapse_btn.setObjectName("PenPresetCollapseBtn")
         self.collapse_btn.setAutoRaise(True)
-        self.collapse_btn.setFixedSize(28, 22)
-        self.collapse_btn.setIconSize(QSize(13, 13))
+        self.collapse_btn.setFixedSize(24, 18)
+        self.collapse_btn.setIconSize(QSize(11, 11))
         self.collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.collapse_btn.clicked.connect(self.toggle_collapsed)
@@ -385,6 +474,7 @@ class PenPresetDock(QFrame):
 
     def _refresh_buttons(self) -> None:
         border = self._border_hex()
+        dark_theme = self._palette is not None and self._palette.name == DARK
         for idx, btn in enumerate(self.slot_buttons):
             preset = self._presets[idx]
             btn.setIcon(
@@ -392,7 +482,8 @@ class PenPresetDock(QFrame):
                     preset,
                     dark_surface=self._dark_surface,
                     border_hex=border,
-                    size=22,
+                    dark_theme=dark_theme,
+                    size=26,
                 )
             )
             btn.setToolTip(self._slot_tooltip(idx, preset))
@@ -400,12 +491,12 @@ class PenPresetDock(QFrame):
 
     def _refresh_action_icons(self) -> None:
         muted = self._muted_hex()
-        self.save_slot_btn.setIcon(icons.icon("pin", muted, size=13))
+        self.save_slot_btn.setIcon(icons.icon("pin", muted, size=11, stroke=1.6))
         if self._collapsed:
-            self.collapse_btn.setIcon(icons.icon("chevron_right", muted, size=13))
+            self.collapse_btn.setIcon(icons.icon("chevron_right", muted, size=11, stroke=1.6))
             self.collapse_btn.setToolTip("Expandir dock de presets de caneta")
         else:
-            self.collapse_btn.setIcon(icons.icon("chevron_left", muted, size=13))
+            self.collapse_btn.setIcon(icons.icon("chevron_left", muted, size=11, stroke=1.6))
             self.collapse_btn.setToolTip("Recolher dock de presets de caneta")
 
     def _on_slot_clicked(self, index: int) -> None:
