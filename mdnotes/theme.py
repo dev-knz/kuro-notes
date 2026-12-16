@@ -384,9 +384,71 @@ QFrame#DocumentPane[splitOpen="true"][active="false"] {{
     border-top: 2px solid transparent;
 }}
 QFrame#PaneHeader {{
-    background: {p.editor_bg};
+    background: {p.sidebar_bg if p.name == DARK else '#EFECE6'};
     border: none;
-    border-bottom: 1px solid {p.border};
+    border-bottom: 1px solid {p.border if p.name == DARK else '#DCD9D0'};
+}}
+QWidget#DocumentTabBar, QScrollArea#DocumentTabScroll, QWidget#DocumentTabContainer {{
+    background: transparent;
+    border: none;
+}}
+QFrame#DocumentTab {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+}}
+QFrame#DocumentTab[hovered="true"][active="false"] {{
+    background: {p.hover};
+}}
+QFrame#DocumentTab[active="true"] {{
+    background: {p.editor_bg};
+    border: 1px solid {p.border if p.name == DARK else '#DCD9D0'};
+    border-top: 2px solid {p.accent};
+    border-bottom: none;
+}}
+QFrame#DocumentPane[splitOpen="true"][active="false"] QFrame#DocumentTab[active="true"] {{
+    border-top: 2px solid {p.border if p.name == DARK else '#DCD9D0'};
+}}
+QLabel#DocumentTabIcon {{
+    background: transparent;
+}}
+QLabel#DocumentTabTitle {{
+    color: {p.muted};
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}}
+QFrame#DocumentTab[active="true"] QLabel#DocumentTabTitle {{
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QFrame#DocumentTabDirtyDot {{
+    background: {p.accent};
+    border: none;
+    border-radius: 3px;
+}}
+QLabel#DocumentTabReadOnlyBadge {{
+    color: {p.muted};
+    background: {p.hover};
+    border: 1px solid {p.border};
+    border-radius: 4px;
+    padding: 0px 5px;
+    font-size: 10px;
+    font-weight: 500;
+}}
+QToolButton#DocumentTabCloseBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 2px;
+}}
+QToolButton#DocumentTabCloseBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#DocumentTabCloseBtn:pressed {{
+    background: {p.selected};
 }}
 QLabel#PaneTitle {{
     color: {p.muted};
@@ -1458,11 +1520,13 @@ QFrame#DrawToolbarSep {{
     border: none;
 }}
 QFrame#PenPresetDock {{
-    background: #1E222B;
-    border: 1px solid #2F3542;
+    background: {'#1E222B' if p.name == DARK else '#F4F2EC'};
+    border: 1px solid {'#2E3340' if p.name == DARK else '#DCD9D0'};
     border-radius: 22px;
 }}
 QFrame#PenPresetDock[collapsed="true"] {{
+    background: {'#262A33' if p.name == DARK else '#F4F2EC'};
+    border: 1px solid {'#2E3340' if p.name == DARK else '#DCD9D0'};
     border-left: none;
     border-top-left-radius: 0px;
     border-bottom-left-radius: 0px;
@@ -1476,12 +1540,12 @@ QToolButton#PenPresetSlotBtn {{
     padding: 2px 5px 2px 1px;
 }}
 QToolButton#PenPresetSlotBtn:hover {{
-    background: rgba(255, 255, 255, 0.08);
+    background: {'rgba(255, 255, 255, 0.08)' if p.name == DARK else '#EAE8E1'};
     padding: 2px 3px 2px 3px;
 }}
 QToolButton#PenPresetSlotBtn:checked {{
-    background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: {'rgba(255, 255, 255, 0.14)' if p.name == DARK else '#E7E4DC'};
+    border: 1px solid {'rgba(255, 255, 255, 0.24)' if p.name == DARK else p.accent};
     padding: 2px 1px 2px 5px;
 }}
 QToolButton#PenPresetCollapseBtn {{
@@ -1491,7 +1555,7 @@ QToolButton#PenPresetCollapseBtn {{
     padding: 0px;
 }}
 QToolButton#PenPresetCollapseBtn:hover {{
-    background: rgba(255, 255, 255, 0.10);
+    background: {'rgba(255, 255, 255, 0.10)' if p.name == DARK else '#EAE8E1'};
 }}
 QToolButton#DrawColorSwatchBtn {{
     background: transparent;
