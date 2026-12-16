@@ -28,7 +28,7 @@ from ..drawing_model import (
     normalize_hex_color,
     resolve_color,
 )
-from ..theme import Palette
+from ..theme import DARK, Palette
 
 PEN_PRESETS_SETTINGS_KEY = "drawingPenPresets"
 PEN_DOCK_COLLAPSED_KEY = "drawingPenDockCollapsed"
@@ -40,8 +40,12 @@ HIGHLIGHTER_WIDTH_MIN = 4.0
 HIGHLIGHTER_WIDTH_MAX = 40.0
 PEN_DOCK_WIDTH = 44
 PEN_DOCK_COLLAPSED_WIDTH = 18
-PEN_DOCK_BG = "#1E222B"
-PEN_DOCK_BORDER = "#2F3542"
+PEN_DOCK_BG_DARK = "#1E222B"
+PEN_DOCK_BORDER_DARK = "#2E3340"
+PEN_DOCK_BG_LIGHT = "#F4F2EC"
+PEN_DOCK_BORDER_LIGHT = "#DCD9D0"
+PEN_DOCK_BG = PEN_DOCK_BG_DARK
+PEN_DOCK_BORDER = PEN_DOCK_BORDER_DARK
 
 
 @dataclass(frozen=True)
@@ -191,8 +195,8 @@ def _preset_slot_icon(
     dark_theme: bool = True,
     size: int = 28,
 ) -> QIcon:
-    """Desenha ícone vetorial de ponta de caneta ou marca-texto sobre a pílula escura do dock."""
-    _ = (border_hex, dark_theme)
+    """Desenha ícone vetorial de ponta de caneta ou marca-texto adaptado ao tema ativo do dock."""
+    _ = border_hex
     app = QGuiApplication.instance()
     ratio = max(2.0, app.devicePixelRatio() if app else 1.0)
     pm = QPixmap(QSize(round(size * ratio), round(size * ratio)))
@@ -208,11 +212,18 @@ def _preset_slot_icon(
     color = QColor(resolved_hex)
     dark_ink = is_dark_color(resolved_hex)
 
-    # Corpo em grafite frio contrastando com o fundo #1E222B do dock
-    body_fill = QColor("#303644")
-    cone_fill = QColor("#434B5D")
-    outline = QColor("#586278")
-    nib_outline = QColor(255, 255, 255, 130) if dark_ink else QColor(255, 255, 255, 60)
+    if dark_theme:
+        # Corpo em grafite frio contrastando com o fundo azul-ardósia do dock
+        body_fill = QColor("#303644")
+        cone_fill = QColor("#434B5D")
+        outline = QColor("#586278")
+        nib_outline = QColor(255, 255, 255, 130) if dark_ink else QColor(255, 255, 255, 60)
+    else:
+        # Corpo claro com contorno nítido sobre a superfície clara (#F4F2EC) do dock
+        body_fill = QColor("#FFFFFF")
+        cone_fill = QColor("#E7E4DC")
+        outline = QColor("#8F8B82")
+        nib_outline = QColor(20, 20, 18, 120) if dark_ink else QColor(38, 37, 33, 95)
 
     cy = 11.4
 
@@ -315,7 +326,10 @@ def _preset_slot_icon(
         # Traço indicador inferior refletindo cor e espessura configurada
         stroke_w = 1.25 + w_ratio * 2.2
         line_w = 8.5 + w_ratio * 7.0
-        indicator_color = QColor("#d4d8e2") if dark_ink else color
+        if dark_theme:
+            indicator_color = QColor("#d4d8e2") if dark_ink else color
+        else:
+            indicator_color = QColor("#57544C") if color.lightness() > 215 else color
         pen_bar = QPen(indicator_color, stroke_w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         painter.setPen(pen_bar)
         painter.drawLine(
@@ -433,16 +447,25 @@ class PenPresetDock(QFrame):
     def toggle_collapsed(self) -> None:
         self.set_collapsed(not self._collapsed, emit=True)
 
+    def _is_dark_theme(self) -> bool:
+        return self._palette is not None and self._palette.name == DARK
+
     def _sync_collapsed_appearance(self) -> None:
         self._slots_container.setVisible(not self._collapsed)
         self.setProperty("collapsed", self._collapsed)
+        dark_theme = self._is_dark_theme()
         if self._collapsed:
             self.setFixedWidth(PEN_DOCK_COLLAPSED_WIDTH)
             self._root_layout.setContentsMargins(0, 0, 0, 0)
             self._root_layout.setSpacing(0)
             self.collapse_btn.setFixedSize(PEN_DOCK_COLLAPSED_WIDTH, 44)
             self.collapse_btn.setIconSize(QSize(12, 12))
-            self.collapse_btn.setIcon(icons.icon("chevron_right", "#C5CCD8", size=12, stroke=1.8))
+            chevron_color = (
+                "#C5CCD8"
+                if dark_theme
+                else (self._palette.text_strong if self._palette is not None else "#37352F")
+            )
+            self.collapse_btn.setIcon(icons.icon("chevron_right", chevron_color, size=12, stroke=1.8))
             self.collapse_btn.setToolTip("Expandir dock de presets de caneta")
         else:
             self.setFixedWidth(PEN_DOCK_WIDTH)
@@ -450,7 +473,12 @@ class PenPresetDock(QFrame):
             self._root_layout.setSpacing(3)
             self.collapse_btn.setFixedSize(28, 14)
             self.collapse_btn.setIconSize(QSize(10, 10))
-            self.collapse_btn.setIcon(icons.icon("chevron_left", "#8B94A8", size=10, stroke=1.8))
+            chevron_color = (
+                "#8B94A8"
+                if dark_theme
+                else (self._palette.muted if self._palette is not None else "#85837C")
+            )
+            self.collapse_btn.setIcon(icons.icon("chevron_left", chevron_color, size=10, stroke=1.8))
             self.collapse_btn.setToolTip("Recolher dock de presets de caneta")
         style = self.style()
         if style is not None:
@@ -461,6 +489,7 @@ class PenPresetDock(QFrame):
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
         self._refresh_buttons()
+        self._sync_collapsed_appearance()
         self.update()
 
     def _slot_tooltip(self, idx: int, preset: PenPreset) -> str:
@@ -477,14 +506,16 @@ class PenPresetDock(QFrame):
         )
 
     def _refresh_buttons(self) -> None:
+        dark_theme = self._is_dark_theme()
+        border_hex = PEN_DOCK_BORDER_DARK if dark_theme else PEN_DOCK_BORDER_LIGHT
         for idx, btn in enumerate(self.slot_buttons):
             preset = self._presets[idx]
             btn.setIcon(
                 _preset_slot_icon(
                     preset,
                     dark_surface=self._dark_surface,
-                    border_hex=PEN_DOCK_BORDER,
-                    dark_theme=True,
+                    border_hex=border_hex,
+                    dark_theme=dark_theme,
                     size=28,
                 )
             )

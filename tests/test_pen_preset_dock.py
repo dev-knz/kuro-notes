@@ -248,11 +248,19 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
 
             groups = tb.findChildren(QFrame, "DrawToolbarGroup")
             self.assertEqual(len(groups), 3)
-            for theme_name in (theme.LIGHT, theme.DARK):
-                qss = theme.stylesheet(theme.palette(theme_name))
-                self.assertIn("QFrame#PenPresetDock", qss)
-                self.assertIn("background: #1E222B;", qss)
-                self.assertIn("border: 1px solid #2F3542;", qss)
+            light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
+            self.assertIn("QFrame#PenPresetDock", light_qss)
+            self.assertIn("background: #F4F2EC;", light_qss)
+            self.assertIn("border: 1px solid #DCD9D0;", light_qss)
+            self.assertIn("background: #E7E4DC;", light_qss)
+            self.assertNotIn("background: #1E222B;", light_qss)
+
+            dark_qss = theme.stylesheet(theme.palette(theme.DARK))
+            self.assertIn("QFrame#PenPresetDock", dark_qss)
+            self.assertIn("background: #1E222B;", dark_qss)
+            self.assertIn("border: 1px solid #2E3340;", dark_qss)
+
+            for qss in (light_qss, dark_qss):
                 self.assertIn("QFrame#DrawToolbarGroup", qss)
                 self.assertIn("QToolButton#DrawColorSwatchBtn:checked", qss)
                 self.assertIn("QToolButton#DrawSizeBtn:checked", qss)
@@ -370,19 +378,39 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
                     ic_thin_hl.pixmap(QSize(28, 28)).toImage(),
                 )
 
-        # Dock renderiza todos os 5 slots em pílula enxuta de 44px
+        # Dock renderiza todos os 5 slots em pílula enxuta de 44px e atualiza ícones ao alternar tema
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             settings = QSettings(str(root / "prefs.ini"), QSettings.Format.IniFormat)
             view = DrawingView(autosave_ms=50, settings=settings)
             dock = view.pen_preset_dock
-            for theme_name in (theme.LIGHT, theme.DARK):
-                view.apply_theme(theme.palette(theme_name))
-                self.assertEqual(dock.width(), 44)
-                for btn in dock.slot_buttons:
-                    self.assertFalse(btn.icon().isNull())
-                    self.assertEqual(btn.iconSize(), QSize(28, 28))
-                    self.assertTrue(self._has_visible_pixels(btn.icon(), 28))
+
+            view.apply_theme(theme.palette(theme.LIGHT))
+            self.assertEqual(dock.width(), 44)
+            light_slot_imgs = [btn.icon().pixmap(QSize(28, 28)).toImage() for btn in dock.slot_buttons]
+            light_chevron_img = dock.collapse_btn.icon().pixmap(QSize(10, 10)).toImage()
+            for btn in dock.slot_buttons:
+                self.assertFalse(btn.icon().isNull())
+                self.assertEqual(btn.iconSize(), QSize(28, 28))
+                self.assertTrue(self._has_visible_pixels(btn.icon(), 28))
+
+            view.apply_theme(theme.palette(theme.DARK))
+            self.assertEqual(dock.width(), 44)
+            dark_slot_imgs = [btn.icon().pixmap(QSize(28, 28)).toImage() for btn in dock.slot_buttons]
+            dark_chevron_img = dock.collapse_btn.icon().pixmap(QSize(10, 10)).toImage()
+            for idx, btn in enumerate(dock.slot_buttons):
+                self.assertFalse(btn.icon().isNull())
+                self.assertTrue(self._has_visible_pixels(btn.icon(), 28))
+                self.assertNotEqual(light_slot_imgs[idx], dark_slot_imgs[idx])
+            self.assertNotEqual(light_chevron_img, dark_chevron_img)
+
+            # Verifica também o chevron da lingueta recolhida ao alternar de volta para o tema claro
+            dock.set_collapsed(True, emit=False)
+            dark_collapsed_chevron = dock.collapse_btn.icon().pixmap(QSize(12, 12)).toImage()
+            view.apply_theme(theme.palette(theme.LIGHT))
+            light_collapsed_chevron = dock.collapse_btn.icon().pixmap(QSize(12, 12)).toImage()
+            self.assertNotEqual(dark_collapsed_chevron, light_collapsed_chevron)
+
             view.close()
             view.deleteLater()
 
