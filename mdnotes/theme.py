@@ -419,6 +419,40 @@ QToolButton#PaneCloseBtn {{
 QToolButton#PaneCloseBtn:hover {{
     background: {p.hover};
 }}
+QToolButton#PaneCreateCardBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: 500;
+}}
+QToolButton#PaneCreateCardBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+    border-color: {p.border};
+}}
+QToolButton#PaneCreateCardBtn:pressed {{
+    background: {p.selected};
+}}
+QToolButton#CreateCardTopBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid {p.border};
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+}}
+QToolButton#CreateCardTopBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+    border-color: {p.accent};
+}}
+QToolButton#CreateCardTopBtn:pressed {{
+    background: {p.selected};
+}}
 QToolButton#PaneCloseBtn:pressed {{
     background: {p.selected};
 }}
@@ -1178,6 +1212,58 @@ QLabel#FlashcardsModalError {{
     font-size: 11.5px;
     font-weight: 500;
     background: transparent;
+}}
+QPushButton#FlashcardsSwapBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid {p.border};
+    border-radius: 6px;
+    padding: 2px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsSwapBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+    border-color: {p.accent};
+}}
+QToolButton#FlashcardsQuickDeckBtn {{
+    background: {p.input_bg};
+    color: {p.muted};
+    border: 1px solid {p.border};
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+}}
+QToolButton#FlashcardsQuickDeckBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+    border-color: {p.accent};
+}}
+QCheckBox#FlashcardsSourceCheck {{
+    color: {p.muted};
+    font-size: 12px;
+    spacing: 6px;
+    background: transparent;
+}}
+QCheckBox#FlashcardsSourceCheck:hover {{
+    color: {p.text_strong};
+}}
+QPushButton#FlashcardsSourceLinkBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+    text-align: left;
+}}
+QPushButton#FlashcardsSourceLinkBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+    border-color: {p.border};
 }}
 QPushButton#FlashcardsDangerBtn {{
     background-color: {'#2f2423' if p.name == DARK else '#fbf3f1'};

@@ -125,7 +125,8 @@ class _CardImageLabel(QLabel):
 class FlashcardsWidget(QWidget):
     """Aba principal de Flashcards com visão de Baralhos e modo de Estudo SM-2."""
 
-    studyFinished = Signal(int)  # deck_id (0 para sessão unificada)
+    studyFinished = Signal(int)            # deck_id (0 para sessão unificada)
+    openSourceRequested = Signal(Path, int)  # (caminho_absoluto, página_1based_ou_0)
 
     def __init__(
         self,
@@ -146,6 +147,7 @@ class FlashcardsWidget(QWidget):
         self._study_queue: list[int] = []
         self._session_preserve_priority: bool = True
         self._current_card: Card | None = None
+        self._current_source_target: tuple[Path, int] | None = None
         self._answer_revealed: bool = False
         self._study_now: datetime | None = None  # opcional para testes determinísticos
         self._study_rng: random.Random | None = None  # opcional para testes determinísticos
@@ -452,6 +454,21 @@ class FlashcardsWidget(QWidget):
         self.done_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.done_label.hide()
 
+        self.source_link_btn = QPushButton("", card_inner)
+        self.source_link_btn.setObjectName("FlashcardsSourceLinkBtn")
+        self.source_link_btn.setFlat(True)
+        self.source_link_btn.setIconSize(QSize(13, 13))
+        self.source_link_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.source_link_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.source_link_btn.clicked.connect(self._on_open_source_clicked)
+        self.source_link_btn.hide()
+
+        source_footer_row = QHBoxLayout()
+        source_footer_row.setContentsMargins(0, 6, 0, 0)
+        source_footer_row.setSpacing(4)
+        source_footer_row.addWidget(self.source_link_btn)
+        source_footer_row.addStretch(1)
+
         inner_layout.addLayout(card_hdr)
         inner_layout.addWidget(self.front_face_label)
         inner_layout.addWidget(self.front_label)
@@ -463,6 +480,7 @@ class FlashcardsWidget(QWidget):
         inner_layout.addWidget(self.back_image_label)
         inner_layout.addWidget(self.done_label, 1)
         inner_layout.addStretch(1)
+        inner_layout.addLayout(source_footer_row)
 
         card_scroll.setWidget(card_inner)
         frame_layout = QVBoxLayout(self.study_card_frame)
@@ -606,6 +624,7 @@ class FlashcardsWidget(QWidget):
         self.back_btn.setIcon(icons.icon("chevron_left", p.muted))
         self.edit_card_btn.setIcon(icons.icon("pencil", p.muted))
         self.delete_card_btn.setIcon(icons.icon("trash", p.muted))
+        self.source_link_btn.setIcon(icons.icon("file", p.muted, size=13))
         self.overlay.apply_theme(p)
         self.browser_page.apply_theme(p)
         self.refresh()
@@ -1367,6 +1386,23 @@ class FlashcardsWidget(QWidget):
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setText(text)
 
+    @staticmethod
+    def _format_source_link_label(source_path: str, source_page: int | None) -> str:
+        rel = (source_path or "").strip()
+        if not rel:
+            return ""
+        p = Path(rel)
+        display = str(p.with_suffix("")).replace("\\", "/") if p.suffix else rel
+        if source_page is not None and source_page > 0:
+            return f"Abrir origem: {display} · p. {source_page}"
+        return f"Abrir origem: {display}"
+
+    def _on_open_source_clicked(self) -> None:
+        if self._current_source_target is None:
+            return
+        resolved, page_1based = self._current_source_target
+        self.openSourceRequested.emit(resolved, page_1based)
+
     def _render_study_card(self, *, now: datetime | None = None) -> None:
         card = self._current_card
         if card is None:
@@ -1418,6 +1454,22 @@ class FlashcardsWidget(QWidget):
             self.back_image_label.clear_image()
             self.back_image_label.hide()
 
+        resolved_source = (
+            self.store.resolve_source_path(card.source_path) if card.source_path else None
+        )
+        if resolved_source is not None and resolved_source.is_file():
+            page_num = int(card.source_page) if card.source_page else 0
+            self._current_source_target = (resolved_source, page_num)
+            self.source_link_btn.setText(
+                self._format_source_link_label(card.source_path, card.source_page)
+            )
+            tip = card.source_path + (f" (página {page_num})" if page_num > 0 else "")
+            self.source_link_btn.setToolTip(f"Abrir documento de origem: {tip}")
+            self.source_link_btn.show()
+        else:
+            self._current_source_target = None
+            self.source_link_btn.hide()
+
         self.edit_card_btn.setVisible(True)
         self.edit_card_btn.setEnabled(True)
         self.delete_card_btn.setEnabled(True)
@@ -1429,6 +1481,8 @@ class FlashcardsWidget(QWidget):
         self.action_stack.setCurrentIndex(1 if self._answer_revealed else 0)
 
     def _render_study_done(self, deck: Deck | None) -> None:
+        self._current_source_target = None
+        self.source_link_btn.hide()
         self.card_deck_badge.hide()
         self.card_tags_label.hide()
         self.front_face_label.hide()

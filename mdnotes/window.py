@@ -40,7 +40,12 @@ from .calendar_view import CalendarView
 from .drawing.view import VIEW_STATE_PREFIX, DrawingView
 from .drawing_model import DrawingFormatError, resolve_portable_path
 from .editor import EditorView
-from .flashcards import FlashcardsWidget
+from .flashcards import (
+    FlashcardStoreError,
+    FlashcardsWidget,
+    suggest_deck_for_source,
+    suggest_new_deck_name,
+)
 from .flashcards.overlay import FlashcardModalOverlay
 from .pdf_engine import PdfEngineError
 from .right_sidebar import RightSidebar
@@ -203,6 +208,7 @@ class MainWindow(QMainWindow):
         pane.drawingSaved.connect(self._on_drawing_saved)
         pane.drawingSaveFailed.connect(self._on_drawing_save_failed)
         pane.pageCountMismatch.connect(self._on_page_count_mismatch)
+        pane.createFlashcardRequested.connect(self._on_pane_create_flashcard)
         if pane.is_secondary:
             pane.closeRequested.connect(self.close_split_view)
 
@@ -301,6 +307,15 @@ class MainWindow(QMainWindow):
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn.clicked.connect(self.show_export_menu)
 
+        self.create_card_btn = QToolButton()
+        self.create_card_btn.setObjectName("CreateCardTopBtn")
+        self.create_card_btn.setText("Criar card")
+        self.create_card_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.create_card_btn.setIconSize(QSize(14, 14))
+        self.create_card_btn.setToolTip("Criar flashcard a partir do documento/seleção  (Ctrl+Shift+F)")
+        self.create_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.create_card_btn.clicked.connect(lambda: self.open_quick_flashcard_modal())
+
         self.split_btn = QToolButton()
         self.split_btn.setObjectName("SplitViewBtn")
         self.split_btn.setIconSize(QSize(15, 15))
@@ -364,6 +379,7 @@ class MainWindow(QMainWindow):
         editor_tools_layout.setSpacing(6)
         editor_tools_layout.addWidget(self.title_label, 1)
         editor_tools_layout.addWidget(self.stats_label)
+        editor_tools_layout.addWidget(self.create_card_btn)
         editor_tools_layout.addWidget(self.toc_btn)
         editor_tools_layout.addWidget(self.source_btn)
         editor_tools_layout.addWidget(self.export_btn)
@@ -420,6 +436,7 @@ class MainWindow(QMainWindow):
 
         self.flashcards_view = FlashcardsWidget()
         self.flashcards_view.studyFinished.connect(self._on_flashcards_study_finished)
+        self.flashcards_view.openSourceRequested.connect(self.open_card_source)
 
         self.calendar_view = CalendarView(
             settings=self.settings,
@@ -458,7 +475,7 @@ class MainWindow(QMainWindow):
         self.splitter.splitterMoved.connect(self._on_splitter_moved)
 
         self.setCentralWidget(self.splitter)
-        self._modal_overlay = FlashcardModalOverlay(self)
+        self._modal_overlay = FlashcardModalOverlay(self, store=self.flashcards_view.store)
         self._settings_overlay = SettingsOverlay(self)
         self._settings_overlay.themeSelected.connect(self.set_theme)
         self._settings_overlay.penCursorSelected.connect(self._set_pen_cursor_style)
@@ -476,6 +493,7 @@ class MainWindow(QMainWindow):
         sc(QKeySequence.StandardKey.Open, self.choose_folder)
         sc(QKeySequence.StandardKey.Save, self.save_now)
         sc(QKeySequence.StandardKey.Find, self.open_find_bar)
+        sc("Ctrl+Shift+F", self._on_create_flashcard_shortcut)
         sc("Ctrl+P", self.focus_sidebar_search)
         sc("Ctrl+1", lambda: self.set_active_tab(TAB_NOTES))
         sc("Ctrl+2", lambda: self.set_active_tab(TAB_CALENDAR))
@@ -596,6 +614,7 @@ class MainWindow(QMainWindow):
         self.source_btn.setVisible(not is_draw)
         self.export_btn.setVisible(True)
         self.split_btn.setVisible(True)
+        self.create_card_btn.setVisible(self.active_pane.current is not None)
         if is_draw:
             self.find_bar.hide()
 
@@ -621,6 +640,201 @@ class MainWindow(QMainWindow):
 
     def _on_flashcards_study_finished(self, _deck_id: int) -> None:
         self.calendar_view.refresh_flashcard_reviews()
+
+    # ------------------------------------------------------------------ #
+    # Ponte direta Notas / PDF -> Flashcards                             #
+    # ------------------------------------------------------------------ #
+
+    def _relative_source_path(self, path: Path | None) -> str:
+        if path is None or self.folder is None:
+            return ""
+        try:
+            return path.resolve().relative_to(self.folder.resolve()).as_posix()
+        except (ValueError, OSError):
+            return ""
+
+    @staticmethod
+    def _format_source_display(rel_path: str, page_1based: int | None) -> str:
+        if not rel_path:
+            return ""
+        p = Path(rel_path)
+        display = str(p.with_suffix("")).replace("\\", "/") if p.suffix else rel_path
+        if page_1based is not None and page_1based > 0:
+            return f"{display} · p. {page_1based}"
+        return display
+
+    def _focused_document_pane(self) -> DocumentPane | None:
+        focus = QApplication.focusWidget()
+        if focus is None:
+            return self.active_pane
+        for pane in self._open_panes():
+            if focus is pane or pane.isAncestorOf(focus):
+                return pane
+        return None
+
+    def _on_create_flashcard_shortcut(self) -> None:
+        if self._active_tab != TAB_NOTES:
+            return
+        if self._modal_overlay.is_open or self._settings_overlay.is_open:
+            return
+        target = self._focused_document_pane()
+        if target is None or target.current is None:
+            return
+        self.open_quick_flashcard_modal(pane=target)
+
+    def _on_pane_create_flashcard(
+        self,
+        pane: DocumentPane,
+        selected_text: str,
+        page_1based: int,
+    ) -> None:
+        self.set_active_pane(pane)
+        self.open_quick_flashcard_modal(
+            pane=pane,
+            selected_text=selected_text if selected_text else None,
+            source_page=page_1based if page_1based > 0 else None,
+        )
+
+    def open_quick_flashcard_modal(
+        self,
+        pane: DocumentPane | None = None,
+        *,
+        selected_text: str | None = None,
+        source_page: int | None = None,
+    ) -> None:
+        """Abre o modal rápido de criação de flashcard sem sair do documento aberto."""
+        if self.folder is None or self.flashcards_view.store.workspace is None:
+            return
+        target = pane if pane is not None else self.active_pane
+        rel_path = self._relative_source_path(target.current)
+        resolved_page: int | None = source_page
+        if (
+            resolved_page is None
+            and target.current is not None
+            and target.is_drawing()
+            and target.is_initialized
+            and storage.is_paged_document(target.current)
+        ):
+            resolved_page = target.drawing_view.current_page_1based()
+
+        if selected_text is not None:
+            self._present_quick_flashcard_modal(
+                selected_text=selected_text,
+                source_path=rel_path,
+                source_page=resolved_page,
+            )
+            return
+
+        if target.is_drawing() and target.is_initialized:
+            extracted = target.drawing_view.selected_text()
+            self._present_quick_flashcard_modal(
+                selected_text=extracted,
+                source_path=rel_path,
+                source_page=resolved_page,
+            )
+            return
+
+        if (
+            target.current is not None
+            and target.is_initialized
+            and hasattr(target.editor, "get_selected_text")
+        ):
+            target.editor.get_selected_text(
+                lambda text: self._present_quick_flashcard_modal(
+                    selected_text=text or "",
+                    source_path=rel_path,
+                    source_page=resolved_page,
+                )
+            )
+            return
+
+        self._present_quick_flashcard_modal(
+            selected_text="",
+            source_path=rel_path,
+            source_page=resolved_page,
+        )
+
+    def _present_quick_flashcard_modal(
+        self,
+        *,
+        selected_text: str,
+        source_path: str,
+        source_page: int | None,
+    ) -> None:
+        store = self.flashcards_view.store
+        if store.workspace is None:
+            return
+        decks = store.list_decks()
+        suggested_deck = suggest_deck_for_source(decks, source_path) if source_path else None
+        suggested_name = suggest_new_deck_name(source_path) if source_path else ""
+        source_label = self._format_source_display(source_path, source_page)
+
+        def _create_deck(name: str):
+            try:
+                deck = store.create_deck(name)
+            except FlashcardStoreError as exc:
+                return str(exc)
+            self.flashcards_view.refresh()
+            self.calendar_view.refresh_flashcard_reviews()
+            return deck
+
+        def _on_submit(
+            deck_id: int,
+            front: str,
+            back: str,
+            tags: str,
+            front_img: str,
+            back_img: str,
+            linked_path: str,
+            linked_page: int | None,
+        ) -> str | None:
+            try:
+                card = store.create_card(
+                    deck_id,
+                    front,
+                    back,
+                    tags,
+                    front_image=front_img,
+                    back_image=back_img,
+                    source_path=linked_path,
+                    source_page=linked_page,
+                )
+            except FlashcardStoreError as exc:
+                return str(exc)
+            self.flashcards_view.refresh()
+            self.calendar_view.refresh_flashcard_reviews()
+            deck_title = card.deck_name or "baralho"
+            self.statusBar().showMessage(
+                f"Flashcard adicionado a “{deck_title}”.", 3500
+            )
+            return None
+
+        self._modal_overlay.open_quick_card_editor(
+            decks,
+            selected_deck_id=suggested_deck.id if suggested_deck is not None else None,
+            initial_front="",
+            initial_back=(selected_text or "").strip(),
+            source_path=source_path,
+            source_page=source_page,
+            source_label=source_label,
+            suggested_new_deck_name=suggested_name,
+            on_create_deck=_create_deck,
+            on_submit=_on_submit,
+        )
+
+    def open_card_source(self, path: Path, page_1based: int = 0) -> None:
+        """Abre na aba Notas o documento de origem vinculado a um flashcard (e a página, se PDF)."""
+        if not path.is_file():
+            self.statusBar().showMessage("Arquivo de origem não encontrado.", 3500)
+            return
+        self.set_active_tab(TAB_NOTES)
+        target = self.active_pane
+
+        def _after_open() -> None:
+            if page_1based > 0 and target.is_drawing():
+                target.drawing_view.jump_to_page_now(page_1based)
+
+        self.open_note(path, focus=True, pane=target, on_loaded=_after_open)
 
     # ------------------------------------------------------------------ #
     # Tela Dividida (Split View) e rastreamento de foco entre painéis    #
@@ -1525,7 +1739,13 @@ class MainWindow(QMainWindow):
             return
         self.active_pane.focus_surface()
 
-    def open_note(self, path: Path, focus: bool = False, pane: DocumentPane | None = None) -> None:
+    def open_note(
+        self,
+        path: Path,
+        focus: bool = False,
+        pane: DocumentPane | None = None,
+        on_loaded=None,
+    ) -> None:
         if path.is_dir():
             return
         if self._active_tab != TAB_NOTES:
@@ -1533,10 +1753,14 @@ class MainWindow(QMainWindow):
         target = pane if pane is not None else self.active_pane
         if target is self.right_pane and not self.is_split_open:
             self.open_split_view(path=path, focus_right=focus)
+            if on_loaded is not None:
+                on_loaded()
             return
         if path == target.current:
             if focus:
                 target.focus_surface()
+            if on_loaded is not None:
+                on_loaded()
             return
         target.open_request += 1
         request = target.open_request
@@ -1544,6 +1768,8 @@ class MainWindow(QMainWindow):
         def go() -> None:
             if request == target.open_request:
                 self._load(path, focus, pane=target)
+                if on_loaded is not None:
+                    on_loaded()
 
         peer = self._peer_pane(target)
         peer_has_target = (
@@ -1852,9 +2078,13 @@ class MainWindow(QMainWindow):
         self._rename_pane(self.active_pane)
 
     def _update_paths_after_relocate(self, old_path: Path, new_path: Path, was_dir: bool) -> None:
-        """Atualiza referências de notas fixadas e painéis abertos após renomear ou mover."""
+        """Atualiza referências de notas fixadas, flashcards e painéis abertos após renomear ou mover."""
         for pane in self._panes():
             pane.relocate_view_state(old_path, new_path)
+        old_rel = self._relative_source_path(old_path)
+        new_rel = self._relative_source_path(new_path)
+        if old_rel and new_rel:
+            self.flashcards_view.store.relocate_source_paths(old_rel, new_rel, is_dir=was_dir)
         if old_path in self.pinned:
             self.pinned.discard(old_path)
             self.pinned.add(new_path)
@@ -2158,6 +2388,7 @@ class MainWindow(QMainWindow):
         self.toc_btn.setIcon(icons.icon("toc", p.muted))
         self.source_btn.setIcon(icons.icon("code", p.muted))
         self.export_btn.setIcon(icons.icon("download", p.muted))
+        self.create_card_btn.setIcon(icons.icon("flashcards", p.muted, size=14))
         self.split_btn.setIcon(icons.icon("split_horizontal", p.muted))
         self.find_prev_btn.setIcon(icons.icon("chevron_up", p.muted))
         self.find_next_btn.setIcon(icons.icon("chevron_down", p.muted))

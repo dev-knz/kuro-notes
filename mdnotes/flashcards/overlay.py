@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -226,6 +227,12 @@ class FlashcardModalOverlay(QWidget):
         self._current_stats: StudyStatistics | None = None
 
         self._card_submit_cb: Callable[[int, str, str, str, str, str], str | None] | None = None
+        self._card_quick_submit_cb: (
+            Callable[[int, str, str, str, str, str, str, int | None], str | None] | None
+        ) = None
+        self._quick_create_deck_cb: Callable[[str], Deck | str] | None = None
+        self._source_path_pending: str = ""
+        self._source_page_pending: int | None = None
         self._text_submit_cb: Callable[[str], str | None] | None = None
         self._confirm_cb: Callable[[], None] | None = None
         self._export_submit_cb: Callable[[int | None], None] | None = None
@@ -407,8 +414,43 @@ class FlashcardModalOverlay(QWidget):
         deck_lbl.setObjectName("PanelTitle")
         self.deck_combo = QComboBox(page)
         self.deck_combo.installEventFilter(self)
+
+        self.quick_new_deck_btn = QToolButton(page)
+        self.quick_new_deck_btn.setObjectName("FlashcardsQuickDeckBtn")
+        self.quick_new_deck_btn.setText("+ Novo")
+        self.quick_new_deck_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.quick_new_deck_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.quick_new_deck_btn.setToolTip("Criar um novo baralho sem sair daqui")
+        self.quick_new_deck_btn.clicked.connect(lambda: self._toggle_quick_deck_row())
+        self.quick_new_deck_btn.hide()
+
+        deck_row = QHBoxLayout()
+        deck_row.setContentsMargins(0, 0, 0, 0)
+        deck_row.setSpacing(6)
+        deck_row.addWidget(self.deck_combo, 1)
+        deck_row.addWidget(self.quick_new_deck_btn)
+
+        self.quick_deck_row = QWidget(page)
+        quick_deck_lay = QHBoxLayout(self.quick_deck_row)
+        quick_deck_lay.setContentsMargins(0, 0, 0, 0)
+        quick_deck_lay.setSpacing(6)
+        self.quick_deck_input = QLineEdit(self.quick_deck_row)
+        self.quick_deck_input.setObjectName("SidebarSearch")
+        self.quick_deck_input.setPlaceholderText("Nome do novo baralho…")
+        self.quick_deck_input.installEventFilter(self)
+        self.quick_deck_input.returnPressed.connect(self.create_quick_deck)
+        self.quick_deck_create_btn = QPushButton("Criar", self.quick_deck_row)
+        self.quick_deck_create_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.quick_deck_create_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.quick_deck_create_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.quick_deck_create_btn.clicked.connect(self.create_quick_deck)
+        quick_deck_lay.addWidget(self.quick_deck_input, 1)
+        quick_deck_lay.addWidget(self.quick_deck_create_btn)
+        self.quick_deck_row.hide()
+
         layout.addWidget(deck_lbl)
-        layout.addWidget(self.deck_combo)
+        layout.addLayout(deck_row)
+        layout.addWidget(self.quick_deck_row)
 
         # Corpo alternável entre Editar (0) e Preview (1) preservando altura do modal
         self.card_body_stack = QStackedWidget(page)
@@ -465,6 +507,20 @@ class FlashcardModalOverlay(QWidget):
             self.front_remove_image_btn,
         ) = self._build_image_preview_bar(self.card_edit_body, "front")
         edit_layout.addWidget(self.front_image_bar)
+
+        # Botão compacto para trocar Frente e Verso em um clique
+        swap_row = QHBoxLayout()
+        swap_row.setContentsMargins(0, 0, 0, 0)
+        swap_row.addStretch(1)
+        self.swap_sides_btn = QPushButton("⇄ Inverter", self.card_edit_body)
+        self.swap_sides_btn.setObjectName("FlashcardsSwapBtn")
+        self.swap_sides_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.swap_sides_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.swap_sides_btn.setToolTip("Trocar o conteúdo da Frente e do Verso")
+        self.swap_sides_btn.clicked.connect(self.swap_card_sides)
+        swap_row.addWidget(self.swap_sides_btn)
+        swap_row.addStretch(1)
+        edit_layout.addLayout(swap_row)
 
         # Verso + formatação rápida + botão de anexo de imagem
         back_hdr = QHBoxLayout()
@@ -592,6 +648,14 @@ class FlashcardModalOverlay(QWidget):
         self.tags_edit.installEventFilter(self)
         layout.addWidget(tags_lbl)
         layout.addWidget(self.tags_edit)
+
+        self.link_source_checkbox = QCheckBox("Vincular à nota de origem", page)
+        self.link_source_checkbox.setObjectName("FlashcardsSourceCheck")
+        self.link_source_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.link_source_checkbox.setChecked(True)
+        self.link_source_checkbox.installEventFilter(self)
+        self.link_source_checkbox.hide()
+        layout.addWidget(self.link_source_checkbox)
 
         self.card_error_label = QLabel("", page)
         self.card_error_label.setObjectName("FlashcardsModalError")
@@ -1068,6 +1132,10 @@ class FlashcardModalOverlay(QWidget):
 
     def _clear_callbacks(self) -> None:
         self._card_submit_cb = None
+        self._card_quick_submit_cb = None
+        self._quick_create_deck_cb = None
+        self._source_path_pending = ""
+        self._source_page_pending = None
         self._text_submit_cb = None
         self._confirm_cb = None
         self._export_submit_cb = None
@@ -1464,6 +1532,58 @@ class FlashcardModalOverlay(QWidget):
     # APIs de abertura                                                   #
     # ------------------------------------------------------------------ #
 
+    def swap_card_sides(self) -> None:
+        """Troca o conteúdo (texto e imagens) entre os campos Frente e Verso."""
+        front_txt = self.front_edit.toPlainText()
+        back_txt = self.back_edit.toPlainText()
+        front_img = self._front_image_state
+        back_img = self._back_image_state
+        self.front_edit.setPlainText(back_txt)
+        self.back_edit.setPlainText(front_txt)
+        self.set_side_image("front", back_img)
+        self.set_side_image("back", front_img)
+        if self._preview_mode:
+            self._refresh_card_preview()
+
+    def _toggle_quick_deck_row(self, show: bool | None = None) -> None:
+        target = self.quick_deck_row.isHidden() if show is None else bool(show)
+        self.quick_deck_row.setVisible(target)
+        if target:
+            self.quick_deck_input.setFocus()
+            self.quick_deck_input.selectAll()
+        if self.is_open and self.pages.currentIndex() == self._PAGE_CARD:
+            self._update_panel_dimensions(self._PAGE_CARD)
+
+    def create_quick_deck(self) -> bool:
+        """Cria um novo baralho inline dentro do modal rápido e seleciona-o no combo."""
+        if self._quick_create_deck_cb is None:
+            return False
+        name = self.quick_deck_input.text().strip()
+        if not name:
+            self.card_error_label.setText("Informe um nome para o novo baralho.")
+            self.card_error_label.show()
+            self.quick_deck_input.setFocus()
+            return False
+        result = self._quick_create_deck_cb(name)
+        if isinstance(result, str):
+            self.card_error_label.setText(result)
+            self.card_error_label.show()
+            self.quick_deck_input.setFocus()
+            return False
+        # Adiciona ou seleciona o baralho retornado
+        existing_idx = self.deck_combo.findData(result.id)
+        if existing_idx < 0:
+            self.deck_combo.addItem(result.name, result.id)
+            existing_idx = self.deck_combo.count() - 1
+        self.deck_combo.setCurrentIndex(existing_idx)
+        self.quick_deck_input.clear()
+        self.quick_deck_row.hide()
+        self.card_error_label.hide()
+        if self.is_open and self.pages.currentIndex() == self._PAGE_CARD:
+            self._update_panel_dimensions(self._PAGE_CARD)
+        self.front_edit.setFocus()
+        return True
+
     def open_card_editor(
         self,
         decks: list[Deck],
@@ -1478,6 +1598,12 @@ class FlashcardModalOverlay(QWidget):
         self._cancel_cb = on_cancel
         self._last_edit_side = "front"
         self.set_card_preview_mode(False)
+
+        self.quick_new_deck_btn.hide()
+        self.quick_deck_row.hide()
+        self.quick_deck_input.clear()
+        self.link_source_checkbox.hide()
+        self.link_source_checkbox.setChecked(False)
 
         self.deck_combo.clear()
         target_deck_id = card.deck_id if card is not None else selected_deck_id
@@ -1499,6 +1625,71 @@ class FlashcardModalOverlay(QWidget):
 
         title = "Editar card" if card is not None else "Novo card"
         self._open_page(self._PAGE_CARD, title, self.front_edit)
+
+    def open_quick_card_editor(
+        self,
+        decks: list[Deck],
+        *,
+        selected_deck_id: int | None = None,
+        initial_front: str = "",
+        initial_back: str = "",
+        source_path: str = "",
+        source_page: int | None = None,
+        source_label: str = "",
+        suggested_new_deck_name: str = "",
+        on_create_deck: Callable[[str], Deck | str] | None = None,
+        on_submit: Callable[[int, str, str, str, str, str, str, int | None], str | None],
+        on_cancel: Callable[[], None] | None = None,
+    ) -> None:
+        """Abre o modal rápido de criação de flashcard a partir de uma nota ou PDF."""
+        self._clear_callbacks()
+        self._card_quick_submit_cb = on_submit
+        self._quick_create_deck_cb = on_create_deck
+        self._source_path_pending = source_path.strip()
+        self._source_page_pending = source_page if self._source_path_pending else None
+        self._cancel_cb = on_cancel
+        self._last_edit_side = "front"
+        self.set_card_preview_mode(False)
+
+        self.deck_combo.clear()
+        selected_idx = 0
+        for idx, deck in enumerate(decks):
+            self.deck_combo.addItem(deck.name, deck.id)
+            if selected_deck_id is not None and deck.id == selected_deck_id:
+                selected_idx = idx
+        if decks:
+            self.deck_combo.setCurrentIndex(selected_idx)
+
+        can_create_deck = on_create_deck is not None
+        self.quick_new_deck_btn.setVisible(can_create_deck)
+        self.quick_deck_input.setText(suggested_new_deck_name if not decks else "")
+        self.quick_deck_row.setVisible(can_create_deck and not decks)
+
+        self.front_edit.setPlainText(initial_front)
+        self.back_edit.setPlainText(initial_back)
+        self.tags_edit.setText("")
+        self.set_side_image("front", None)
+        self.set_side_image("back", None)
+
+        if self._source_path_pending:
+            label_suffix = f" ({source_label})" if source_label else ""
+            self.link_source_checkbox.setText(f"Vincular à nota de origem{label_suffix}")
+            self.link_source_checkbox.setToolTip(self._source_path_pending)
+            self.link_source_checkbox.setChecked(True)
+            self.link_source_checkbox.show()
+        else:
+            self.link_source_checkbox.setChecked(False)
+            self.link_source_checkbox.hide()
+
+        self.card_error_label.hide()
+        self.card_save_btn.setText("Criar card")
+
+        focus_widget: QWidget = (
+            self.quick_deck_input
+            if (can_create_deck and not decks)
+            else (self.back_edit if (initial_front and not initial_back) else self.front_edit)
+        )
+        self._open_page(self._PAGE_CARD, "Criar flashcard", focus_widget)
 
     def open_text_prompt(
         self,
@@ -1847,9 +2038,18 @@ class FlashcardModalOverlay(QWidget):
 
     def submit_card(self) -> bool:
         if self.deck_combo.count() == 0:
-            self.card_error_label.setText("Crie um baralho antes de adicionar um card.")
-            self.card_error_label.show()
-            return False
+            if (
+                self._quick_create_deck_cb is not None
+                and self.quick_deck_input.text().strip()
+            ):
+                if not self.create_quick_deck():
+                    return False
+            else:
+                self.card_error_label.setText("Crie um baralho antes de adicionar um card.")
+                self.card_error_label.show()
+                if not self.quick_deck_row.isHidden():
+                    self.quick_deck_input.setFocus()
+                return False
         front = self.front_edit.toPlainText().strip()
         back = self.back_edit.toPlainText().strip()
         if not front and not self.has_side_image("front"):
@@ -1876,7 +2076,30 @@ class FlashcardModalOverlay(QWidget):
 
         deck_id = int(self.deck_combo.currentData())
         tags = self.tags_edit.text().strip()
-        if self._card_submit_cb is not None:
+        if self._card_quick_submit_cb is not None:
+            link_enabled = (
+                not self.link_source_checkbox.isHidden()
+                and self.link_source_checkbox.isChecked()
+            )
+            linked_path = self._source_path_pending if link_enabled else ""
+            linked_page = self._source_page_pending if (link_enabled and linked_path) else None
+            error = self._card_quick_submit_cb(
+                deck_id,
+                front,
+                back,
+                tags,
+                front_img,
+                back_img,
+                linked_path,
+                linked_page,
+            )
+            if error:
+                if newly_saved and self._store is not None:
+                    self._store._delete_if_unreferenced(newly_saved)
+                self.card_error_label.setText(error)
+                self.card_error_label.show()
+                return False
+        elif self._card_submit_cb is not None:
             error = self._card_submit_cb(deck_id, front, back, tags, front_img, back_img)
             if error:
                 if newly_saved and self._store is not None:
@@ -1969,7 +2192,9 @@ class FlashcardModalOverlay(QWidget):
             if self._preview_mode:
                 candidates: list[QWidget] = [
                     self.deck_combo,
+                    self.quick_deck_input,
                     self.tags_edit,
+                    self.link_source_checkbox,
                     self.card_cancel_btn,
                     self.card_save_btn,
                     self.close_btn,
@@ -1977,9 +2202,11 @@ class FlashcardModalOverlay(QWidget):
             else:
                 candidates = [
                     self.deck_combo,
+                    self.quick_deck_input,
                     self.front_edit,
                     self.back_edit,
                     self.tags_edit,
+                    self.link_source_checkbox,
                     self.card_cancel_btn,
                     self.card_save_btn,
                     self.close_btn,

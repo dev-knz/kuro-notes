@@ -55,6 +55,7 @@ class DocumentPane(QFrame):
     drawingSaved = Signal(object, Path, str)
     drawingSaveFailed = Signal(object, str)
     pageCountMismatch = Signal(object, int, int)
+    createFlashcardRequested = Signal(object, str, int)  # (pane, selected_text, page_1based)
 
     def __init__(
         self,
@@ -126,12 +127,26 @@ class DocumentPane(QFrame):
         self.header_stats.setObjectName("PaneStats")
         self.header_stats.installEventFilter(self)
 
+        self.create_card_btn = QToolButton(self.header)
+        self.create_card_btn.setObjectName("PaneCreateCardBtn")
+        self.create_card_btn.setText("Criar card")
+        self.create_card_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.create_card_btn.setIconSize(QSize(13, 13))
+        self.create_card_btn.setFixedHeight(22)
+        self.create_card_btn.setToolTip("Criar flashcard a partir deste documento  (Ctrl+Shift+F)")
+        self.create_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.create_card_btn.installEventFilter(self)
+        self.create_card_btn.clicked.connect(
+            lambda: self.createFlashcardRequested.emit(self, "", 0)
+        )
+
         header_layout = QHBoxLayout(self.header)
         header_layout.setContentsMargins(10, 0, 6, 0)
         header_layout.setSpacing(6)
         header_layout.addWidget(self.header_title, 1)
         header_layout.addWidget(self.read_only_badge)
         header_layout.addWidget(self.header_stats)
+        header_layout.addWidget(self.create_card_btn)
 
         self.close_btn: QToolButton | None = None
         if self.is_secondary:
@@ -198,6 +213,10 @@ class DocumentPane(QFrame):
         editor.exportPdfRequested.connect(lambda: self.exportPdfRequested.emit(self))
         editor.exportHtmlRequested.connect(lambda: self.exportHtmlRequested.emit(self))
         editor.ready.connect(lambda: self.editorReady.emit(self))
+        if hasattr(editor, "createFlashcardRequested"):
+            editor.createFlashcardRequested.connect(
+                lambda text: self.createFlashcardRequested.emit(self, text, 0)
+            )
 
         drawing_view.metaChanged.connect(
             lambda strokes, dirty: self.drawingMetaChanged.emit(self, strokes, dirty)
@@ -208,6 +227,10 @@ class DocumentPane(QFrame):
         drawing_view.pageCountMismatch.connect(
             lambda saved, cur: self.pageCountMismatch.emit(self, saved, cur)
         )
+        if hasattr(drawing_view, "createFlashcardRequested"):
+            drawing_view.createFlashcardRequested.connect(
+                lambda text, page: self.createFlashcardRequested.emit(self, text, page)
+            )
 
         for target_widget in (editor, drawing_view):
             f2_sc = QShortcut(QKeySequence("F2"), target_widget)
@@ -378,6 +401,7 @@ class DocumentPane(QFrame):
     def apply_theme(self, theme_name: str, p: theme.Palette) -> None:
         self._theme_name = theme_name
         self._palette = p
+        self.create_card_btn.setIcon(icons.icon("flashcards", p.muted, size=13))
         if self.close_btn is not None:
             self.close_btn.setIcon(icons.icon("close", p.muted, size=13))
         if self._initialized:
