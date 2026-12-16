@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QFrame
 from mdnotes import icons, storage, theme
 from mdnotes.drawing import (
     DEFAULT_PEN_PRESETS,
+    PEN_DOCK_COLLAPSED_KEY,
     PEN_PRESET_TOOL_HIGHLIGHTER,
     PEN_PRESET_TOOL_PEN,
     PEN_PRESETS_SETTINGS_KEY,
@@ -157,18 +158,32 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             self.assertAlmostEqual(view.pen_presets[2].width, 3.6, places=2)
             self.assertTrue(bool(settings.value(PEN_PRESETS_SETTINGS_KEY, "", str)))
 
+            # Recolher dock pela lingueta discreta persiste em QSettings e remove padding esquerdo
+            self.assertEqual(view.canvas.left_dock_padding, 64.0)
+            view.pen_preset_dock.collapse_btn.click()
+            self.assertTrue(view.pen_preset_dock.is_collapsed)
+            self.assertEqual(view.pen_preset_dock.width(), 18)
+            self.assertEqual(view.canvas.left_dock_padding, 0.0)
+            self.assertTrue(bool(settings.value(PEN_DOCK_COLLAPSED_KEY, False, bool)))
+
             view.close()
             view.deleteLater()
 
-            # Nova instância restaura slot customizado
+            # Nova instância restaura slot customizado e estado recolhido
             settings2 = QSettings(settings_file, QSettings.Format.IniFormat)
             view2 = DrawingView(autosave_ms=50, settings=settings2)
             view2.resize(1000, 720)
             view2.apply_theme(theme.palette(theme.DARK))
             self.assertEqual(view2.pen_presets[2].color, "#0ea5e9")
             self.assertAlmostEqual(view2.pen_presets[2].width, 3.6, places=2)
+            self.assertTrue(view2.pen_preset_dock.is_collapsed)
+            self.assertEqual(view2.canvas.left_dock_padding, 0.0)
 
-            # Aplica o slot restaurado
+            # Expande com 1 clique na aba e aplica o slot restaurado
+            view2.pen_preset_dock.collapse_btn.click()
+            self.assertFalse(view2.pen_preset_dock.is_collapsed)
+            self.assertEqual(view2.pen_preset_dock.width(), 44)
+            self.assertEqual(view2.canvas.left_dock_padding, 64.0)
             view2.pen_preset_dock.slot_buttons[2].click()
             self.assertEqual(view2.canvas.color, "#0ea5e9")
             self.assertAlmostEqual(view2.canvas.pen_width, 3.6, places=2)
@@ -192,20 +207,39 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.load_file(drawing_path)
             view.show()
             self._app.processEvents()
+            view.canvas.reset_view(scroll_to_top=True)
+            self._app.processEvents()
 
-            # Toolbar superior fixa full-width de 42px sem bolinhas duplicadas, com 3 grupos internos
+            # Toolbar superior fixa full-width de 42px com 5 swatches rápidos + HSV + 3 grupos internos
             tb = view._toolbar
             self.assertEqual(tb.x(), 0)
             self.assertEqual(tb.y(), 0)
             self.assertEqual(tb.width(), view.width())
             self.assertEqual(tb.height(), 42)
             self.assertTrue(view.color_picker_btn.isVisible())
-            self.assertTrue(all(btn.isHidden() for btn in view.color_slot_buttons))
+            self.assertEqual(sum(1 for btn in view.color_slot_buttons if not btn.isHidden()), 5)
             self.assertGreaterEqual(view.canvas.y(), tb.y() + tb.height())
             self.assertGreaterEqual(view.pen_preset_dock.y(), tb.y() + tb.height())
             self.assertEqual(view.pen_preset_dock.width(), 44)
             self.assertFalse(hasattr(view.pen_preset_dock, "save_slot_btn"))
-            self.assertFalse(hasattr(view.pen_preset_dock, "collapse_btn"))
+            self.assertTrue(hasattr(view.pen_preset_dock, "collapse_btn"))
+
+            # Com dock expandido e padding esquerdo de 64px, dock não sobrepõe a margem esquerda da página
+            self.assertEqual(view.canvas.left_dock_padding, 64.0)
+            dock_right_in_canvas = view.pen_preset_dock.x() + view.pen_preset_dock.width() - view.canvas.x()
+            page_left_in_canvas = view.canvas.mapFromScene(0.0, 0.0).x()
+            self.assertGreater(page_left_in_canvas, dock_right_in_canvas)
+
+            # Ao recolher, aba fina encosta na borda esquerda e remove o padding extra
+            view.pen_preset_dock.collapse_btn.click()
+            self._app.processEvents()
+            self.assertEqual(view.pen_preset_dock.x(), view.canvas.x())
+            self.assertEqual(view.pen_preset_dock.width(), 18)
+            self.assertEqual(view.canvas.left_dock_padding, 0.0)
+            view.pen_preset_dock.collapse_btn.click()
+            self._app.processEvents()
+            self.assertEqual(view.canvas.left_dock_padding, 64.0)
+
             view.pdf_nav_drawer.show()
             self._app.processEvents()
             self.assertGreaterEqual(view.pdf_nav_drawer.y(), tb.y() + tb.height())
@@ -220,18 +254,22 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
                 self.assertIn("background: #1E222B;", qss)
                 self.assertIn("border: 1px solid #2F3542;", qss)
                 self.assertIn("QFrame#DrawToolbarGroup", qss)
+                self.assertIn("QToolButton#DrawColorSwatchBtn:checked", qss)
+                self.assertIn("QToolButton#DrawSizeBtn:checked", qss)
 
-            # Em modo read_only, o dock oculta automaticamente e ignora cliques de preset
+            # Em modo read_only, o dock oculta automaticamente, zera padding esquerdo e ignora cliques
             self.assertFalse(view.pen_preset_dock.isHidden())
             view.set_read_only(True)
             self.assertTrue(view.pen_preset_dock.isHidden())
+            self.assertEqual(view.canvas.left_dock_padding, 0.0)
             prev_color = view.canvas.color
             view.apply_pen_preset(4)
             self.assertEqual(view.canvas.color, prev_color)
 
-            # Ao sair de read_only, o dock volta a aparecer
+            # Ao sair de read_only, o dock e o padding esquerdo voltam
             view.set_read_only(False)
             self.assertFalse(view.pen_preset_dock.isHidden())
+            self.assertEqual(view.canvas.left_dock_padding, 64.0)
 
             view.close()
             view.deleteLater()

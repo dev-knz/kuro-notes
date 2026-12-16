@@ -979,7 +979,44 @@ class DrawingViewTests(unittest.TestCase):
         v.color_btns["purple"].click()
         self.assertEqual(v.canvas.color, "purple")
         self.assertEqual(len(v.color_btns), 6)
-        self.assertEqual(len(v.width_btns), 3)
+        self.assertEqual(len(v.width_btns), 4)
+
+    def test_quick_color_swatches_and_three_standard_sizes(self) -> None:
+        v = self.view
+        v.resize(1100, 720)
+        v.show()
+        self._app.processEvents()
+
+        # Exatamente 5 swatches rápidos visíveis + botão HSV na barra superior
+        visible_swatches = [b for b in v.color_slot_buttons if not b.isHidden()]
+        self.assertEqual(len(visible_swatches), 5)
+        self.assertTrue(v.color_picker_btn.isVisible())
+
+        for swatch in visible_swatches:
+            swatch.click()
+            self.assertTrue(swatch.isChecked())
+
+        # 3 tamanhos circulares padrão na Caneta (1.6, 2.6, 4.2 px)
+        for key, expected_w in (("thin", 1.6), ("medium", 2.6), ("thick", 4.2)):
+            v.width_btns[key].click()
+            self.assertEqual(v.canvas.tool, TOOL_PEN)
+            self.assertFalse(v.canvas.is_highlighter)
+            self.assertAlmostEqual(v.canvas.pen_width, expected_w, places=2)
+            self.assertTrue(v.width_btns[key].isChecked())
+            for other in ("thin", "medium", "thick"):
+                if other != key:
+                    self.assertFalse(v.width_btns[other].isChecked())
+
+        # Equivalentes proporcionais quando o Marca-texto está ativo (10, 16, 24 px)
+        v.width_btns["highlighter"].click()
+        self.assertTrue(v.canvas.is_highlighter)
+        for key, expected_w in (("thin", 10.0), ("medium", 16.0), ("thick", 24.0)):
+            v.width_btns[key].click()
+            self.assertEqual(v.canvas.tool, TOOL_PEN)
+            self.assertTrue(v.canvas.is_highlighter)
+            self.assertTrue(v.width_btns["highlighter"].isChecked())
+            self.assertAlmostEqual(v.canvas.pen_width, expected_w, places=2)
+            self.assertTrue(v.width_btns[key].isChecked())
 
     def test_undo_redo_for_added_and_erased_strokes(self) -> None:
         v = self.view
@@ -1150,10 +1187,10 @@ class DrawingViewTests(unittest.TestCase):
         self.assertAlmostEqual(scene_before.y(), scene_after.y(), delta=3.0)
         self.assertEqual(v.reset_zoom_btn.text(), "200%")
 
-        # Clicar no botão de reset restaura 100% e centraliza a página na horizontal
+        # Clicar no botão de reset restaura 100% e centraliza a página na área útil à direita do dock
         v.reset_zoom_btn.click()
         self.assertEqual(v.reset_zoom_btn.text(), "100%")
-        vp_center = QPointF(c.viewport().width() / 2.0, c.viewport().height() / 2.0)
+        vp_center = QPointF((c.viewport().width() + c.left_dock_padding) / 2.0, c.viewport().height() / 2.0)
         self.assertAlmostEqual(c._to_scene(vp_center).x(), PAGE_WIDTH / 2.0, delta=6.0)
 
     def test_pen_popover_toggle_positioning_and_autoclose(self) -> None:
@@ -1341,6 +1378,7 @@ class DrawingViewTests(unittest.TestCase):
         self._draw(180)
         v.width_btns["highlighter"].click()
         self._draw(190)
+        v.pen_btn.click()
         v.width_btns["medium"].click()
         self.assertTrue(v.flush())
         self.assertFalse(v.is_dirty)
