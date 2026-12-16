@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QTextEdit,
     QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -364,11 +365,19 @@ class DrawingView(QWidget):
         self.pdf_nav_drawer.pageSelected.connect(self._on_nav_page_selected)
         self.pdf_nav_drawer.closed.connect(self._on_nav_drawer_closed)
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self.pdf_nav_drawer)
-        layout.addWidget(self.canvas, 1)
+        self._build_toolbar()
+
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+        root_layout.addWidget(self._toolbar)
+
+        body_layout = QHBoxLayout()
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
+        body_layout.addWidget(self.pdf_nav_drawer)
+        body_layout.addWidget(self.canvas, 1)
+        root_layout.addLayout(body_layout, 1)
 
         self.pdf_search_bar = PdfSearchBar(self)
         self.pdf_search_bar.queryChanged.connect(self._on_pdf_search_query_changed)
@@ -376,7 +385,6 @@ class DrawingView(QWidget):
         self.pdf_search_bar.prevRequested.connect(self.prev_pdf_search_match)
         self.pdf_search_bar.closed.connect(self.close_pdf_search)
 
-        self._build_toolbar()
         self._build_pen_preset_dock()
         self._build_selection_bar()
         self._build_minimap()
@@ -438,8 +446,8 @@ class DrawingView(QWidget):
         self._toolbar = QFrame(self)
         self._toolbar.setObjectName("DrawToolbar")
         row = QHBoxLayout(self._toolbar)
-        row.setContentsMargins(6, 4, 6, 4)
-        row.setSpacing(4)
+        row.setContentsMargins(10, 5, 10, 5)
+        row.setSpacing(8)
 
         # Grupo 1: Ferramentas (Caneta, Marca-texto, Borracha, Laço, Espaço vertical, Selecionar imagem, Mão, Laser)
         self._tools_group_frame, tools_row = self._toolbar_group()
@@ -487,15 +495,15 @@ class DrawingView(QWidget):
             "Ponteira laser  (K) — rastro luminoso temporário",
             parent=self._tools_group_frame,
         )
-        tool_group = QButtonGroup(self)
-        tool_group.setExclusive(True)
-        tool_group.addButton(self.pen_btn)
-        tool_group.addButton(self.eraser_btn)
-        tool_group.addButton(self.lasso_btn)
-        tool_group.addButton(self.insert_space_btn)
-        tool_group.addButton(self.select_btn)
-        tool_group.addButton(self.hand_btn)
-        tool_group.addButton(self.laser_btn)
+        self._tool_group = QButtonGroup(self)
+        self._tool_group.setExclusive(True)
+        self._tool_group.addButton(self.pen_btn)
+        self._tool_group.addButton(self.eraser_btn)
+        self._tool_group.addButton(self.lasso_btn)
+        self._tool_group.addButton(self.insert_space_btn)
+        self._tool_group.addButton(self.select_btn)
+        self._tool_group.addButton(self.hand_btn)
+        self._tool_group.addButton(self.laser_btn)
         self.pen_btn.clicked.connect(self._on_pen_button_clicked)
         self.eraser_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_ERASER))
         self.lasso_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_LASSO))
@@ -570,7 +578,7 @@ class DrawingView(QWidget):
         style_row.addWidget(self.undo_btn)
         style_row.addWidget(self.redo_btn)
         row.addWidget(self._style_group_frame)
-        row.addWidget(self._separator())
+        row.addStretch(1)
 
         # Grupo 3: Navegação de página, papel/grade, busca no PDF, exportar e zoom
         self._doc_group_frame, doc_row = self._toolbar_group()
@@ -703,9 +711,6 @@ class DrawingView(QWidget):
         self._undo.canRedoChanged.connect(self.redo_btn.setEnabled)
         self.undo_btn.setEnabled(False)
         self.redo_btn.setEnabled(False)
-
-        self._toolbar.adjustSize()
-        self._toolbar.raise_()
 
     def _build_pen_preset_dock(self) -> None:
         self.pen_preset_dock = PenPresetDock(self)
@@ -969,12 +974,6 @@ class DrawingView(QWidget):
         super().keyPressEvent(event)
 
     def _reposition_toolbar(self) -> None:
-        self._toolbar.adjustSize()
-        canvas_left = self.canvas.x() if hasattr(self, "canvas") else 0
-        canvas_w = self.canvas.width() if (hasattr(self, "canvas") and self.canvas.width() > 0) else self.width()
-        x = max(canvas_left + 8, canvas_left + (canvas_w - self._toolbar.width()) // 2)
-        self._toolbar.move(x, 12)
-        self._toolbar.raise_()
         if hasattr(self, "pen_popover") and self.pen_popover.isVisible():
             self._reposition_pen_popover()
         if hasattr(self, "color_popover") and self.color_popover.isVisible():
@@ -994,10 +993,12 @@ class DrawingView(QWidget):
             return
         self.pen_preset_dock.adjustSize()
         canvas_left = self.canvas.x() if hasattr(self, "canvas") else 0
+        canvas_top = self.canvas.y() if hasattr(self, "canvas") else 0
         x = canvas_left + 12
-        toolbar_bottom = self._toolbar.y() + self._toolbar.height() + 10
+        toolbar_bottom = max(canvas_top, self._toolbar.y() + self._toolbar.height()) + 10
         dock_h = self.pen_preset_dock.height()
-        centered_y = (self.height() - dock_h) // 2
+        avail_h = max(0, self.height() - toolbar_bottom)
+        centered_y = toolbar_bottom + max(0, (avail_h - dock_h) // 2)
         y = max(toolbar_bottom, min(centered_y, max(toolbar_bottom, self.height() - dock_h - 12)))
         self.pen_preset_dock.move(x, y)
         if not self.pen_preset_dock.isVisible():
@@ -1501,13 +1502,18 @@ class DrawingView(QWidget):
                 self.pen_preset_dock.hide()
 
     def _sync_toolbar_state(self) -> None:
-        self.pen_btn.setChecked(self.canvas.tool == TOOL_PEN)
+        is_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
+        is_hl = self.canvas.tool == TOOL_PEN and self.canvas.is_highlighter
+
+        self._tool_group.setExclusive(False)
+        self.pen_btn.setChecked(is_pen)
         self.eraser_btn.setChecked(self.canvas.tool == TOOL_ERASER)
         self.lasso_btn.setChecked(self.canvas.tool == TOOL_LASSO)
         self.insert_space_btn.setChecked(self.canvas.tool == TOOL_INSERT_SPACE)
         self.select_btn.setChecked(self.canvas.tool == TOOL_SELECT)
         self.hand_btn.setChecked(self.canvas.tool == TOOL_HAND)
         self.laser_btn.setChecked(self.canvas.tool == TOOL_LASER)
+        self._tool_group.setExclusive(True)
 
         matched_slot: int | None = None
         if (
@@ -1526,11 +1532,11 @@ class DrawingView(QWidget):
             btn.setChecked(idx == matched_slot)
         self._color_group.setExclusive(True)
 
-        if self.canvas.is_highlighter:
+        if is_hl:
             key: str | None = "highlighter"
-        elif abs(self.canvas.pen_width - WIDTH_THIN) < 0.05:
+        elif is_pen and abs(self.canvas.pen_width - WIDTH_THIN) < 0.05:
             key = "thin"
-        elif abs(self.canvas.pen_width - WIDTH_MEDIUM) < 0.05:
+        elif is_pen and abs(self.canvas.pen_width - WIDTH_MEDIUM) < 0.05:
             key = "medium"
         else:
             key = None
@@ -1775,7 +1781,7 @@ class DrawingView(QWidget):
         self._sync_toolbar_state()
 
     def _on_pen_button_clicked(self) -> None:
-        was_pen = self.canvas.tool == TOOL_PEN
+        was_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
         arrow_clicked = self._pen_btn_arrow_clicked
         self._pen_btn_arrow_clicked = False
 
@@ -1798,6 +1804,8 @@ class DrawingView(QWidget):
             self.hide_pen_popover()
         if tool not in (TOOL_PEN, TOOL_LASER):
             self.hide_color_popover()
+        if tool == TOOL_PEN and self.canvas.is_highlighter:
+            self.canvas.set_pen(self.canvas.pen_settings.espessura, False)
         self.canvas.set_tool(tool)
         self._sync_toolbar_state()
 
@@ -1809,6 +1817,8 @@ class DrawingView(QWidget):
         color = self._color_slots[slot_index]
         self.canvas.set_color(color)
         if self.canvas.tool != TOOL_LASER:
+            if self.canvas.tool != TOOL_PEN and self.canvas.is_highlighter:
+                self.canvas.set_pen(self.canvas.pen_settings.espessura, False)
             self.canvas.set_tool(TOOL_PEN)
         self.pen_popover.set_color(color)
         self._sync_toolbar_state()

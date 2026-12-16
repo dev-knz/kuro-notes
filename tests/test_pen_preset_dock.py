@@ -105,6 +105,23 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             self.assertAlmostEqual(view.canvas.pen_width, 14.0, places=2)
             self.assertEqual(dock.active_index, 4)
             self.assertTrue(view.width_btns["highlighter"].isChecked())
+            self.assertFalse(view.pen_btn.isChecked())
+
+            # Clicar no botão Caneta da toolbar sai do marca-texto imediatamente
+            view.pen_btn.click()
+            self.assertEqual(view.canvas.tool, TOOL_PEN)
+            self.assertFalse(view.canvas.is_highlighter)
+            self.assertTrue(view.pen_btn.isChecked())
+            self.assertFalse(view.width_btns["highlighter"].isChecked())
+
+            # Voltar ao marca-texto pelo dock e sair para outro slot de caneta do dock
+            dock.slot_buttons[4].click()
+            self.assertTrue(view.canvas.is_highlighter)
+            dock.slot_buttons[0].click()
+            self.assertEqual(view.canvas.tool, TOOL_PEN)
+            self.assertFalse(view.canvas.is_highlighter)
+            self.assertTrue(view.pen_btn.isChecked())
+            self.assertFalse(view.width_btns["highlighter"].isChecked())
 
             # Trocar para borracha desmarca o slot ativo no dock
             view.set_tool(TOOL_ERASER)
@@ -185,8 +202,20 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.show()
             self._app.processEvents()
 
-            # Toolbar superior organizada em 3 grupos visuais (DrawToolbarGroup)
-            groups = view._toolbar.findChildren(QFrame, "DrawToolbarGroup")
+            # Toolbar superior fixa full-width organizada em 3 grupos visuais (DrawToolbarGroup)
+            tb = view._toolbar
+            self.assertEqual(tb.x(), 0)
+            self.assertEqual(tb.y(), 0)
+            self.assertEqual(tb.width(), view.width())
+            self.assertGreaterEqual(view.canvas.y(), tb.y() + tb.height())
+            self.assertGreaterEqual(view.pen_preset_dock.y(), tb.y() + tb.height())
+            view.pdf_nav_drawer.show()
+            self._app.processEvents()
+            self.assertGreaterEqual(view.pdf_nav_drawer.y(), tb.y() + tb.height())
+            view.pdf_nav_drawer.hide()
+            self._app.processEvents()
+
+            groups = tb.findChildren(QFrame, "DrawToolbarGroup")
             self.assertEqual(len(groups), 3)
             for theme_name in (theme.LIGHT, theme.DARK):
                 qss = theme.stylesheet(theme.palette(theme_name))

@@ -25,7 +25,10 @@ from mdnotes.drawing import (
     LASER_HOLD_MS,
     LASER_TICK_MS,
     TOOL_ERASER,
+    TOOL_HAND,
+    TOOL_INSERT_SPACE,
     TOOL_LASER,
+    TOOL_LASSO,
     TOOL_PEN,
     TOOL_SELECT,
     Z_HIGHLIGHTER,
@@ -1054,9 +1057,10 @@ class DrawingViewTests(unittest.TestCase):
             self.view.load_file(path)
         self.assertEqual(path.read_text(encoding="utf-8"), "{isso nao e json")
 
-    def test_toolbar_floats_over_canvas_in_both_themes(self) -> None:
+    def test_toolbar_docked_full_width_above_canvas_in_both_themes(self) -> None:
         v = self.view
         v.resize(1024, 768)
+        v.show()
         self._app.processEvents()
         for name in (theme.LIGHT, theme.DARK):
             v.apply_theme(theme.palette(name))
@@ -1064,9 +1068,62 @@ class DrawingViewTests(unittest.TestCase):
             self.assertFalse(v.grab().isNull())
         tb = v._toolbar
         self.assertTrue(tb.isVisible())
-        self.assertLess(abs((tb.x() + tb.width() // 2) - v.width() // 2), 3)
-        self.assertIn("QFrame#DrawToolbar", theme.stylesheet(theme.palette(theme.DARK)))
-        self.assertIn("QToolButton#DrawZoomBtn", theme.stylesheet(theme.palette(theme.DARK)))
+        self.assertEqual(tb.x(), 0)
+        self.assertEqual(tb.y(), 0)
+        self.assertEqual(tb.width(), v.width())
+        self.assertGreaterEqual(v.canvas.y(), tb.y() + tb.height())
+        self.assertGreaterEqual(v.pen_preset_dock.y(), tb.y() + tb.height())
+        qss = theme.stylesheet(theme.palette(theme.DARK))
+        self.assertIn("QFrame#DrawToolbar", qss)
+        self.assertIn("border-radius: 0px;", qss)
+        self.assertIn("QToolButton#DrawZoomBtn", qss)
+
+    def test_switching_from_highlighter_to_pen_and_other_tools(self) -> None:
+        v = self.view
+        hl_btn = v.width_btns["highlighter"]
+
+        # Ativa marca-texto e garante que pen_btn não fica marcado simultaneamente
+        hl_btn.click()
+        self.assertEqual(v.canvas.tool, TOOL_PEN)
+        self.assertTrue(v.canvas.is_highlighter)
+        self.assertTrue(hl_btn.isChecked())
+        self.assertFalse(v.pen_btn.isChecked())
+
+        # Clicar de volta em pen_btn sai imediatamente do marca-texto para a caneta
+        v.pen_btn.click()
+        self.assertEqual(v.canvas.tool, TOOL_PEN)
+        self.assertFalse(v.canvas.is_highlighter)
+        self.assertTrue(v.pen_btn.isChecked())
+        self.assertFalse(hl_btn.isChecked())
+        self.assertFalse(v.pen_popover.isVisible())
+
+        # Sair do marca-texto para todas as demais ferramentas e voltar para a caneta
+        other_tools = (
+            (v.eraser_btn, TOOL_ERASER),
+            (v.lasso_btn, TOOL_LASSO),
+            (v.insert_space_btn, TOOL_INSERT_SPACE),
+            (v.select_btn, TOOL_SELECT),
+            (v.hand_btn, TOOL_HAND),
+            (v.laser_btn, TOOL_LASER),
+        )
+        for btn, expected_tool in other_tools:
+            hl_btn.click()
+            self.assertTrue(v.canvas.is_highlighter)
+            self.assertTrue(hl_btn.isChecked())
+
+            btn.click()
+            self.assertEqual(v.canvas.tool, expected_tool)
+            self.assertTrue(btn.isChecked())
+            self.assertFalse(hl_btn.isChecked())
+            self.assertFalse(v.pen_btn.isChecked())
+
+            # Voltar para caneta a partir da outra ferramenta também desativa highlighter
+            v.pen_btn.click()
+            self.assertEqual(v.canvas.tool, TOOL_PEN)
+            self.assertFalse(v.canvas.is_highlighter)
+            self.assertTrue(v.pen_btn.isChecked())
+            self.assertFalse(hl_btn.isChecked())
+            self.assertFalse(btn.isChecked())
 
     def test_zoom_anchor_and_reset_view_button(self) -> None:
         v = self.view

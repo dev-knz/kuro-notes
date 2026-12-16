@@ -1436,7 +1436,13 @@ QGraphicsView#DrawCanvas {{
     border: none;
     background: transparent;
 }}
-QFrame#DrawToolbar, QFrame#SelectionActionBar {{
+QFrame#DrawToolbar {{
+    background: {p.sidebar_bg};
+    border: none;
+    border-bottom: 1px solid {p.border};
+    border-radius: 0px;
+}}
+QFrame#SelectionActionBar {{
     background: {p.input_bg};
     border: 1px solid {p.border};
     border-radius: 13px;
