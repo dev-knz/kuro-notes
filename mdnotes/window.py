@@ -489,6 +489,8 @@ class MainWindow(QMainWindow):
         self._settings_overlay = SettingsOverlay(self)
         self._settings_overlay.themeSelected.connect(self.set_theme)
         self._settings_overlay.penCursorSelected.connect(self._set_pen_cursor_style)
+        self._settings_overlay.defaultPaperColorSelected.connect(self._set_default_paper_color)
+        self._settings_overlay.minimapVisibilityToggled.connect(self._set_minimap_visible)
 
     def _build_shortcuts(self) -> None:
         def sc(keys, slot):
@@ -2783,6 +2785,14 @@ class MainWindow(QMainWindow):
         self.left_pane.set_pen_cursor_style(style, persist=True)
         self.right_pane.set_pen_cursor_style(style, persist=False)
 
+    def _set_default_paper_color(self, color: str) -> None:
+        self.left_pane.set_default_paper_color_preference(color, persist=True)
+        self.right_pane.set_default_paper_color_preference(color, persist=False)
+
+    def _set_minimap_visible(self, visible: bool) -> None:
+        self.left_pane.set_minimap_visible(visible, persist=True)
+        self.right_pane.set_minimap_visible(visible, persist=False)
+
     def open_settings(self) -> None:
         if self._settings_overlay.is_open:
             self._settings_overlay.dismiss()
@@ -2790,6 +2800,8 @@ class MainWindow(QMainWindow):
         self._settings_overlay.open_settings(
             theme_name=self.theme_name,
             pen_cursor=self.drawing_view.pen_cursor_style,
+            default_paper_color=self.drawing_view.default_paper_color,
+            minimap_visible=self.drawing_view.minimap_user_visible,
         )
 
     def _apply_theme(self) -> None:

@@ -145,6 +145,8 @@ class DocumentPane(QFrame):
         self._palette: theme.Palette | None = None
         self._zoom_factor: float = 1.0
         self._pen_cursor_style: str | None = None
+        self._default_paper_color: str | None = None
+        self._minimap_visible: bool | None = None
 
         self._editor: EditorView | None = None
         self._drawing_view: DrawingView | None = None
@@ -326,6 +328,10 @@ class DocumentPane(QFrame):
             editor.setZoomFactor(self._zoom_factor)
         if self._pen_cursor_style is not None:
             drawing_view.set_pen_cursor_style(self._pen_cursor_style, persist=False)
+        if self._default_paper_color is not None:
+            drawing_view.set_default_paper_color_preference(self._default_paper_color, persist=False)
+        if self._minimap_visible is not None:
+            drawing_view.toggle_minimap(self._minimap_visible, persist=False)
         if self._read_only:
             if hasattr(editor, "set_read_only"):
                 editor.set_read_only(True)
@@ -484,6 +490,16 @@ class DocumentPane(QFrame):
         self._pen_cursor_style = style
         if self._drawing_view is not None:
             self._drawing_view.set_pen_cursor_style(style, persist=persist)
+
+    def set_default_paper_color_preference(self, color: str, *, persist: bool = True) -> None:
+        self._default_paper_color = color
+        if self._drawing_view is not None:
+            self._drawing_view.set_default_paper_color_preference(color, persist=persist)
+
+    def set_minimap_visible(self, visible: bool, *, persist: bool = True) -> None:
+        self._minimap_visible = bool(visible)
+        if self._drawing_view is not None:
+            self._drawing_view.toggle_minimap(bool(visible), persist=persist)
 
     def apply_theme(self, theme_name: str, p: theme.Palette) -> None:
         self._theme_name = theme_name
