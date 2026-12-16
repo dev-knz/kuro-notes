@@ -114,6 +114,7 @@ LASER_MIN_DIST_PX = 3.0          # distância mínima em pixels de tela entre se
 PAGE_GAP = 36.0                  # espaçamento vertical entre páginas consecutivas
 SCENE_MARGIN_X = 80.0
 SCENE_MARGIN_TOP = 24.0          # margem superior confortável acima da primeira página
+DOCK_LEFT_PADDING_PX = 64.0      # padding horizontal esquerdo quando o PenPresetDock está expandido
 SCENE_MIN_HEIGHT = 1800.0
 SCENE_EXTRA_BELOW = 400.0
 CANVAS_DESK_LIGHT = "#E5E4DF"    # cinza-pedra frio suave ("mesa") no tema claro
@@ -235,6 +236,7 @@ class DrawingCanvas(QGraphicsView):
         self.setAcceptDrops(True)
         self.setOptimizationFlag(QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing, True)
         self._manual_zoom = False
+        self._left_dock_padding: float = 0.0
 
         self.uses_opengl = False
         if use_opengl:
@@ -474,10 +476,11 @@ class DrawingCanvas(QGraphicsView):
         else:
             max_w = max((pi.page.width for pi in self._pages), default=PAGE_WIDTH)
             height = max(SCENE_MIN_HEIGHT, self._content_bottom + SCENE_EXTRA_BELOW)
+            left_margin = SCENE_MARGIN_X + self._left_dock_padding
             rect = QRectF(
-                -SCENE_MARGIN_X,
+                -left_margin,
                 -SCENE_MARGIN_TOP,
-                max_w + 2 * SCENE_MARGIN_X,
+                max_w + left_margin + SCENE_MARGIN_X,
                 height + SCENE_MARGIN_TOP,
             )
         if rect != self._scene.sceneRect():
@@ -3239,10 +3242,24 @@ class DrawingCanvas(QGraphicsView):
     # Zoom / navegação                                                   #
     # ------------------------------------------------------------------ #
 
+    @property
+    def left_dock_padding(self) -> float:
+        return self._left_dock_padding
+
+    def set_left_dock_padding(self, padding_px: float) -> None:
+        """Define o padding horizontal esquerdo (em px de tela) reservado ao dock lateral."""
+        val = max(0.0, float(padding_px))
+        if abs(val - self._left_dock_padding) < 0.5:
+            return
+        self._left_dock_padding = val
+        self._update_scene_rect()
+        if self.isVisible() and not self._manual_zoom and self._pages and not self.is_infinite:
+            self.reset_view(scroll_to_top=False)
+
     def fit_scale(self) -> float:
         if self.is_infinite:
             return 1.0
-        available = max(200.0, self.viewport().width() - 48.0)
+        available = max(200.0, self.viewport().width() - 48.0 - self._left_dock_padding)
         cur = self.current_page_item()
         page_w = cur.page.width if cur is not None else PAGE_WIDTH
         return min(max(available / max(page_w, 1.0), MIN_SCALE), 1.6)
@@ -3308,10 +3325,11 @@ class DrawingCanvas(QGraphicsView):
         cur = self.current_page_item()
         page_w = cur.page.width if cur is not None else PAGE_WIDTH
         scale = self.fit_scale()
+        center_x = page_w / 2.0 - (self._left_dock_padding / (2.0 * max(scale, 1e-6)))
         if scroll_to_top:
             self.resetTransform()
             self.scale(scale, scale)
-            self.centerOn(page_w / 2.0, 0.0)
+            self.centerOn(center_x, 0.0)
             self.verticalScrollBar().setValue(self.verticalScrollBar().minimum())
         else:
             vp = self.viewport()
@@ -3321,7 +3339,7 @@ class DrawingCanvas(QGraphicsView):
             target_y = max(0.0, min(cur_y, max_y))
             self.resetTransform()
             self.scale(scale, scale)
-            self.centerOn(page_w / 2.0, target_y)
+            self.centerOn(center_x, target_y)
             if target_y <= half_view_h:
                 self.verticalScrollBar().setValue(self.verticalScrollBar().minimum())
         self._refresh_ring_cursor()

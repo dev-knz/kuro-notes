@@ -64,8 +64,6 @@ from ..drawing_model import (
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
     WIDTH_HIGHLIGHTER,
-    WIDTH_MEDIUM,
-    WIDTH_THIN,
     DrawingFormatError,
     DrawingImage,
     DrawingPage,
@@ -88,6 +86,7 @@ from ..pen_popover import PenSettingsPopover
 from ..theme import DARK, Palette
 from .canvas import (
     DEFAULT_PEN_CURSOR,
+    DOCK_LEFT_PADDING_PX,
     MIN_IMAGE_SIZE,
     PEN_CURSOR_SETTINGS_KEY,
     PEN_CURSOR_STYLES,
@@ -116,12 +115,13 @@ from .popovers import (
     _color_wheel_icon,
     _ColorSlotButton,
     _pen_dropdown_icon,
+    _size_dot_icon,
     _swatch_icon,
     _widget_contains_global,
-    _width_icon,
 )
 from .preset_dock import (
     DEFAULT_PEN_PRESETS,
+    PEN_DOCK_COLLAPSED_KEY,
     PEN_PRESET_TOOL_HIGHLIGHTER,
     PEN_PRESET_TOOL_PEN,
     PEN_PRESETS_SETTINGS_KEY,
@@ -139,6 +139,9 @@ COLOR_PALETTE_KEY = "drawingColorPalette"
 DEFAULT_PAPER_COLOR_KEY = "drawingDefaultPaperColor"
 STROKES_CLIPBOARD_MIME = "application/x-taedraw-strokes"
 _LEGACY_STROKES_CLIPBOARD_MIME = "application/x-taenotes-strokes"
+TOOLBAR_COLOR_SLOT_INDICES: tuple[int, ...] = (0, 1, 4, 2, 5)
+PEN_SIZE_PRESETS: dict[str, float] = {"thin": 1.6, "medium": 2.6, "thick": 4.2}
+HIGHLIGHTER_SIZE_PRESETS: dict[str, float] = {"thin": 10.0, "medium": 16.0, "thick": 24.0}
 
 COLOR_LABELS = {
     "ink": "Preto / Branco (adapta ao tema)",
@@ -523,9 +526,7 @@ class DrawingView(QWidget):
         row.addWidget(self._tools_group_frame)
         row.addWidget(self._separator())
 
-        # Grupo 2: Cor customizada HSV + Espessura rápida + Imagem + Undo/Redo
-        # (Os 5 presets rápidos de cor/estilo vivem no PenPresetDock lateral;
-        # os 6 slots lógicos de cor permanecem ocultos para compatibilidade com atalhos 1..6.)
+        # Grupo 2: 5 swatches de cor rápida + seletor HSV + 3 tamanhos circulares + Imagem + Undo/Redo
         self._style_group_frame, style_row = self._toolbar_group()
         self.color_btns: dict[str, QToolButton] = {}
         self.color_slot_buttons: list[_ColorSlotButton] = []
@@ -534,12 +535,19 @@ class DrawingView(QWidget):
         for idx, slot_key in enumerate(DEFAULT_PALETTE_SLOTS):
             btn = self._tool_button("", checkable=True, cls=_ColorSlotButton, parent=self._style_group_frame)
             assert isinstance(btn, _ColorSlotButton)
+            btn.setObjectName("DrawColorSwatchBtn")
+            btn.setFixedSize(24, 24)
+            btn.setIconSize(QSize(16, 16))
             self._color_group.addButton(btn, idx)
             btn.clicked.connect(lambda _=False, i=idx: self.select_color_slot(i))
             btn.doubleClicked.connect(lambda i=idx, b=btn: self.open_color_popover(i, anchor=b))
-            btn.hide()
+            if idx not in TOOLBAR_COLOR_SLOT_INDICES:
+                btn.hide()
             self.color_btns[slot_key] = btn
             self.color_slot_buttons.append(btn)
+
+        for idx in TOOLBAR_COLOR_SLOT_INDICES:
+            style_row.addWidget(self.color_slot_buttons[idx])
 
         self.color_picker_btn = self._tool_button(
             "Cor personalizada (seletor HSV)",
@@ -548,10 +556,20 @@ class DrawingView(QWidget):
         )
         self.color_picker_btn.clicked.connect(self._on_color_picker_button_clicked)
         style_row.addWidget(self.color_picker_btn)
+        style_row.addWidget(self._separator(self._style_group_frame, height=16))
 
-        for key, label in (("thin", "Fina"), ("medium", "Média")):
+        self._size_group = QButtonGroup(self)
+        self._size_group.setExclusive(True)
+        for key, label in (
+            ("thin", "Fina (1,6 px)"),
+            ("medium", "Média (2,6 px)"),
+            ("thick", "Grossa (4,2 px)"),
+        ):
             btn = self._tool_button(f"Espessura: {label}", parent=self._style_group_frame)
-            self._width_group.addButton(btn)
+            btn.setObjectName("DrawSizeBtn")
+            btn.setFixedSize(26, 26)
+            btn.setIconSize(QSize(20, 20))
+            self._size_group.addButton(btn)
             btn.clicked.connect(lambda _=False, k=key: self.set_width_preset(k))
             self.width_btns[key] = btn
             style_row.addWidget(btn)
@@ -718,10 +736,14 @@ class DrawingView(QWidget):
     def _build_pen_preset_dock(self) -> None:
         self.pen_preset_dock = PenPresetDock(self)
         self.pen_preset_dock.set_presets(self._pen_presets)
+        collapsed = bool(self._settings.value(PEN_DOCK_COLLAPSED_KEY, False, bool))
+        self.pen_preset_dock.set_collapsed(collapsed, emit=False)
         self.pen_preset_dock.presetSelected.connect(self.apply_pen_preset)
         self.pen_preset_dock.savePresetRequested.connect(self.save_current_to_preset_slot)
         self.pen_preset_dock.resetPresetRequested.connect(self.reset_preset_slot)
+        self.pen_preset_dock.collapsedChanged.connect(self._on_pen_dock_collapsed_changed)
         self.pen_preset_dock.raise_()
+        self._sync_canvas_left_padding()
 
     def _build_selection_bar(self) -> None:
         """Mini barra flutuante embutida (overlay QFrame, sem Qt.Popup) acima da caixa de seleção."""
@@ -994,7 +1016,7 @@ class DrawingView(QWidget):
         self.pen_preset_dock.adjustSize()
         canvas_left = self.canvas.x() if hasattr(self, "canvas") else 0
         canvas_top = self.canvas.y() if hasattr(self, "canvas") else 0
-        x = canvas_left + 12
+        x = canvas_left if self.pen_preset_dock.is_collapsed else canvas_left + 12
         toolbar_bottom = max(canvas_top, self._toolbar.y() + self._toolbar.height()) + 10
         dock_h = self.pen_preset_dock.height()
         avail_h = max(0, self.height() - toolbar_bottom)
@@ -1498,6 +1520,7 @@ class DrawingView(QWidget):
             self.remove_page_btn.setEnabled(False)
             if hasattr(self, "pen_preset_dock"):
                 self.pen_preset_dock.hide()
+        self._sync_canvas_left_padding()
 
     def _sync_toolbar_state(self) -> None:
         is_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
@@ -1524,25 +1547,38 @@ class DrawingView(QWidget):
                 if val == self.canvas.color:
                     matched_slot = idx
                     break
+            if matched_slot is None:
+                cur_resolved = self.resolve_palette_color(self.canvas.color).lower()
+                for idx in TOOLBAR_COLOR_SLOT_INDICES:
+                    if idx < len(self._color_slots) and self.resolve_palette_color(self._color_slots[idx]).lower() == cur_resolved:
+                        matched_slot = idx
+                        break
 
         self._color_group.setExclusive(False)
         for idx, btn in enumerate(self.color_slot_buttons):
             btn.setChecked(idx == matched_slot)
         self._color_group.setExclusive(True)
 
-        if is_hl:
-            key: str | None = "highlighter"
-        elif is_pen and abs(self.canvas.pen_width - WIDTH_THIN) < 0.05:
-            key = "thin"
-        elif is_pen and abs(self.canvas.pen_width - WIDTH_MEDIUM) < 0.05:
-            key = "medium"
-        else:
-            key = None
-
         self._width_group.setExclusive(False)
-        for k, btn in self.width_btns.items():
-            btn.setChecked(k == key)
+        self.width_btns["highlighter"].setChecked(is_hl)
         self._width_group.setExclusive(True)
+
+        size_key: str | None = None
+        if is_hl:
+            for k, w in HIGHLIGHTER_SIZE_PRESETS.items():
+                if abs(self.canvas.pen_width - w) < 0.15:
+                    size_key = k
+                    break
+        elif is_pen:
+            for k, w in PEN_SIZE_PRESETS.items():
+                if abs(self.canvas.pen_width - w) < 0.15:
+                    size_key = k
+                    break
+
+        self._size_group.setExclusive(False)
+        for k in ("thin", "medium", "thick"):
+            self.width_btns[k].setChecked(k == size_key)
+        self._size_group.setExclusive(True)
         self._sync_pen_preset_dock_state()
         self._apply_read_only_toolbar_state()
 
@@ -1561,6 +1597,20 @@ class DrawingView(QWidget):
     def _save_pen_presets(self) -> None:
         self._settings.setValue(PEN_PRESETS_SETTINGS_KEY, dumps_pen_presets(self._pen_presets))
         self._settings.sync()
+
+    def _sync_canvas_left_padding(self) -> None:
+        dock_expanded = (
+            hasattr(self, "pen_preset_dock")
+            and not self._read_only
+            and not self.pen_preset_dock.is_collapsed
+        )
+        self.canvas.set_left_dock_padding(DOCK_LEFT_PADDING_PX if dock_expanded else 0.0)
+
+    def _on_pen_dock_collapsed_changed(self, collapsed: bool) -> None:
+        self._settings.setValue(PEN_DOCK_COLLAPSED_KEY, bool(collapsed))
+        self._settings.sync()
+        self._sync_canvas_left_padding()
+        self._reposition_pen_preset_dock()
 
     def _sync_pen_preset_dock_state(self) -> None:
         if not hasattr(self, "pen_preset_dock"):
@@ -1853,18 +1903,21 @@ class DrawingView(QWidget):
     def set_width_preset(self, key: str) -> None:
         if self._read_only:
             return
-        presets = {
-            "thin": (WIDTH_THIN, False),
-            "medium": (WIDTH_MEDIUM, False),
-            "highlighter": (WIDTH_HIGHLIGHTER, True),
-        }
-        width, highlighter = presets[key]
-        self.canvas.set_pen(width, highlighter)
-        self.canvas.set_tool(TOOL_PEN)
-        if not highlighter:
-            self.pen_popover.set_pen_settings(self.canvas.pen_settings, emit=False)
-            self._save_pen_settings(self.canvas.pen_settings)
-        self._sync_toolbar_state()
+        if key == "highlighter":
+            self.canvas.set_pen(WIDTH_HIGHLIGHTER, True)
+            self.canvas.set_tool(TOOL_PEN)
+            self._sync_toolbar_state()
+            return
+
+        if key in PEN_SIZE_PRESETS:
+            if self.canvas.tool == TOOL_PEN and self.canvas.is_highlighter:
+                self.canvas.set_pen(HIGHLIGHTER_SIZE_PRESETS[key], True)
+            else:
+                self.canvas.set_pen(PEN_SIZE_PRESETS[key], False)
+                self.pen_popover.set_pen_settings(self.canvas.pen_settings, emit=False)
+                self._save_pen_settings(self.canvas.pen_settings)
+            self.canvas.set_tool(TOOL_PEN)
+            self._sync_toolbar_state()
 
     def set_background(self, background: str) -> None:
         if self._read_only or background not in BACKGROUNDS:
@@ -3010,8 +3063,9 @@ class DrawingView(QWidget):
         self.selection_delete_btn.setIcon(icons.icon("trash", strong, size=14))
         self._refresh_all_color_slot_buttons()
         self.color_picker_btn.setIcon(_color_wheel_icon(p.border))
-        self.width_btns["thin"].setIcon(_width_icon(strong, 1.5, False))
-        self.width_btns["medium"].setIcon(_width_icon(strong, 3.4, False))
+        self.width_btns["thin"].setIcon(_size_dot_icon(strong, 2.0, p.border))
+        self.width_btns["medium"].setIcon(_size_dot_icon(strong, 3.3, p.border))
+        self.width_btns["thick"].setIcon(_size_dot_icon(strong, 4.8, p.border))
         self.width_btns["highlighter"].setIcon(icons.icon("highlighter", strong, size=18))
         self.pen_preset_dock.apply_theme(p)
         self._sync_pen_preset_dock_state()

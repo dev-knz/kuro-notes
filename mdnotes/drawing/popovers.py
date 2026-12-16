@@ -111,6 +111,25 @@ def _width_icon(color_hex: str, width: float, highlighter: bool) -> QIcon:
     return QIcon(pm)
 
 
+def _size_dot_icon(color_hex: str, dot_radius: float, border_hex: str) -> QIcon:
+    """Ícone circular com ponto central proporcional à espessura (estilo StarNotes)."""
+    pm = QPixmap(40, 40)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    ring_col = QColor(border_hex)
+    ring_col.setAlpha(155)
+    painter.setPen(QPen(ring_col, 1.0))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(QRectF(2.0, 2.0, 16.0, 16.0))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color_hex))
+    painter.drawEllipse(QPointF(10.0, 10.0), dot_radius, dot_radius)
+    painter.end()
+    return QIcon(pm)
+
+
 def _pen_dropdown_icon(pen_color: str, chevron_color: str) -> QIcon:
     """Ícone da caneta (18px) acompanhado de uma setinha sutil indicando o popover de ajustes."""
     pm = QPixmap(52, 36)

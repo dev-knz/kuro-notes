@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import icons
 from ..drawing_model import (
     COLOR_TOKENS,
     DEFAULT_COLOR,
@@ -38,6 +39,7 @@ PRESET_SLOT_COUNT = 5
 HIGHLIGHTER_WIDTH_MIN = 4.0
 HIGHLIGHTER_WIDTH_MAX = 40.0
 PEN_DOCK_WIDTH = 44
+PEN_DOCK_COLLAPSED_WIDTH = 18
 PEN_DOCK_BG = "#1E222B"
 PEN_DOCK_BORDER = "#2F3542"
 
@@ -326,24 +328,27 @@ def _preset_slot_icon(
 
 
 class PenPresetDock(QFrame):
-    """Pílula lateral vertical flutuante estilo StarNotes com 5 presets rápidos."""
+    """Pílula lateral vertical flutuante estilo StarNotes com 5 presets rápidos e recolhimento."""
 
     presetSelected = Signal(int)
     savePresetRequested = Signal(int)
     resetPresetRequested = Signal(int)
+    collapsedChanged = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("PenPresetDock")
+        self.setProperty("collapsed", False)
         self.setFixedWidth(PEN_DOCK_WIDTH)
         self._presets: list[PenPreset] = list(DEFAULT_PEN_PRESETS)
         self._active_index: int | None = None
+        self._collapsed: bool = False
         self._dark_surface: bool = False
         self._palette: Palette | None = None
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(3, 8, 3, 8)
-        layout.setSpacing(4)
+        self._root_layout = QVBoxLayout(self)
+        self._root_layout.setContentsMargins(3, 8, 3, 6)
+        self._root_layout.setSpacing(3)
 
         self._slots_container = QWidget(self)
         self._slots_container.setObjectName("PenPresetSlotsContainer")
@@ -372,9 +377,18 @@ class PenPresetDock(QFrame):
             self.slot_buttons.append(btn)
             slots_layout.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        layout.addWidget(self._slots_container)
+        self._root_layout.addWidget(self._slots_container)
+
+        self.collapse_btn = QToolButton(self)
+        self.collapse_btn.setObjectName("PenPresetCollapseBtn")
+        self.collapse_btn.setAutoRaise(True)
+        self.collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.collapse_btn.clicked.connect(self.toggle_collapsed)
+        self._root_layout.addWidget(self.collapse_btn, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self._refresh_buttons()
+        self._sync_collapsed_appearance()
         self.adjustSize()
 
     @property
@@ -384,6 +398,10 @@ class PenPresetDock(QFrame):
     @property
     def active_index(self) -> int | None:
         return self._active_index
+
+    @property
+    def is_collapsed(self) -> bool:
+        return self._collapsed
 
     def set_presets(self, presets: list[PenPreset]) -> None:
         if len(presets) == PRESET_SLOT_COUNT:
@@ -402,6 +420,43 @@ class PenPresetDock(QFrame):
         if val != self._dark_surface:
             self._dark_surface = val
             self._refresh_buttons()
+
+    def set_collapsed(self, collapsed: bool, *, emit: bool = True) -> None:
+        val = bool(collapsed)
+        changed = val != self._collapsed
+        self._collapsed = val
+        self._sync_collapsed_appearance()
+        self.adjustSize()
+        if changed and emit:
+            self.collapsedChanged.emit(val)
+
+    def toggle_collapsed(self) -> None:
+        self.set_collapsed(not self._collapsed, emit=True)
+
+    def _sync_collapsed_appearance(self) -> None:
+        self._slots_container.setVisible(not self._collapsed)
+        self.setProperty("collapsed", self._collapsed)
+        if self._collapsed:
+            self.setFixedWidth(PEN_DOCK_COLLAPSED_WIDTH)
+            self._root_layout.setContentsMargins(0, 0, 0, 0)
+            self._root_layout.setSpacing(0)
+            self.collapse_btn.setFixedSize(PEN_DOCK_COLLAPSED_WIDTH, 44)
+            self.collapse_btn.setIconSize(QSize(12, 12))
+            self.collapse_btn.setIcon(icons.icon("chevron_right", "#C5CCD8", size=12, stroke=1.8))
+            self.collapse_btn.setToolTip("Expandir dock de presets de caneta")
+        else:
+            self.setFixedWidth(PEN_DOCK_WIDTH)
+            self._root_layout.setContentsMargins(3, 8, 3, 6)
+            self._root_layout.setSpacing(3)
+            self.collapse_btn.setFixedSize(28, 14)
+            self.collapse_btn.setIconSize(QSize(10, 10))
+            self.collapse_btn.setIcon(icons.icon("chevron_left", "#8B94A8", size=10, stroke=1.8))
+            self.collapse_btn.setToolTip("Recolher dock de presets de caneta")
+        style = self.style()
+        if style is not None:
+            style.unpolish(self)
+            style.polish(self)
+        self.update()
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
