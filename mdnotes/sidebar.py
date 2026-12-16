@@ -118,6 +118,7 @@ class _NoteTreeWidget(QTreeWidget):
 
 class Sidebar(QFrame):
     noteActivated = Signal(Path)
+    openToSideRequested = Signal(Path)         # abre o arquivo no painel direito (Split View)
     newNoteRequested = Signal(Path)            # diretório onde criar a nota
     newDrawingRequested = Signal(Path)         # diretório onde criar o desenho (.taedraw)
     newInfiniteDrawingRequested = Signal(Path) # diretório onde criar um quadro infinito (.taedraw)
@@ -816,6 +817,9 @@ class Sidebar(QFrame):
             target_dir = path if is_dir else path.parent
 
             if not is_dir:
+                open_side = menu.addAction(self._icon("split_horizontal"), "Abrir ao lado")
+                open_side.triggered.connect(lambda: self.openToSideRequested.emit(path))
+
                 is_pinned = path in self._pinned
                 pin_label = "Desafixar do topo" if is_pinned else "Fixar no topo"
                 pin_act = menu.addAction(self._icon("pin"), pin_label)
