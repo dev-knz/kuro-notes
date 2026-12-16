@@ -88,9 +88,9 @@ class DocumentTabItem(QFrame):
         self.setProperty("readOnly", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(28)
-        self.setMinimumWidth(72)
-        self.setMaximumWidth(160)
+        self.setFixedHeight(30)
+        self.setMinimumWidth(96)
+        self.setMaximumWidth(185)
 
         self.icon_label = QLabel(self)
         self.icon_label.setObjectName("DocumentTabIcon")
@@ -130,8 +130,8 @@ class DocumentTabItem(QFrame):
         self.close_btn.clicked.connect(lambda _=False: self.closeRequested.emit(self.path))
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(9, 0, 5, 0)
-        layout.setSpacing(5)
+        layout.setContentsMargins(12, 5, 10, 5)
+        layout.setSpacing(6)
         layout.addWidget(self.icon_label)
         layout.addWidget(self.title_label)
         layout.addWidget(self.read_only_badge)
@@ -263,7 +263,7 @@ class DocumentTabBar(QWidget):
         self.setObjectName("DocumentTabBar")
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(32)
+        self.setFixedHeight(34)
 
         self._tabs: list[DocumentTabItem] = []
         self._active_path: Path | None = None
@@ -281,8 +281,8 @@ class DocumentTabBar(QWidget):
         self._container = QWidget(self._scroll)
         self._container.setObjectName("DocumentTabContainer")
         self._container_layout = QHBoxLayout(self._container)
-        self._container_layout.setContentsMargins(4, 3, 4, 0)
-        self._container_layout.setSpacing(3)
+        self._container_layout.setContentsMargins(6, 4, 6, 0)
+        self._container_layout.setSpacing(4)
         self._container_layout.addStretch(1)
 
         self._scroll.setWidget(self._container)
@@ -293,7 +293,7 @@ class DocumentTabBar(QWidget):
         root.addWidget(self._scroll)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 32)
+        return QSize(0, 34)
 
     # ------------------------------------------------------------------ #
     # Consultas                                                          #

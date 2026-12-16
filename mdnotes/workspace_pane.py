@@ -158,7 +158,7 @@ class DocumentPane(QFrame):
         self.header.setObjectName("PaneHeader")
         self.header.setMinimumWidth(0)
         self.header.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.header.setFixedHeight(32)
+        self.header.setFixedHeight(34)
         self.header.installEventFilter(self)
 
         self.tab_bar = DocumentTabBar(self.header)
