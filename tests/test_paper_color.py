@@ -192,6 +192,41 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
             view2.close()
             view2.deleteLater()
 
+    def test_canvas_desk_vs_paper_contrast_and_page_shadow(self) -> None:
+        canvas = DrawingCanvas()
+        canvas.set_theme(theme.palette(theme.LIGHT))
+        canvas.load_document(
+            loads_document(
+                dumps_document(
+                    pages=[DrawingPage(page_id="p1")],
+                    background="plain",
+                    background_color=PAPER_CREAM_GOODNOTES,
+                )
+            )
+        )
+        self.assertEqual(canvas._gutter, "#E5E4DF")
+        self.assertNotEqual(canvas._gutter.lower(), canvas._pages[0].effective_paper_color().lower())
+        self.assertAlmostEqual(canvas._scene.sceneRect().top(), -24.0, places=1)
+        self.assertTrue(canvas._pages[0].graphicsEffect().isEnabled())
+
+        canvas.set_theme(theme.palette(theme.DARK))
+        self.assertEqual(canvas._gutter, "#13151A")
+        self.assertNotEqual(canvas._gutter.lower(), PAPER_DARK_DEFAULT.lower())
+        self.assertTrue(canvas._pages[0].graphicsEffect().isEnabled())
+
+        # No modo infinito a sombra projetada da folha é desabilitada
+        canvas.load_document(
+            loads_document(
+                dumps_document(
+                    pages=[DrawingPage(page_id="p1")],
+                    background="plain",
+                    mode="infinite",
+                )
+            )
+        )
+        self.assertFalse(canvas._pages[0].graphicsEffect().isEnabled())
+        canvas.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

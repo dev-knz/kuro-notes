@@ -15,7 +15,6 @@ from PySide6.QtWidgets import QApplication, QFrame
 from mdnotes import icons, storage, theme
 from mdnotes.drawing import (
     DEFAULT_PEN_PRESETS,
-    PEN_DOCK_COLLAPSED_KEY,
     PEN_PRESET_TOOL_HIGHLIGHTER,
     PEN_PRESET_TOOL_PEN,
     PEN_PRESETS_SETTINGS_KEY,
@@ -148,42 +147,34 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.apply_theme(theme.palette(theme.DARK))
             view.load_file(drawing_path)
 
-            # Seleciona slot 2, customiza cor/espessura e salva via botão do dock
+            # Seleciona slot 2, customiza cor/espessura e salva via sinal do menu de contexto do dock
             view.pen_preset_dock.slot_buttons[2].click()
             view.canvas.set_color("#0ea5e9")
             view.canvas.set_pen(3.6, False)
-            view.pen_preset_dock.save_slot_btn.click()
+            view.pen_preset_dock.savePresetRequested.emit(2)
 
             self.assertEqual(view.pen_presets[2].color, "#0ea5e9")
             self.assertAlmostEqual(view.pen_presets[2].width, 3.6, places=2)
             self.assertTrue(bool(settings.value(PEN_PRESETS_SETTINGS_KEY, "", str)))
 
-            # Recolher dock também persiste em QSettings
-            view.pen_preset_dock.collapse_btn.click()
-            self.assertTrue(view.pen_preset_dock.is_collapsed)
-            self.assertTrue(bool(settings.value(PEN_DOCK_COLLAPSED_KEY, False, bool)))
-
             view.close()
             view.deleteLater()
 
-            # Nova instância restaura slot customizado e estado recolhido
+            # Nova instância restaura slot customizado
             settings2 = QSettings(settings_file, QSettings.Format.IniFormat)
             view2 = DrawingView(autosave_ms=50, settings=settings2)
             view2.resize(1000, 720)
             view2.apply_theme(theme.palette(theme.DARK))
             self.assertEqual(view2.pen_presets[2].color, "#0ea5e9")
             self.assertAlmostEqual(view2.pen_presets[2].width, 3.6, places=2)
-            self.assertTrue(view2.pen_preset_dock.is_collapsed)
 
-            # Expande e aplica o slot restaurado
-            view2.pen_preset_dock.collapse_btn.click()
-            self.assertFalse(view2.pen_preset_dock.is_collapsed)
+            # Aplica o slot restaurado
             view2.pen_preset_dock.slot_buttons[2].click()
             self.assertEqual(view2.canvas.color, "#0ea5e9")
             self.assertAlmostEqual(view2.canvas.pen_width, 3.6, places=2)
 
-            # Reset do slot restaura o padrão
-            view2.reset_preset_slot(2)
+            # Reset do slot via sinal do menu de contexto restaura o padrão
+            view2.pen_preset_dock.resetPresetRequested.emit(2)
             self.assertEqual(view2.pen_presets[2], DEFAULT_PEN_PRESETS[2])
 
             view2.close()
@@ -202,13 +193,19 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.show()
             self._app.processEvents()
 
-            # Toolbar superior fixa full-width organizada em 3 grupos visuais (DrawToolbarGroup)
+            # Toolbar superior fixa full-width de 42px sem bolinhas duplicadas, com 3 grupos internos
             tb = view._toolbar
             self.assertEqual(tb.x(), 0)
             self.assertEqual(tb.y(), 0)
             self.assertEqual(tb.width(), view.width())
+            self.assertEqual(tb.height(), 42)
+            self.assertTrue(view.color_picker_btn.isVisible())
+            self.assertTrue(all(btn.isHidden() for btn in view.color_slot_buttons))
             self.assertGreaterEqual(view.canvas.y(), tb.y() + tb.height())
             self.assertGreaterEqual(view.pen_preset_dock.y(), tb.y() + tb.height())
+            self.assertEqual(view.pen_preset_dock.width(), 44)
+            self.assertFalse(hasattr(view.pen_preset_dock, "save_slot_btn"))
+            self.assertFalse(hasattr(view.pen_preset_dock, "collapse_btn"))
             view.pdf_nav_drawer.show()
             self._app.processEvents()
             self.assertGreaterEqual(view.pdf_nav_drawer.y(), tb.y() + tb.height())
@@ -220,6 +217,8 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             for theme_name in (theme.LIGHT, theme.DARK):
                 qss = theme.stylesheet(theme.palette(theme_name))
                 self.assertIn("QFrame#PenPresetDock", qss)
+                self.assertIn("background: #1E222B;", qss)
+                self.assertIn("border: 1px solid #2F3542;", qss)
                 self.assertIn("QFrame#DrawToolbarGroup", qss)
 
             # Em modo read_only, o dock oculta automaticamente e ignora cliques de preset
@@ -316,24 +315,24 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
 
                 for ic in (ic_thin_pen, ic_thick_pen, ic_thin_hl, ic_wide_hl):
                     self.assertFalse(ic.isNull())
-                    pm = ic.pixmap(QSize(26, 26), 2.0)
+                    pm = ic.pixmap(QSize(28, 28), 2.0)
                     self.assertGreaterEqual(pm.devicePixelRatio(), 2.0)
-                    self.assertTrue(self._has_visible_pixels(ic, 26))
+                    self.assertTrue(self._has_visible_pixels(ic, 28))
 
                 self.assertNotEqual(
-                    ic_thin_pen.pixmap(QSize(26, 26)).toImage(),
-                    ic_thick_pen.pixmap(QSize(26, 26)).toImage(),
+                    ic_thin_pen.pixmap(QSize(28, 28)).toImage(),
+                    ic_thick_pen.pixmap(QSize(28, 28)).toImage(),
                 )
                 self.assertNotEqual(
-                    ic_thin_hl.pixmap(QSize(26, 26)).toImage(),
-                    ic_wide_hl.pixmap(QSize(26, 26)).toImage(),
+                    ic_thin_hl.pixmap(QSize(28, 28)).toImage(),
+                    ic_wide_hl.pixmap(QSize(28, 28)).toImage(),
                 )
                 self.assertNotEqual(
-                    ic_thin_pen.pixmap(QSize(26, 26)).toImage(),
-                    ic_thin_hl.pixmap(QSize(26, 26)).toImage(),
+                    ic_thin_pen.pixmap(QSize(28, 28)).toImage(),
+                    ic_thin_hl.pixmap(QSize(28, 28)).toImage(),
                 )
 
-        # Dock renderiza todos os 5 slots e mantém botões auxiliares compactos
+        # Dock renderiza todos os 5 slots em pílula enxuta de 44px
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             settings = QSettings(str(root / "prefs.ini"), QSettings.Format.IniFormat)
@@ -341,11 +340,11 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             dock = view.pen_preset_dock
             for theme_name in (theme.LIGHT, theme.DARK):
                 view.apply_theme(theme.palette(theme_name))
+                self.assertEqual(dock.width(), 44)
                 for btn in dock.slot_buttons:
                     self.assertFalse(btn.icon().isNull())
-                    self.assertTrue(self._has_visible_pixels(btn.icon(), 26))
-                self.assertLess(dock.save_slot_btn.height(), dock.slot_buttons[0].height())
-                self.assertLess(dock.collapse_btn.height(), dock.slot_buttons[0].height())
+                    self.assertEqual(btn.iconSize(), QSize(28, 28))
+                    self.assertTrue(self._has_visible_pixels(btn.icon(), 28))
             view.close()
             view.deleteLater()
 

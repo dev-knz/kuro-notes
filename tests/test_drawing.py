@@ -1062,21 +1062,31 @@ class DrawingViewTests(unittest.TestCase):
         v.resize(1024, 768)
         v.show()
         self._app.processEvents()
-        for name in (theme.LIGHT, theme.DARK):
+        for name, expected_desk in ((theme.LIGHT, "#E5E4DF"), (theme.DARK, "#13151A")):
             v.apply_theme(theme.palette(name))
             self._app.processEvents()
+            self.assertEqual(v.canvas._gutter, expected_desk)
             self.assertFalse(v.grab().isNull())
         tb = v._toolbar
         self.assertTrue(tb.isVisible())
         self.assertEqual(tb.x(), 0)
         self.assertEqual(tb.y(), 0)
         self.assertEqual(tb.width(), v.width())
+        self.assertEqual(tb.height(), 42)
+        self.assertEqual(v.eraser_btn.iconSize().width(), 18)
+        self.assertEqual(v.eraser_btn.iconSize().height(), 18)
         self.assertGreaterEqual(v.canvas.y(), tb.y() + tb.height())
         self.assertGreaterEqual(v.pen_preset_dock.y(), tb.y() + tb.height())
-        qss = theme.stylesheet(theme.palette(theme.DARK))
-        self.assertIn("QFrame#DrawToolbar", qss)
-        self.assertIn("border-radius: 0px;", qss)
-        self.assertIn("QToolButton#DrawZoomBtn", qss)
+        self.assertAlmostEqual(v.canvas._scene.sceneRect().top(), -24.0, places=1)
+        self.assertIsNotNone(v.canvas._pages[0].graphicsEffect())
+        self.assertTrue(v.canvas._pages[0].graphicsEffect().isEnabled())
+        qss_dark = theme.stylesheet(theme.palette(theme.DARK))
+        qss_light = theme.stylesheet(theme.palette(theme.LIGHT))
+        self.assertIn("QFrame#DrawToolbar", qss_dark)
+        self.assertIn("border-radius: 0px;", qss_dark)
+        self.assertIn("background: #F4F2EC;", qss_light)
+        self.assertIn("background: #EFECE6;", qss_light)
+        self.assertIn("QToolButton#DrawZoomBtn", qss_dark)
 
     def test_switching_from_highlighter_to_pen_and_other_tools(self) -> None:
         v = self.view
