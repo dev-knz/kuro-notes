@@ -209,6 +209,7 @@ class MainWindow(QMainWindow):
         pane.drawingSaveFailed.connect(self._on_drawing_save_failed)
         pane.pageCountMismatch.connect(self._on_page_count_mismatch)
         pane.createFlashcardRequested.connect(self._on_pane_create_flashcard)
+        pane.createFlashcardImageRequested.connect(self._on_pane_create_flashcard_image)
         if pane.is_secondary:
             pane.closeRequested.connect(self.close_split_view)
 
@@ -695,11 +696,26 @@ class MainWindow(QMainWindow):
             source_page=page_1based if page_1based > 0 else None,
         )
 
+    def _on_pane_create_flashcard_image(
+        self,
+        pane: DocumentPane,
+        selected_image,
+        page_1based: int,
+    ) -> None:
+        self.set_active_pane(pane)
+        self.open_quick_flashcard_modal(
+            pane=pane,
+            selected_text="",
+            selected_image=selected_image,
+            source_page=page_1based if page_1based > 0 else None,
+        )
+
     def open_quick_flashcard_modal(
         self,
         pane: DocumentPane | None = None,
         *,
         selected_text: str | None = None,
+        selected_image=None,
         source_page: int | None = None,
     ) -> None:
         """Abre o modal rápido de criação de flashcard sem sair do documento aberto."""
@@ -713,22 +729,43 @@ class MainWindow(QMainWindow):
             and target.current is not None
             and target.is_drawing()
             and target.is_initialized
-            and storage.is_paged_document(target.current)
         ):
             resolved_page = target.drawing_view.current_page_1based()
+
+        if selected_image is not None:
+            self._present_quick_flashcard_modal(
+                selected_text=selected_text or "",
+                selected_image=selected_image,
+                source_path=rel_path,
+                source_page=resolved_page,
+            )
+            return
 
         if selected_text is not None:
             self._present_quick_flashcard_modal(
                 selected_text=selected_text,
+                selected_image=None,
                 source_path=rel_path,
                 source_page=resolved_page,
             )
             return
 
         if target.is_drawing() and target.is_initialized:
+            if target.drawing_view.canvas.has_stroke_selection:
+                crop = target.drawing_view.selected_strokes_image(transparent=False)
+                if not crop.isNull():
+                    sel_page = target.drawing_view.canvas.selection_page_1based()
+                    self._present_quick_flashcard_modal(
+                        selected_text="",
+                        selected_image=crop,
+                        source_path=rel_path,
+                        source_page=sel_page if sel_page is not None else resolved_page,
+                    )
+                    return
             extracted = target.drawing_view.selected_text()
             self._present_quick_flashcard_modal(
                 selected_text=extracted,
+                selected_image=None,
                 source_path=rel_path,
                 source_page=resolved_page,
             )
@@ -742,6 +779,7 @@ class MainWindow(QMainWindow):
             target.editor.get_selected_text(
                 lambda text: self._present_quick_flashcard_modal(
                     selected_text=text or "",
+                    selected_image=None,
                     source_path=rel_path,
                     source_page=resolved_page,
                 )
@@ -750,6 +788,7 @@ class MainWindow(QMainWindow):
 
         self._present_quick_flashcard_modal(
             selected_text="",
+            selected_image=None,
             source_path=rel_path,
             source_page=resolved_page,
         )
@@ -758,6 +797,7 @@ class MainWindow(QMainWindow):
         self,
         *,
         selected_text: str,
+        selected_image=None,
         source_path: str,
         source_page: int | None,
     ) -> None:
@@ -814,6 +854,7 @@ class MainWindow(QMainWindow):
             selected_deck_id=suggested_deck.id if suggested_deck is not None else None,
             initial_front="",
             initial_back=(selected_text or "").strip(),
+            initial_back_image=selected_image,
             source_path=source_path,
             source_page=source_page,
             source_label=source_label,

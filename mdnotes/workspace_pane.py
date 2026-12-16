@@ -55,7 +55,8 @@ class DocumentPane(QFrame):
     drawingSaved = Signal(object, Path, str)
     drawingSaveFailed = Signal(object, str)
     pageCountMismatch = Signal(object, int, int)
-    createFlashcardRequested = Signal(object, str, int)  # (pane, selected_text, page_1based)
+    createFlashcardRequested = Signal(object, str, int)         # (pane, selected_text, page_1based)
+    createFlashcardImageRequested = Signal(object, object, int)  # (pane, QImage, page_1based)
 
     def __init__(
         self,
@@ -230,6 +231,10 @@ class DocumentPane(QFrame):
         if hasattr(drawing_view, "createFlashcardRequested"):
             drawing_view.createFlashcardRequested.connect(
                 lambda text, page: self.createFlashcardRequested.emit(self, text, page)
+            )
+        if hasattr(drawing_view, "createFlashcardImageRequested"):
+            drawing_view.createFlashcardImageRequested.connect(
+                lambda img, page: self.createFlashcardImageRequested.emit(self, img, page)
             )
 
         for target_widget in (editor, drawing_view):

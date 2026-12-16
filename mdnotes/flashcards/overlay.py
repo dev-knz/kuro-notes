@@ -1633,6 +1633,8 @@ class FlashcardModalOverlay(QWidget):
         selected_deck_id: int | None = None,
         initial_front: str = "",
         initial_back: str = "",
+        initial_front_image: str | Path | QImage | None = None,
+        initial_back_image: str | Path | QImage | None = None,
         source_path: str = "",
         source_page: int | None = None,
         source_label: str = "",
@@ -1641,7 +1643,7 @@ class FlashcardModalOverlay(QWidget):
         on_submit: Callable[[int, str, str, str, str, str, str, int | None], str | None],
         on_cancel: Callable[[], None] | None = None,
     ) -> None:
-        """Abre o modal rápido de criação de flashcard a partir de uma nota ou PDF."""
+        """Abre o modal rápido de criação de flashcard a partir de uma nota, desenho ou PDF."""
         self._clear_callbacks()
         self._card_quick_submit_cb = on_submit
         self._quick_create_deck_cb = on_create_deck
@@ -1668,8 +1670,8 @@ class FlashcardModalOverlay(QWidget):
         self.front_edit.setPlainText(initial_front)
         self.back_edit.setPlainText(initial_back)
         self.tags_edit.setText("")
-        self.set_side_image("front", None)
-        self.set_side_image("back", None)
+        self.set_side_image("front", initial_front_image)
+        self.set_side_image("back", initial_back_image)
 
         if self._source_path_pending:
             label_suffix = f" ({source_label})" if source_label else ""
@@ -1684,10 +1686,12 @@ class FlashcardModalOverlay(QWidget):
         self.card_error_label.hide()
         self.card_save_btn.setText("Criar card")
 
+        has_front_prefill = bool(initial_front) or self.has_side_image("front")
+        has_back_prefill = bool(initial_back) or self.has_side_image("back")
         focus_widget: QWidget = (
             self.quick_deck_input
             if (can_create_deck and not decks)
-            else (self.back_edit if (initial_front and not initial_back) else self.front_edit)
+            else (self.back_edit if (has_front_prefill and not has_back_prefill) else self.front_edit)
         )
         self._open_page(self._PAGE_CARD, "Criar flashcard", focus_widget)
 
