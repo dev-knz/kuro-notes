@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QPointF, QRectF, Qt, QTimer, Signal
@@ -197,6 +198,33 @@ def build_pen_cursor(
     return QCursor(Qt.CursorShape.CrossCursor)
 
 
+@dataclass
+class CanvasSceneSnapshot:
+    """Instantâneo hidratado da cena QGraphicsScene e viewport para troca instantânea de abas."""
+
+    scene: QGraphicsScene
+    pages: list[PageItem]
+    pages_by_id: dict[str, PageItem]
+    items: dict[str, StrokeItem]
+    stroke_page: dict[str, str]
+    page_strokes: dict[str, set[str]]
+    image_items: dict[str, CanvasImageItem]
+    image_page: dict[str, str]
+    stroke_seq: int
+    background: str
+    background_color: str | None
+    grid_spacing: int | None
+    mode: str
+    base_dir: Path | None
+    content_bottom: float
+    zoom_scale: float
+    manual_zoom: bool
+    h_scroll: int
+    v_scroll: int
+    center_scene: QPointF | None
+    current_page_index: int
+
+
 class DrawingCanvas(QGraphicsView):
     """Caderno vetorial multipágina (folhas em branco/pautadas + PDF), com caneta sensível à pressão, imagens, pan e zoom."""
 
@@ -237,6 +265,7 @@ class DrawingCanvas(QGraphicsView):
         self.setOptimizationFlag(QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing, True)
         self._manual_zoom = False
         self._left_dock_padding: float = 0.0
+        self._batch_loading: bool = False
 
         self.uses_opengl = False
         if use_opengl:
@@ -1264,7 +1293,8 @@ class DrawingCanvas(QGraphicsView):
             return
         if len(self._pages) == 1 and not pi.is_pdf and local_bottom + 120.0 > pi.page.height:
             pi.set_height(max(pi.page.height + 600.0, local_bottom + 240.0))
-            self._relayout_pages()
+            if not self._batch_loading:
+                self._relayout_pages()
 
     def add_stroke(self, stroke: Stroke, page_id: str | None = None) -> StrokeItem:
         """Insere um traço já pronto na página especificada (carregamento, desfazer/refazer). Não emite sinais."""
@@ -1488,61 +1518,216 @@ class DrawingCanvas(QGraphicsView):
         super().closeEvent(event)
 
     def load_document(self, doc: Drawing) -> None:
-        """Carrega um caderno `Drawing` multipágina (páginas em branco e/ou PDF)."""
-        self.clear_strokes(reset_pages=False)
-        self._background = doc.background if doc.background in BACKGROUNDS else DEFAULT_BACKGROUND
-        self._background_color = normalize_background_color(doc.background_color)
-        self._grid_spacing = normalize_grid_spacing(doc.grid_spacing)
-        pages = doc.pages if doc.pages else [
-            DrawingPage(
-                page_id="page-1",
-                type=PAGE_TYPE_BLANK,
-                width=PAGE_WIDTH,
-                height=DEFAULT_BLANK_PAGE_HEIGHT,
-                background_color=self._background_color,
-                strokes=list(doc.strokes),
-                images=list(doc.images),
+        """Carrega um caderno `Drawing` multipágina em lote, evitando repaints intermediários."""
+        vp = self.viewport()
+        prev_updates = self.updatesEnabled()
+        prev_vp_updates = vp.updatesEnabled() if vp is not None else True
+        prev_canvas_blocked = self.blockSignals(True)
+        prev_scene_blocked = self._scene.blockSignals(True)
+        self._batch_loading = True
+        self.setUpdatesEnabled(False)
+        if vp is not None:
+            vp.setUpdatesEnabled(False)
+        try:
+            self.clear_strokes(reset_pages=False)
+            self._background = doc.background if doc.background in BACKGROUNDS else DEFAULT_BACKGROUND
+            self._background_color = normalize_background_color(doc.background_color)
+            self._grid_spacing = normalize_grid_spacing(doc.grid_spacing)
+            pages = doc.pages if doc.pages else [
+                DrawingPage(
+                    page_id="page-1",
+                    type=PAGE_TYPE_BLANK,
+                    width=PAGE_WIDTH,
+                    height=DEFAULT_BLANK_PAGE_HEIGHT,
+                    background_color=self._background_color,
+                    strokes=list(doc.strokes),
+                    images=list(doc.images),
+                )
+            ]
+            self._mode = (
+                MODE_INFINITE
+                if (doc.mode == MODE_INFINITE and len(pages) == 1 and pages[0].type != PAGE_TYPE_PDF)
+                else MODE_PAGED
             )
-        ]
-        self._mode = (
-            MODE_INFINITE
-            if (doc.mode == MODE_INFINITE and len(pages) == 1 and pages[0].type != PAGE_TYPE_PDF)
-            else MODE_PAGED
-        )
-        # Se o documento não tiver background_color no topo mas a 1ª página blank tiver, adota como padrão do caderno
-        if self._background_color is None:
+            # Se o documento não tiver background_color no topo mas a 1ª página blank tiver, adota como padrão do caderno
+            if self._background_color is None:
+                for page in pages:
+                    if page.type != PAGE_TYPE_PDF and page.background_color:
+                        self._background_color = normalize_background_color(page.background_color)
+                        break
             for page in pages:
-                if page.type != PAGE_TYPE_PDF and page.background_color:
-                    self._background_color = normalize_background_color(page.background_color)
-                    break
-        for page in pages:
-            meta = DrawingPage(
-                page_id=page.page_id,
-                type=page.type,
-                pdf_path=page.pdf_path,
-                pdf_page_index=page.pdf_page_index,
-                width=page.width,
-                height=page.height,
-                background=page.background,
-                background_color=None if page.type == PAGE_TYPE_PDF else normalize_background_color(page.background_color),
-                grid_spacing=(
-                    None
-                    if (page.type == PAGE_TYPE_PDF or page.grid_spacing is None)
-                    else normalize_grid_spacing(page.grid_spacing)
-                ),
-            )
-            pi = self._make_page_item(meta)
-            self._scene.addItem(pi)
-            self._pages.append(pi)
-            self._pages_by_id[meta.page_id] = pi
-            self._page_strokes.setdefault(meta.page_id, set())
-            for img in page.images:
-                self.add_image(img, page_id=meta.page_id)
-            for st in page.strokes:
-                self.add_stroke(st, page_id=meta.page_id)
-        self._relayout_pages()
+                meta = DrawingPage(
+                    page_id=page.page_id,
+                    type=page.type,
+                    pdf_path=page.pdf_path,
+                    pdf_page_index=page.pdf_page_index,
+                    width=page.width,
+                    height=page.height,
+                    background=page.background,
+                    background_color=None if page.type == PAGE_TYPE_PDF else normalize_background_color(page.background_color),
+                    grid_spacing=(
+                        None
+                        if (page.type == PAGE_TYPE_PDF or page.grid_spacing is None)
+                        else normalize_grid_spacing(page.grid_spacing)
+                    ),
+                )
+                pi = self._make_page_item(meta)
+                self._scene.addItem(pi)
+                self._pages.append(pi)
+                self._pages_by_id[meta.page_id] = pi
+                self._page_strokes.setdefault(meta.page_id, set())
+                for img in page.images:
+                    self.add_image(img, page_id=meta.page_id)
+                for st in page.strokes:
+                    self.add_stroke(st, page_id=meta.page_id)
+            self._relayout_pages()
+        finally:
+            self._batch_loading = False
+            self._scene.blockSignals(prev_scene_blocked)
+            self.blockSignals(prev_canvas_blocked)
+            if vp is not None:
+                vp.setUpdatesEnabled(prev_vp_updates)
+            self.setUpdatesEnabled(prev_updates)
         self.resetCachedContent()
-        self.viewport().update()
+        if vp is not None:
+            vp.update()
+
+    def _clear_transient_overlays(self) -> None:
+        """Limpa seleções, overlays e timers transitórios sem destruir os itens da cena."""
+        self._hold_timer.stop()
+        self._stop_snap_pulse()
+        self.clear_laser()
+        self.clear_search_highlights()
+        self.clear_pdf_text_selection()
+        if self._selected_stroke_ids or self._selection_box is not None or self._lasso_path_item is not None:
+            self.clear_stroke_selection()
+        if self._space_guide is not None:
+            if self._space_guide.scene() is self._scene:
+                self._scene.removeItem(self._space_guide)
+            self._space_guide = None
+        if self._current is not None and self._current.scene() is self._scene:
+            self._scene.removeItem(self._current)
+        self._current = None
+        self._active_page = None
+        self._one_euro = None
+        self._width_modulator = None
+        self._raw_points = []
+        self._hold_anchor_vp = None
+        self._last_local_pos = None
+        self._snapped_shape = None
+        self._snap_grab_pos = None
+        self._selected_image_id = None
+        self._img_drag_mode = None
+        self._img_drag_orig_rect = None
+        self._space_page = None
+        self._space_affected_ids = []
+
+    def detach_scene_snapshot(self) -> CanvasSceneSnapshot:
+        """Destaca a cena atual já hidratada em O(1) para reuso no cache LRU de abas."""
+        self._clear_transient_overlays()
+        hbar = self.horizontalScrollBar()
+        vbar = self.verticalScrollBar()
+        snap = CanvasSceneSnapshot(
+            scene=self._scene,
+            pages=self._pages,
+            pages_by_id=self._pages_by_id,
+            items=self._items,
+            stroke_page=self._stroke_page,
+            page_strokes=self._page_strokes,
+            image_items=self._image_items,
+            image_page=self._image_page,
+            stroke_seq=self._stroke_seq,
+            background=self._background,
+            background_color=self._background_color,
+            grid_spacing=self._grid_spacing,
+            mode=self._mode,
+            base_dir=self._base_dir,
+            content_bottom=self._content_bottom,
+            zoom_scale=float(self.scale_factor),
+            manual_zoom=bool(self._manual_zoom),
+            h_scroll=int(hbar.value()) if hbar is not None else 0,
+            v_scroll=int(vbar.value()) if vbar is not None else 0,
+            center_scene=self.visible_center_scene() if self._mode == MODE_INFINITE else None,
+            current_page_index=int(self.current_page_index) if self._pages else 0,
+        )
+        self._scene = QGraphicsScene(self)
+        self.setScene(self._scene)
+        self._pages = []
+        self._pages_by_id = {}
+        self._items = {}
+        self._stroke_page = {}
+        self._page_strokes = {}
+        self._image_items = {}
+        self._image_page = {}
+        self._stroke_seq = 0
+        self._last_erased_pages.clear()
+        self._last_removed_image_page = None
+        self._content_bottom = 0.0
+        return snap
+
+    def restore_scene_snapshot(self, snap: CanvasSceneSnapshot) -> None:
+        """Restaura uma cena previamente hidratada em O(1), preservando zoom e scroll."""
+        vp = self.viewport()
+        prev_updates = self.updatesEnabled()
+        prev_vp_updates = vp.updatesEnabled() if vp is not None else True
+        prev_canvas_blocked = self.blockSignals(True)
+        self.setUpdatesEnabled(False)
+        if vp is not None:
+            vp.setUpdatesEnabled(False)
+        try:
+            self._clear_transient_overlays()
+            old_scene = self._scene
+            old_scene.clear()
+
+            self._scene = snap.scene
+            self.setScene(self._scene)
+            old_scene.deleteLater()
+
+            self._pages = snap.pages
+            self._pages_by_id = snap.pages_by_id
+            self._items = snap.items
+            self._stroke_page = snap.stroke_page
+            self._page_strokes = snap.page_strokes
+            self._image_items = snap.image_items
+            self._image_page = snap.image_page
+            self._stroke_seq = snap.stroke_seq
+            self._background = snap.background
+            self._background_color = snap.background_color
+            self._grid_spacing = snap.grid_spacing
+            self._mode = snap.mode
+            self._base_dir = snap.base_dir
+            self._content_bottom = snap.content_bottom
+            self._manual_zoom = snap.manual_zoom
+            self._last_erased_pages.clear()
+            self._last_removed_image_page = None
+
+            self.set_zoom_scale(snap.zoom_scale)
+            if snap.mode == MODE_INFINITE and snap.center_scene is not None:
+                self.centerOn(snap.center_scene)
+            else:
+                hbar = self.horizontalScrollBar()
+                vbar = self.verticalScrollBar()
+                if hbar is not None:
+                    hbar.setValue(snap.h_scroll)
+                if vbar is not None:
+                    vbar.setValue(snap.v_scroll)
+        finally:
+            self.blockSignals(prev_canvas_blocked)
+            if vp is not None:
+                vp.setUpdatesEnabled(prev_vp_updates)
+            self.setUpdatesEnabled(prev_updates)
+        self.resetCachedContent()
+        if vp is not None:
+            vp.update()
+
+    @staticmethod
+    def dispose_scene_snapshot(snap: CanvasSceneSnapshot) -> None:
+        """Libera explicitamente a cena de uma entrada removida do cache LRU."""
+        try:
+            snap.scene.clear()
+            snap.scene.deleteLater()
+        except RuntimeError:
+            pass
 
     def load(
         self,
