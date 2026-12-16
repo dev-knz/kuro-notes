@@ -397,6 +397,14 @@ QFrame#DocumentPane[splitOpen="true"][active="true"] {{
 QFrame#DocumentPane[splitOpen="true"][active="false"] {{
     border-top: 2px solid transparent;
 }}
+QFrame#TopBarDivider {{
+    background: {'#2E3340' if is_dark else '#DCD9D0'};
+    border: none;
+}}
+QWidget#InlineTabHost {{
+    background: transparent;
+    border: none;
+}}
 QFrame#PaneHeader {{
     background: {'#1B1E25' if is_dark else '#EFECE6'};
     border: none;
@@ -413,6 +421,10 @@ QFrame#DocumentTab {{
     border-top-left-radius: 8px;
     border-top-right-radius: 8px;
 }}
+QWidget#DocumentTabBar[inline="true"] QFrame#DocumentTab {{
+    border: 1px solid transparent;
+    border-radius: 7px;
+}}
 QFrame#DocumentTab[hovered="true"][active="false"] {{
     background: {'#242833' if is_dark else '#E6E3DB'};
 }}
@@ -421,6 +433,11 @@ QFrame#DocumentTab[active="true"] {{
     border: 1px solid {'#333846' if is_dark else '#DCD9D0'};
     border-top: 2px solid {settings_accent};
     border-bottom: none;
+}}
+QWidget#DocumentTabBar[inline="true"] QFrame#DocumentTab[active="true"] {{
+    background: {'#252932' if is_dark else '#FFFFFF'};
+    border: 1px solid {'#333846' if is_dark else '#DCD9D0'};
+    border-top: 2px solid {settings_accent};
 }}
 QFrame#DocumentPane[splitOpen="true"][active="false"] QFrame#DocumentTab[active="true"] {{
     border-top: 2px solid {'#333846' if is_dark else '#DCD9D0'};

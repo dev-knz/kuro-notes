@@ -385,7 +385,6 @@ class MainWindow(QMainWindow):
         editor_tools_layout = QHBoxLayout(self.editor_topbar_tools)
         editor_tools_layout.setContentsMargins(4, 0, 0, 0)
         editor_tools_layout.setSpacing(6)
-        editor_tools_layout.addStretch(1)
         editor_tools_layout.addWidget(self.stats_label)
         editor_tools_layout.addWidget(self.create_card_btn)
         editor_tools_layout.addWidget(self.toc_btn)
@@ -394,19 +393,34 @@ class MainWindow(QMainWindow):
         editor_tools_layout.addWidget(self.split_btn)
         editor_tools_layout.addWidget(self.find_bar)
 
+        self.topbar_tabs_divider = QFrame()
+        self.topbar_tabs_divider.setObjectName("TopBarDivider")
+        self.topbar_tabs_divider.setFixedSize(1, 20)
+
+        self.inline_tab_host = QWidget()
+        self.inline_tab_host.setObjectName("InlineTabHost")
+        self.inline_tab_host.setMinimumWidth(0)
+        self.inline_tab_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.inline_tab_host.setFixedHeight(34)
+        self._inline_tab_layout = QHBoxLayout(self.inline_tab_host)
+        self._inline_tab_layout.setContentsMargins(0, 0, 0, 0)
+        self._inline_tab_layout.setSpacing(0)
+
         self.topbar_spacer = QWidget()
         self.topbar_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.topbar_spacer.hide()
 
-        topbar = QFrame()
-        topbar.setObjectName("TopBar")
-        top_layout = QHBoxLayout(topbar)
-        top_layout.setContentsMargins(10, 6, 12, 6)
+        self.topbar = QFrame()
+        self.topbar.setObjectName("TopBar")
+        top_layout = QHBoxLayout(self.topbar)
+        top_layout.setContentsMargins(10, 5, 12, 5)
         top_layout.setSpacing(8)
         top_layout.addWidget(self.toggle_btn)
         top_layout.addWidget(self.view_tab_bar)
-        top_layout.addWidget(self.editor_topbar_tools, 1)
+        top_layout.addWidget(self.topbar_tabs_divider)
+        top_layout.addWidget(self.inline_tab_host, 1)
         top_layout.addWidget(self.topbar_spacer, 1)
+        top_layout.addWidget(self.editor_topbar_tools, 0)
         top_layout.addWidget(self.right_toggle_btn)
 
         # Área principal de documentos com suporte a Tela Dividida (QSplitter horizontal)
@@ -428,6 +442,7 @@ class MainWindow(QMainWindow):
         self.active_pane: DocumentPane = self.left_pane
         self._connect_pane(self.left_pane)
         self._connect_pane(self.right_pane)
+        self._sync_document_tab_bar_host()
 
         # Referências diretas ao painel primário (compatibilidade)
         self.editor = self.left_pane.editor
@@ -470,7 +485,7 @@ class MainWindow(QMainWindow):
         center_layout = QVBoxLayout(center)
         center_layout.setContentsMargins(0, 0, 0, 0)
         center_layout.setSpacing(0)
-        center_layout.addWidget(topbar)
+        center_layout.addWidget(self.topbar)
         center_layout.addWidget(self.central_stack, 1)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -611,9 +626,39 @@ class MainWindow(QMainWindow):
             self.central_stack.setCurrentWidget(self.flashcards_view)
 
         self.editor_topbar_tools.setVisible(is_notes)
-        self.topbar_spacer.setVisible(not is_notes)
+        self._sync_document_tab_bar_host()
         self._update_surface_controls()
         self._update_toggle_icon()
+
+    def _sync_document_tab_bar_host(self) -> None:
+        """Posiciona a DocumentTabBar inline na TopBar em painel único (Notas) ou nos painéis no Split View."""
+        is_notes = self._active_tab == TAB_NOTES
+        inline_active = is_notes and not self.is_split_open
+
+        if inline_active:
+            self.left_pane.detach_tab_bar_from_header()
+            if self.left_pane.tab_bar.parent() is not self.inline_tab_host:
+                self.left_pane.tab_bar.setParent(self.inline_tab_host)
+                self._inline_tab_layout.addWidget(self.left_pane.tab_bar, 1)
+            self.left_pane.tab_bar.set_inline_mode(True)
+            self.left_pane.tab_bar.show()
+            self.topbar_tabs_divider.show()
+            self.inline_tab_host.show()
+            self.topbar_spacer.hide()
+            return
+
+        if self.left_pane.tab_bar.parent() is self.inline_tab_host:
+            self._inline_tab_layout.removeWidget(self.left_pane.tab_bar)
+        self.topbar_tabs_divider.hide()
+        self.inline_tab_host.hide()
+        self.topbar_spacer.show()
+
+        if self.is_split_open:
+            self.left_pane.attach_tab_bar_to_header()
+            self.right_pane.attach_tab_bar_to_header()
+        else:
+            self.left_pane.detach_tab_bar_from_header()
+            self.left_pane.tab_bar.hide()
 
     def _current_is_drawing(self, pane: DocumentPane | None = None) -> bool:
         target = pane if pane is not None else self.active_pane
@@ -1117,6 +1162,7 @@ class MainWindow(QMainWindow):
             self.right_pane.show()
             self.left_pane.set_split_open(True)
             self.right_pane.set_split_open(True)
+            self._sync_document_tab_bar_host()
             self._apply_equal_split_sizes()
             self._update_split_button()
 
@@ -1177,6 +1223,7 @@ class MainWindow(QMainWindow):
 
             self.left_pane.set_split_open(False)
             self.right_pane.set_split_open(False)
+            self._sync_document_tab_bar_host()
             self.active_pane = self.left_pane
             self.left_pane.set_active(True)
             self.right_pane.set_active(False)
@@ -1881,6 +1928,7 @@ class MainWindow(QMainWindow):
             self.left_pane.set_read_only(False)
             self.left_pane.set_split_open(False)
             self.right_pane.set_split_open(False)
+            self._sync_document_tab_bar_host()
             self.active_pane = self.left_pane
             self.left_pane.set_active(True)
             self.right_pane.set_active(False)
@@ -1944,6 +1992,7 @@ class MainWindow(QMainWindow):
                 self.right_pane.show()
                 self.left_pane.set_split_open(True)
                 self.right_pane.set_split_open(True)
+                self._sync_document_tab_bar_host()
                 self._apply_equal_split_sizes()
                 self._update_split_button()
                 for p in right_tabs:
