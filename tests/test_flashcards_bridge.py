@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -119,11 +120,10 @@ def _make_sample_pdf(pdf_path: Path, pages_text: list[str]) -> Path:
 
 class DeckMatchingAndStoreTests(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(tempfile.mkdtemp(prefix="tae-bridge-store-")).resolve()
 
     def tearDown(self) -> None:
-        self._tmp.cleanup()
+        shutil.rmtree(self.root, ignore_errors=True)
 
     def test_suggest_deck_matches_folder_and_note_titles(self) -> None:
         decks = [
@@ -258,8 +258,7 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(tempfile.mkdtemp(prefix="tae-bridge-ui-")).resolve()
         self._settings_file = self.root / "test_settings.ini"
         self._windows: list[MainWindow] = []
 
@@ -271,7 +270,7 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self._app.processEvents()
         gc.collect()
-        self._tmp.cleanup()
+        shutil.rmtree(self.root, ignore_errors=True)
 
     def _make_window(self) -> MainWindow:
         settings = QSettings(str(self._settings_file), QSettings.Format.IniFormat)
@@ -389,7 +388,8 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         self._app.processEvents()
         self.assertFalse(overlay.is_open)
         self.assertEqual(win.active_tab, TAB_NOTES)
-        self.assertEqual(win.active_pane.current, note)
+        assert win.active_pane.current is not None
+        self.assertEqual(win.active_pane.current.resolve(), note.resolve())
         self.assertEqual(len(stub_editor.loaded), loads_before)
 
         # Verifica persistência + atualização imediata dos contadores em Flashcards e Calendário
@@ -456,7 +456,8 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         # Abre outra nota primeiro para confirmar navegação de volta
         win.open_note(other_md, focus=True)
         self._app.processEvents()
-        self.assertEqual(win.active_pane.current, other_md)
+        assert win.active_pane.current is not None
+        self.assertEqual(win.active_pane.current.resolve(), other_md.resolve())
 
         # Estuda o baralho: primeiro card (c_md) mostra link para a nota Markdown
         win.open_flashcard_deck_study(deck.id)
@@ -472,7 +473,8 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         win.flashcards_view.source_link_btn.click()
         self._app.processEvents()
         self.assertEqual(win.active_tab, TAB_NOTES)
-        self.assertEqual(win.active_pane.current, note_md)
+        assert win.active_pane.current is not None
+        self.assertEqual(win.active_pane.current.resolve(), note_md.resolve())
 
         # Volta ao estudo, avalia c_md para avançar para c_pdf (página 4)
         win.set_active_tab(TAB_FLASHCARDS)
@@ -502,7 +504,8 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         win.flashcards_view.source_link_btn.click()
         self._app.processEvents()
         self.assertEqual(win.active_tab, TAB_NOTES)
-        self.assertEqual(win.active_pane.current, pdf_file)
+        assert win.active_pane.current is not None
+        self.assertEqual(win.active_pane.current.resolve(), pdf_file.resolve())
         self.assertEqual(win.active_pane.drawing_view.canvas.current_page_index, 3)
 
         # Avança para c_plain (sem source_path) e confirma botão oculto

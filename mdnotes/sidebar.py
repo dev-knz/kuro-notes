@@ -749,12 +749,24 @@ class Sidebar(QFrame):
         color = self._palette.muted if self._palette else "#8f8e8a"
         return icons.icon(name, color)
 
+    @staticmethod
+    def _resolved_path(path: Path) -> Path:
+        try:
+            return path.resolve()
+        except OSError:
+            return path
+
     def _item_for(self, path: Path) -> QTreeWidgetItem | None:
+        target = self._resolved_path(path)
+
         def walk(parent: QTreeWidgetItem) -> QTreeWidgetItem | None:
             for i in range(parent.childCount()):
                 child = parent.child(i)
-                if Path(child.data(0, PATH_ROLE)) == path:
-                    return child
+                raw = child.data(0, PATH_ROLE)
+                if raw is not None:
+                    child_path = Path(raw)
+                    if child_path == path or self._resolved_path(child_path) == target:
+                        return child
                 found = walk(child)
                 if found is not None:
                     return found

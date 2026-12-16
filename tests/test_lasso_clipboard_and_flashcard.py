@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,8 +94,7 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(tempfile.mkdtemp(prefix="tae-lasso-")).resolve()
         self._settings_file = self.root / "test_settings.ini"
         self._views: list[DrawingView] = []
         self._windows: list[MainWindow] = []
@@ -115,7 +115,7 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self._app.processEvents()
         gc.collect()
-        self._tmp.cleanup()
+        shutil.rmtree(self.root, ignore_errors=True)
 
     def _make_drawing_view(self, path: Path) -> DrawingView:
         settings = QSettings(str(self._settings_file), QSettings.Format.IniFormat)
@@ -336,7 +336,8 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         win.flashcards_view.source_link_btn.click()
         self._app.processEvents()
         self.assertEqual(win.active_tab, TAB_NOTES)
-        self.assertEqual(win.active_pane.current, drawing_path)
+        assert win.active_pane.current is not None
+        self.assertEqual(win.active_pane.current.resolve(), drawing_path.resolve())
         self.assertEqual(win.active_pane.drawing_view.canvas.current_page_index, 1)
 
 

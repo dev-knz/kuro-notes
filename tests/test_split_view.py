@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -149,8 +150,7 @@ class SplitViewTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
+        self.root = Path(tempfile.mkdtemp(prefix="tae-split-")).resolve()
         self.workspace = self.root / "ws"
         self.workspace.mkdir()
         self._windows: list[window_mod.MainWindow] = []
@@ -174,7 +174,7 @@ class SplitViewTests(unittest.TestCase):
             except RuntimeError:
                 pass
         self._app.processEvents()
-        self._tmp.cleanup()
+        shutil.rmtree(self.root, ignore_errors=True)
 
     def _make_window(self, ini_name: str = "split.ini") -> window_mod.MainWindow:
         settings = QSettings(str(self.root / ini_name), QSettings.Format.IniFormat)
@@ -233,8 +233,9 @@ class SplitViewTests(unittest.TestCase):
         self.assertTrue(win.is_split_open)
         self.assertFalse(win.right_pane.isHidden())
         self.assertTrue(win.split_btn.isChecked())
-        self.assertEqual(win.left_pane.current, nota_a)
-        self.assertEqual(win.right_pane.current, nota_a)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), nota_a.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), nota_a.resolve())
         self.assertIs(win.active_pane, win.right_pane)
         self.assertTrue(win.right_pane.property("splitOpen"))
         self.assertTrue(win.left_pane.property("splitOpen"))
@@ -277,14 +278,14 @@ class SplitViewTests(unittest.TestCase):
         self._app.processEvents()
 
         # Menu de contexto em pasta NÃO deve oferecer "Abrir ao lado"
-        sub_item = win.sidebar._item_for(sub)
+        sub_item = win.sidebar._item_for(sub.resolve())
         self.assertIsNotNone(sub_item)
         sub_rect = win.sidebar.tree.visualItemRect(sub_item)
         sub_menu = win.sidebar._build_context_menu(sub_rect.center())
         self.assertNotIn("Abrir ao lado", [a.text() for a in sub_menu.actions()])
 
         # Menu de contexto em arquivo oferece "Abrir ao lado" e abre NotaB no painel direito
-        item_b = win.sidebar._item_for(nota_b)
+        item_b = win.sidebar._item_for(nota_b.resolve())
         self.assertIsNotNone(item_b)
         rect_b = win.sidebar.tree.visualItemRect(item_b)
         menu_b = win.sidebar._build_context_menu(rect_b.center())
@@ -298,8 +299,9 @@ class SplitViewTests(unittest.TestCase):
         self._app.processEvents()
 
         self.assertTrue(win.is_split_open)
-        self.assertEqual(win.left_pane.current, nota_a)
-        self.assertEqual(win.right_pane.current, nota_b)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), nota_a.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), nota_b.resolve())
         self.assertIs(win.active_pane, win.right_pane)
         sizes = win.workspace_splitter.sizes()
         self.assertGreater(sizes[0], 0)
@@ -324,8 +326,9 @@ class SplitViewTests(unittest.TestCase):
         self.assertIs(win.active_pane, win.right_pane)
         win.sidebar.noteActivated.emit(nota_c)
         self._app.processEvents()
-        self.assertEqual(win.left_pane.current, nota_a)
-        self.assertEqual(win.right_pane.current, nota_c)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), nota_a.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), nota_c.resolve())
 
         # Alterna foco para o painel esquerdo -> indicador visual e título acompanham
         win.left_pane.activated.emit(win.left_pane)
@@ -338,8 +341,9 @@ class SplitViewTests(unittest.TestCase):
         # Clicar em NotaB na barra lateral agora abre no painel esquerdo sem afetar o direito
         win.sidebar.noteActivated.emit(nota_b)
         self._app.processEvents()
-        self.assertEqual(win.left_pane.current, nota_b)
-        self.assertEqual(win.right_pane.current, nota_c)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), nota_b.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), nota_c.resolve())
 
     def test_independent_editing_saving_and_zoom_for_notes_drawings_and_pdf(self) -> None:
         import pymupdf
@@ -382,8 +386,9 @@ class SplitViewTests(unittest.TestCase):
         win.set_active_pane(win.right_pane)
         win.open_note(pdf_c)
         self._app.processEvents()
-        self.assertEqual(win.left_pane.current, nota_a)
-        self.assertEqual(win.right_pane.current, pdf_c)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), nota_a.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), pdf_c.resolve())
         self.assertTrue(win.right_pane.is_drawing())
         self.assertEqual(win.right_pane.drawing_view.canvas.page_count, 2)
 
@@ -412,8 +417,9 @@ class SplitViewTests(unittest.TestCase):
         win.open_split_view()  # duplica Compartilhada no painel direito
         self._app.processEvents()
 
-        self.assertEqual(win.left_pane.current, shared)
-        self.assertEqual(win.right_pane.current, shared)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), shared.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), shared.resolve())
         # Painel original (esquerdo) permanece editável; duplicado (direito) fica em somente leitura
         self.assertFalse(win.left_pane.read_only)
         self.assertTrue(win.left_pane.read_only_badge.isHidden())
@@ -469,8 +475,9 @@ class SplitViewTests(unittest.TestCase):
         win.open_split_view()
         self._app.processEvents()
 
-        self.assertEqual(win.left_pane.current, shared_draw)
-        self.assertEqual(win.right_pane.current, shared_draw)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), shared_draw.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), shared_draw.resolve())
 
         # Painel esquerdo editável; painel direito somente leitura com ferramentas de desenho desabilitadas
         self.assertFalse(win.left_pane.read_only)
@@ -543,8 +550,9 @@ class SplitViewTests(unittest.TestCase):
         win.set_active_pane(win.left_pane)
         win.open_note(nota_b)
         self._app.processEvents()
-        self.assertEqual(win.left_pane.current, nota_b)
-        self.assertEqual(win.right_pane.current, nota_a)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), nota_b.resolve())
+        self.assertEqual(win.right_pane.current.resolve(), nota_a.resolve())
         self.assertFalse(win.left_pane.read_only)
         self.assertFalse(win.right_pane.read_only)
         self.assertTrue(win.right_pane.read_only_badge.isHidden())
@@ -623,7 +631,8 @@ class SplitViewTests(unittest.TestCase):
         self.assertTrue(win.right_pane.isHidden())
         self.assertEqual(storage.read_note(nota_b), "# B salvo ao fechar")
         self.assertIs(win.active_pane, win.left_pane)
-        self.assertEqual(win.left_pane.current, nota_a)
+        assert win.left_pane.current is not None
+        self.assertEqual(win.left_pane.current.resolve(), nota_a.resolve())
 
         # Também garante flush sem perda ao fechar um desenho com traço pendente no painel direito
         win.open_note_to_side(draw_c)
@@ -654,9 +663,10 @@ class SplitViewTests(unittest.TestCase):
         self._app.processEvents()
         renamed = self.workspace / "NotaBRenomeada.md"
         self.assertTrue(renamed.is_file())
-        self.assertEqual(win.right_pane.current, renamed)
+        assert win.left_pane.current is not None and win.right_pane.current is not None
+        self.assertEqual(win.right_pane.current.resolve(), renamed.resolve())
         self.assertEqual(win.right_pane.header_title.text(), "NotaBRenomeada")
-        self.assertEqual(win.left_pane.current, nota_a)
+        self.assertEqual(win.left_pane.current.resolve(), nota_a.resolve())
 
         # Clicar no cabeçalho do painel esquerdo ativa o painel esquerdo via eventFilter
         from PySide6.QtGui import QMouseEvent
