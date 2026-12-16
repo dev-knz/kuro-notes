@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path, PureWindowsPath
 
@@ -58,6 +59,7 @@ DEFAULT_SIDEBAR_WIDTH = 250
 DEFAULT_RIGHT_SIDEBAR_WIDTH = 270
 DEFAULT_FOLDER = Path.home() / "Notas"
 SECONDARY_VIEW_STATE_PREFIX = "drawing/view_state_secondary/"
+WORKSPACE_TABS_KEY = "workspaceTabs"
 
 TAB_NOTES = "notes"
 TAB_CALENDAR = "calendar"
@@ -94,6 +96,7 @@ class MainWindow(QMainWindow):
         self.pinned: set[Path] = self._load_pinned()
         self._closing = False
         self._closing_split = False
+        self._restoring_tabs = False
         self._sidebar_width = int(self.settings.value("sidebarWidth", DEFAULT_SIDEBAR_WIDTH))
         self._right_sidebar_width = int(
             self.settings.value("rightSidebarWidth", DEFAULT_RIGHT_SIDEBAR_WIDTH)
@@ -195,6 +198,8 @@ class MainWindow(QMainWindow):
 
     def _connect_pane(self, pane: DocumentPane) -> None:
         pane.activated.connect(self._on_pane_activated)
+        pane.tabSelected.connect(self._on_pane_tab_selected)
+        pane.tabCloseRequested.connect(self._on_pane_tab_close_requested)
         pane.renameRequested.connect(self._rename_pane)
         pane.saveRequested.connect(self._on_save_requested)
         pane.imagePasteRequested.connect(self._on_image_pasted)
@@ -374,11 +379,12 @@ class MainWindow(QMainWindow):
         find_layout.addWidget(self.find_close_btn)
 
         # Controles exclusivos da aba de Notas na barra superior
+        self.title_label.hide()
         self.editor_topbar_tools = QWidget()
         editor_tools_layout = QHBoxLayout(self.editor_topbar_tools)
         editor_tools_layout.setContentsMargins(4, 0, 0, 0)
         editor_tools_layout.setSpacing(6)
-        editor_tools_layout.addWidget(self.title_label, 1)
+        editor_tools_layout.addStretch(1)
         editor_tools_layout.addWidget(self.stats_label)
         editor_tools_layout.addWidget(self.create_card_btn)
         editor_tools_layout.addWidget(self.toc_btn)
@@ -501,6 +507,9 @@ class MainWindow(QMainWindow):
         sc("Ctrl+3", lambda: self.set_active_tab(TAB_FLASHCARDS))
         sc("Ctrl+Shift+C", self.toggle_calendar_tab)
         sc("Ctrl+\\", self.toggle_split_view)
+        sc("Ctrl+W", self._on_close_tab_shortcut)
+        sc("Ctrl+Tab", lambda: self.cycle_active_pane_tab(+1))
+        sc(["Ctrl+Shift+Tab", "Ctrl+Backtab"], lambda: self.cycle_active_pane_tab(-1))
         sc("Ctrl+Shift+B", self.toggle_sidebar)
         sc(["Ctrl+Shift+\\", "Ctrl+Alt+B"], self.toggle_right_sidebar)
         sc("Ctrl+Shift+T", self.focus_right_task_input)
@@ -1138,6 +1147,7 @@ class MainWindow(QMainWindow):
             else:
                 self.right_pane.set_read_only(False)
             self.right_pane.current = None
+            self.right_pane.tab_bar.clear()
             self.right_pane.last_disk_text = ""
             self.right_pane.editor_dirty = False
             self.right_pane.source_mode = False
@@ -1163,6 +1173,7 @@ class MainWindow(QMainWindow):
             self._sync_topbar_from_active_pane()
             self.sidebar.select(self.left_pane.current)
             self._sync_watcher()
+            self._save_workspace_tabs()
             self._focus_active_surface()
 
         self._flush_pane_then(self.right_pane, _finish_close)
@@ -1175,12 +1186,149 @@ class MainWindow(QMainWindow):
             self.open_split_view()
 
     # ------------------------------------------------------------------ #
+    # Barra de Abas por Painel e persistência de sessão                  #
+    # ------------------------------------------------------------------ #
+
+    def _on_pane_tab_selected(self, pane: DocumentPane, path: Path) -> None:
+        self.set_active_pane(pane, sync_sidebar=False)
+        self.open_note(path, focus=True, pane=pane)
+
+    def _on_pane_tab_close_requested(self, pane: DocumentPane, path: Path) -> None:
+        self.close_tab(pane, path)
+
+    def close_tab(self, pane: DocumentPane, path: Path) -> None:
+        """Fecha a aba `path` em `pane`, salvando alterações pendentes e ativando a vizinha."""
+        if pane.tab_bar.index_of(path) < 0:
+            return
+
+        if not self._same_file(pane.current, path):
+            pane.tab_bar.remove_tab(path)
+            self._save_workspace_tabs()
+            return
+
+        pane.open_request += 1
+        request = pane.open_request
+
+        def _do_close() -> None:
+            if request != pane.open_request:
+                return
+            next_path = pane.tab_bar.remove_tab(path)
+            while next_path is not None and not next_path.is_file():
+                next_path = pane.tab_bar.remove_tab(next_path)
+            if next_path is not None:
+                self._load(next_path, focus=(pane is self.active_pane), pane=pane)
+            else:
+                self._show_empty(pane=pane)
+            self._save_workspace_tabs()
+
+        self._flush_pane_then(pane, _do_close)
+
+    def close_active_tab(self, pane: DocumentPane | None = None) -> None:
+        target = pane if pane is not None else (self._focused_document_pane() or self.active_pane)
+        if target.current is not None:
+            self.close_tab(target, target.current)
+
+    def _on_close_tab_shortcut(self) -> None:
+        if self._active_tab != TAB_NOTES:
+            return
+        if self._modal_overlay.is_open or self._settings_overlay.is_open:
+            return
+        self.close_active_tab()
+
+    def cycle_active_pane_tab(self, step: int = 1) -> None:
+        """Alterna para a próxima aba (+1) ou anterior (-1) no painel focado/ativo."""
+        if self._active_tab != TAB_NOTES:
+            return
+        if self._modal_overlay.is_open or self._settings_overlay.is_open:
+            return
+        target = self._focused_document_pane() or self.active_pane
+        next_path = target.tab_bar.next_path(step)
+        if next_path is not None:
+            self.open_note(next_path, focus=True, pane=target)
+
+    def _workspace_tabs_store(self) -> dict[str, dict]:
+        raw = self.settings.value(WORKSPACE_TABS_KEY, "", str)
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _serialize_pane_tabs(self, pane: DocumentPane) -> dict[str, object]:
+        tabs: list[str] = []
+        for p in pane.tab_bar.paths():
+            rel = self._relative_source_path(p)
+            tabs.append(rel if rel else str(p))
+        active = pane.tab_bar.active_path() or pane.current
+        active_rel = ""
+        if active is not None:
+            active_rel = self._relative_source_path(active) or str(active)
+        return {"tabs": tabs, "active": active_rel}
+
+    def _save_workspace_tabs(self) -> None:
+        if self._restoring_tabs or self.folder is None:
+            return
+        store = self._workspace_tabs_store()
+        key = str(self.folder.resolve())
+        store[key] = {
+            "left": self._serialize_pane_tabs(self.left_pane),
+            "right": (
+                self._serialize_pane_tabs(self.right_pane)
+                if self.is_split_open
+                else {"tabs": [], "active": ""}
+            ),
+            "splitOpen": bool(self.is_split_open and self.right_pane.tab_bar.count() > 0),
+        }
+        self.settings.setValue(
+            WORKSPACE_TABS_KEY,
+            json.dumps(store, ensure_ascii=False, separators=(",", ":")),
+        )
+
+    def _resolve_saved_tab_path(self, folder: Path, raw_entry: object) -> Path | None:
+        if not isinstance(raw_entry, str) or not raw_entry.strip():
+            return None
+        resolved = resolve_portable_path(raw_entry.strip(), base_dir=folder)
+        if resolved is None:
+            return None
+        try:
+            cand = resolved.resolve()
+        except OSError:
+            return None
+        if not cand.is_file():
+            return None
+        if not cand.is_relative_to(folder.resolve()):
+            return None
+        return cand
+
+    def _load_saved_pane_tabs(self, folder: Path, raw_pane: object) -> tuple[list[Path], Path | None]:
+        if not isinstance(raw_pane, dict):
+            return [], None
+        raw_tabs = raw_pane.get("tabs")
+        tabs: list[Path] = []
+        seen: set[Path] = set()
+        if isinstance(raw_tabs, list):
+            for entry in raw_tabs:
+                cand = self._resolve_saved_tab_path(folder, entry)
+                if cand is not None and cand not in seen:
+                    seen.add(cand)
+                    tabs.append(cand)
+        active = self._resolve_saved_tab_path(folder, raw_pane.get("active"))
+        if active is not None and active not in seen:
+            tabs.append(active)
+        if active is None and tabs:
+            active = tabs[0]
+        return tabs, active
+
+    # ------------------------------------------------------------------ #
     # Desenhos (.taedraw): status e auto-save                            #
     # ------------------------------------------------------------------ #
 
     def _on_drawing_meta(self, pane: DocumentPane, strokes: int, dirty: bool) -> None:
         if not pane.is_drawing():
             return
+        pane.tab_bar.set_dirty(pane.current, False if pane.read_only else bool(dirty))
         unit = "traço" if strokes == 1 else "traços"
         if pane.read_only:
             state_str = "Somente leitura"
@@ -1275,6 +1423,7 @@ class MainWindow(QMainWindow):
         if pane.is_drawing():
             return
         pane.editor_dirty = False if pane.read_only else bool(meta.get("dirty", False))
+        pane.tab_bar.set_dirty(pane.current, pane.editor_dirty)
         pane.source_mode = bool(meta.get("sourceMode", False))
         pane.headings = list(meta.get("headings") or [])
 
@@ -1694,6 +1843,7 @@ class MainWindow(QMainWindow):
             else:
                 self.right_pane.set_read_only(False)
             self.right_pane.current = None
+            self.right_pane.tab_bar.clear()
             self.right_pane.last_disk_text = ""
             self.right_pane.editor_dirty = False
             self.right_pane.hide()
@@ -1707,6 +1857,8 @@ class MainWindow(QMainWindow):
 
         self.folder = folder
         self.left_pane.current = None
+        self.left_pane.tab_bar.clear()
+        self.right_pane.tab_bar.clear()
         storage.clear_search_cache()
         self._sync_watcher()
         self.settings.setValue("folder", str(folder))
@@ -1720,28 +1872,78 @@ class MainWindow(QMainWindow):
         notes = storage.list_notes(folder, sort_by=self.sort_by, pinned=self.pinned)
         self.sidebar.set_notes(notes, None)
 
-        last = self.settings.value("lastNote", "", str)
-        target = Path(last).expanduser().resolve() if last else None
-        if target not in notes:
-            target = notes[0] if notes else None
-        if target:
-            self._load(target, pane=self.left_pane)
-        else:
-            self._show_empty(pane=self.left_pane)
+        saved_store = self._workspace_tabs_store()
+        saved_ws = saved_store.get(str(folder.resolve()))
+        left_tabs, left_active = self._load_saved_pane_tabs(
+            folder,
+            saved_ws.get("left") if isinstance(saved_ws, dict) else None,
+        )
+        right_tabs, right_active = self._load_saved_pane_tabs(
+            folder,
+            saved_ws.get("right") if isinstance(saved_ws, dict) else None,
+        )
+        restore_split = (
+            isinstance(saved_ws, dict)
+            and bool(saved_ws.get("splitOpen", False))
+            and bool(right_tabs)
+        )
+
+        self._restoring_tabs = True
+        try:
+            if left_tabs:
+                for p in left_tabs:
+                    self.left_pane.tab_bar.add_tab(p, activate=False)
+                assert left_active is not None
+                self._load(left_active, pane=self.left_pane)
+            else:
+                last = self.settings.value("lastNote", "", str)
+                target = Path(last).expanduser().resolve() if last else None
+                if target not in notes:
+                    target = notes[0] if notes else None
+                if target:
+                    self._load(target, pane=self.left_pane)
+                else:
+                    self._show_empty(pane=self.left_pane)
+
+            if restore_split and right_active is not None:
+                self.right_pane.ensure_initialized()
+                self.right_pane.set_workspace(folder)
+                self.right_pane.show()
+                self.left_pane.set_split_open(True)
+                self.right_pane.set_split_open(True)
+                self._apply_equal_split_sizes()
+                self._update_split_button()
+                for p in right_tabs:
+                    self.right_pane.tab_bar.add_tab(p, activate=False)
+                self._load(right_active, pane=self.right_pane)
+                self.set_active_pane(self.left_pane, sync_sidebar=True)
+        finally:
+            self._restoring_tabs = False
+        self._save_workspace_tabs()
 
     def _refresh_list(self) -> None:
         if not self.folder:
             return
         if not self.folder.is_dir():
             for pane in self._open_panes():
+                pane.tab_bar.clear()
                 self._show_empty("A pasta de notas não está mais disponível", pane=pane)
             self.sidebar.set_notes([], None)
             return
         self._sync_watcher()
         notes = storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned)
+        tabs_changed = False
         for pane in self._open_panes():
+            if pane.tab_bar.prune_missing():
+                tabs_changed = True
             if pane.current and pane.current not in notes:
-                self._show_empty(pane=pane)
+                next_tab = pane.tab_bar.active_path()
+                if next_tab is not None and next_tab in notes:
+                    self._load(next_tab, pane=pane)
+                else:
+                    self._show_empty(pane=pane)
+        if tabs_changed:
+            self._save_workspace_tabs()
         self.sidebar.set_notes(notes, self.current)
 
     # ------------------------------------------------------------------ #
@@ -1797,7 +1999,9 @@ class MainWindow(QMainWindow):
             if on_loaded is not None:
                 on_loaded()
             return
-        if path == target.current:
+        if self._same_file(path, target.current):
+            if target.current is not None:
+                target.tab_bar.add_or_activate(target.current)
             if focus:
                 target.focus_surface()
             if on_loaded is not None:
@@ -1847,6 +2051,8 @@ class MainWindow(QMainWindow):
             self._refresh_list()
             return
         target.current = shown
+        target.tab_bar.add_or_activate(shown)
+        target.tab_bar.set_dirty(shown, False)
         target.last_disk_text = ""
         target.editor_dirty = False
         target.source_mode = False
@@ -1862,6 +2068,7 @@ class MainWindow(QMainWindow):
             self.title_label.setText(title)
         self._show_notes_surface(target)
         self._on_drawing_meta(target, target.drawing_view.canvas.stroke_count, False)
+        self._save_workspace_tabs()
 
     def _load(self, path: Path, focus: bool = False, pane: DocumentPane | None = None) -> None:
         target = pane if pane is not None else self.active_pane
@@ -1887,6 +2094,8 @@ class MainWindow(QMainWindow):
         is_duplicate = self._peer_holds_path(target, path)
         target.set_read_only(is_duplicate)
         target.current = path
+        target.tab_bar.add_or_activate(path)
+        target.tab_bar.set_dirty(path, False)
         target.drawing_view.clear_document()
         target.last_disk_text = text
         target.editor_dirty = False
@@ -1901,10 +2110,12 @@ class MainWindow(QMainWindow):
             self.title_label.setText(title)
         _load_editor_document(target.editor, path, text, focus=focus)
         self._show_notes_surface(target)
+        self._save_workspace_tabs()
 
     def _show_empty(self, message: str | None = None, pane: DocumentPane | None = None) -> None:
         target = pane if pane is not None else self.active_pane
         target.current = None
+        target.tab_bar.set_active(None)
         target.last_disk_text = ""
         target.editor_dirty = False
         target.source_mode = False
@@ -2142,11 +2353,14 @@ class MainWindow(QMainWindow):
             self._save_pinned()
             self.sidebar.set_pinned(self.pinned)
 
+        for pane in self._panes():
+            pane.tab_bar.relocate_path(old_path, new_path, is_dir=was_dir)
         for pane in self._open_panes():
             if pane.current == old_path:
                 self._retarget_pane(pane, new_path)
             elif was_dir and pane.current and pane.current.is_relative_to(old_path):
                 self._retarget_pane(pane, new_path / pane.current.relative_to(old_path))
+        self._save_workspace_tabs()
 
     def _retarget_pane(self, pane: DocumentPane, new_path: Path) -> None:
         """Atualiza o item aberto em `pane` (nota, desenho ou PDF) após renomear/mover."""
@@ -2282,6 +2496,7 @@ class MainWindow(QMainWindow):
 
             affected_panes: list[DocumentPane] = []
             for pane in self._open_panes():
+                pane.tab_bar.remove_matching(path, is_dir=is_dir)
                 if pane.current == path or (
                     is_dir and pane.current is not None and pane.current.is_relative_to(path)
                 ):
@@ -2294,7 +2509,10 @@ class MainWindow(QMainWindow):
             )
             self.sidebar.set_notes(remaining, self.current)
             for pane in affected_panes:
-                if pane is self.left_pane:
+                next_tab = pane.tab_bar.active_path()
+                if next_tab is not None and next_tab.exists():
+                    self._load(next_tab, pane=pane)
+                elif pane is self.left_pane:
                     target = (
                         neighbor
                         if (neighbor and neighbor.exists())
@@ -2306,6 +2524,7 @@ class MainWindow(QMainWindow):
                         self._show_empty(pane=pane)
                 else:
                     self._show_empty(pane=pane)
+            self._save_workspace_tabs()
 
         self._flush_then(do_delete)
 
@@ -2504,6 +2723,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("ui/right_sidebar_collapsed", not right_visible)
         self.settings.setValue("rightSidebarVisible", right_visible)
         self.settings.setValue("rightSidebarWidth", self._right_sidebar_width)
+        self._save_workspace_tabs()
         self.settings.sync()
 
     def closeEvent(self, event: QCloseEvent) -> None:

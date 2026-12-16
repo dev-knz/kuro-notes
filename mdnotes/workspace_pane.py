@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QSizePolicy,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -19,8 +18,11 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, storage, theme
+from .document_tabs import DocumentTabBar, DocumentTabItem
 from .drawing.view import DrawingView
 from .editor import EditorView
+
+__all__ = ["DocumentPane", "DocumentTabBar", "DocumentTabItem"]
 
 
 def _repolish(widget: QWidget) -> None:
@@ -42,6 +44,8 @@ class DocumentPane(QFrame):
 
     activated = Signal(object)               # DocumentPane
     closeRequested = Signal()                # botão × no painel secundário
+    tabSelected = Signal(object, Path)       # (pane, path)
+    tabCloseRequested = Signal(object, Path) # (pane, path)
     renameRequested = Signal(object)         # DocumentPane (atalho F2)
     saveRequested = Signal(object, str, str) # (pane, doc_id, markdown)
     imagePasteRequested = Signal(object, str, str)
@@ -103,30 +107,34 @@ class DocumentPane(QFrame):
         self._initialized: bool = False
         self._f2_shortcuts: list[QShortcut] = []
 
-        # Cabeçalho compacto do painel (exibido apenas quando a tela dividida está aberta)
+        # Cabeçalho do painel com barra de abas de documentos abertos
         self.header = QFrame(self)
         self.header.setObjectName("PaneHeader")
-        self.header.setFixedHeight(28)
+        self.header.setFixedHeight(32)
         self.header.installEventFilter(self)
-        self.header.hide()
 
+        self.tab_bar = DocumentTabBar(self.header)
+        self.tab_bar.tabSelected.connect(lambda p: self.tabSelected.emit(self, p))
+        self.tab_bar.tabCloseRequested.connect(lambda p: self.tabCloseRequested.emit(self, p))
+        self.tab_bar.interacted.connect(lambda: self.activated.emit(self))
+
+        # Rótulo oculto mantido para compatibilidade programática
         self.header_title = QLabel("Nenhuma nota aberta", self.header)
         self.header_title.setObjectName("PaneTitle")
-        self.header_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.header_title.installEventFilter(self)
+        self.header_title.hide()
 
-        self.read_only_badge = QLabel("Somente leitura", self.header)
-        self.read_only_badge.setObjectName("PaneReadOnlyBadge")
-        self.read_only_badge.setToolTip(
+        self._fallback_read_only_badge = QLabel("Somente leitura", self.header)
+        self._fallback_read_only_badge.setObjectName("PaneReadOnlyBadge")
+        self._fallback_read_only_badge.setToolTip(
             "Este arquivo já está aberto para edição no outro painel; "
             "as alterações salvas lá são refletidas aqui automaticamente."
         )
-        self.read_only_badge.installEventFilter(self)
-        self.read_only_badge.hide()
+        self._fallback_read_only_badge.hide()
 
         self.header_stats = QLabel("", self.header)
         self.header_stats.setObjectName("PaneStats")
         self.header_stats.installEventFilter(self)
+        self.header_stats.hide()
 
         self.create_card_btn = QToolButton(self.header)
         self.create_card_btn.setObjectName("PaneCreateCardBtn")
@@ -140,12 +148,12 @@ class DocumentPane(QFrame):
         self.create_card_btn.clicked.connect(
             lambda: self.createFlashcardRequested.emit(self, "", 0)
         )
+        self.create_card_btn.hide()
 
         header_layout = QHBoxLayout(self.header)
-        header_layout.setContentsMargins(10, 0, 6, 0)
+        header_layout.setContentsMargins(0, 0, 6, 0)
         header_layout.setSpacing(6)
-        header_layout.addWidget(self.header_title, 1)
-        header_layout.addWidget(self.read_only_badge)
+        header_layout.addWidget(self.tab_bar, 1)
         header_layout.addWidget(self.header_stats)
         header_layout.addWidget(self.create_card_btn)
 
@@ -299,13 +307,21 @@ class DocumentPane(QFrame):
     def read_only(self) -> bool:
         return self._read_only
 
+    @property
+    def read_only_badge(self) -> QLabel:
+        active = self.tab_bar.active_tab()
+        if active is not None:
+            return active.read_only_badge
+        return self._fallback_read_only_badge
+
     def set_read_only(self, read_only: bool) -> None:
         next_val = bool(read_only)
         changed = next_val != self._read_only
         self._read_only = next_val
         if next_val:
             self.editor_dirty = False
-        self.read_only_badge.setVisible(next_val)
+        self.tab_bar.set_read_only(self.current, next_val)
+        self._fallback_read_only_badge.setVisible(next_val and self.tab_bar.active_tab() is None)
         if bool(self.property("readOnly")) != next_val:
             self.setProperty("readOnly", next_val)
             _repolish(self)
@@ -336,13 +352,22 @@ class DocumentPane(QFrame):
         self.setProperty("active", bool(active))
         _repolish(self)
         _repolish(self.header_title)
+        active_tab = self.tab_bar.active_tab()
+        if active_tab is not None:
+            _repolish(active_tab)
 
     def set_split_open(self, split_open: bool) -> None:
-        self.header.setVisible(bool(split_open))
-        if bool(self.property("splitOpen")) == bool(split_open):
+        is_split = bool(split_open)
+        self.header.setVisible(True)
+        self.header_stats.setVisible(is_split)
+        self.create_card_btn.setVisible(is_split)
+        if bool(self.property("splitOpen")) == is_split:
             return
-        self.setProperty("splitOpen", bool(split_open))
+        self.setProperty("splitOpen", is_split)
         _repolish(self)
+        active_tab = self.tab_bar.active_tab()
+        if active_tab is not None:
+            _repolish(active_tab)
 
     def set_header_title(self, title: str) -> None:
         text = title.strip() if title else "Nenhuma nota aberta"
@@ -391,6 +416,7 @@ class DocumentPane(QFrame):
 
     def set_workspace(self, folder: Path | None) -> None:
         self._workspace = folder
+        self.tab_bar.set_workspace(folder)
         if not self._initialized:
             return
         if self._editor is not None and hasattr(self._editor, "set_base_dir"):
@@ -406,6 +432,7 @@ class DocumentPane(QFrame):
     def apply_theme(self, theme_name: str, p: theme.Palette) -> None:
         self._theme_name = theme_name
         self._palette = p
+        self.tab_bar.apply_theme(p)
         self.create_card_btn.setIcon(icons.icon("flashcards", p.muted, size=13))
         if self.close_btn is not None:
             self.close_btn.setIcon(icons.icon("close", p.muted, size=13))
