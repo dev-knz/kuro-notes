@@ -219,11 +219,20 @@ class EditorView(QWebEngineView):
     def is_ready(self) -> bool:
         return self._ready
 
-    def load_document(self, path: Path, markdown: str, focus: bool = False) -> None:
+    def load_document(
+        self,
+        path: Path,
+        markdown: str,
+        focus: bool = False,
+        preserve_scroll: bool = False,
+    ) -> None:
         self.set_base_dir(path.parent)
         if focus:
             self.setFocus()
-        self._call("load", str(path), markdown, focus)
+        if preserve_scroll:
+            self._call("load", str(path), markdown, focus, True)
+        else:
+            self._call("load", str(path), markdown, focus)
 
     def insert_image(self, src: str, alt: str = "") -> None:
         self._call("insertImage", src, alt)

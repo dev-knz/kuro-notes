@@ -241,6 +241,7 @@ class DrawingView(QWidget):
 
     metaChanged = Signal(int, bool)   # (nº de traços, tem alterações não salvas)
     aboutToSave = Signal()            # emitido imediatamente antes de gravar no disco
+    saved = Signal(Path, str)         # (caminho salvo, texto JSON gravado)
     saveFailed = Signal(str)
     # (páginas salvas originalmente, páginas atuais) quando um e-book reflowable muda de paginação
     pageCountMismatch = Signal(int, int)
@@ -251,10 +252,12 @@ class DrawingView(QWidget):
         use_opengl: bool = False,
         autosave_ms: int = AUTOSAVE_DEBOUNCE_MS,
         settings: QSettings | None = None,
+        view_state_prefix: str = VIEW_STATE_PREFIX,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("DrawingView")
         self._settings = settings if settings is not None else QSettings()
+        self._view_state_prefix = view_state_prefix
         self._path: Path | None = None
         self._source_page_count: int | None = None
         self._palette: Palette | None = None
@@ -1156,7 +1159,7 @@ class DrawingView(QWidget):
     def _view_state_key(self, path: Path | None = None) -> str | None:
         path = path if path is not None else self._path
         rel = self._relative_to_workspace(path)
-        return None if rel is None else VIEW_STATE_PREFIX + rel
+        return None if rel is None else self._view_state_prefix + rel
 
     def _relative_to_workspace(self, path: Path | None) -> str | None:
         if path is None or self._workspace is None:
@@ -1252,12 +1255,13 @@ class DrawingView(QWidget):
                     pass
 
     def _migrate_view_keys(self, old_rel: str, new_rel: str) -> None:
-        old_key = VIEW_STATE_PREFIX + old_rel
+        prefix = self._view_state_prefix
+        old_key = prefix + old_rel
         for key in self._settings.allKeys():
             if key == old_key:
-                target = VIEW_STATE_PREFIX + new_rel
+                target = prefix + new_rel
             elif key.startswith(old_key + "/"):
-                target = VIEW_STATE_PREFIX + new_rel + key[len(old_key):]
+                target = prefix + new_rel + key[len(old_key):]
             else:
                 continue
             value = self._settings.value(key)
@@ -2361,6 +2365,8 @@ class DrawingView(QWidget):
         if revision > self._saved_revision:
             self._saved_revision = revision
             self._last_text = text
+            if self._path is not None:
+                self.saved.emit(self._path, text)
         if revision == self._change_revision:
             self._undo.setClean()
             self._extra_dirty = False
@@ -2405,6 +2411,43 @@ class DrawingView(QWidget):
         self._begin_view_restore(path)
         self.metaChanged.emit(self.canvas.stroke_count, False)
         self._check_source_page_count(doc)
+
+    def reload_from_text(self, path: Path, text: str) -> None:
+        """Sincroniza o conteúdo do .taedraw preservando zoom e posição de leitura atuais."""
+        doc = loads_document(text)
+        prev_zoom = float(self.canvas.scale_factor)
+        prev_infinite = self.canvas.is_infinite
+        prev_center = self.canvas.visible_center_scene() if prev_infinite else None
+        prev_page = int(self.canvas.current_page_index) if not prev_infinite else 0
+
+        self._save_timer.stop()
+        self._deferred_save = False
+        self._doc_token = self._revision_tracker.reset_document()
+        self._save_pool.waitForDone()
+        self._change_revision = 0
+        self._saved_revision = 0
+        self._async_save_in_flight = False
+        self._path = path
+        self._source_page_count = doc.source_page_count
+        self.canvas.set_base_dir(path.parent)
+        self.canvas.load_document(doc)
+        self._undo.clear()
+        self._undo.setClean()
+        self._extra_dirty = False
+        self._last_text = text
+        self._sync_mode_ui()
+        self._sync_page_popover_state()
+        self._refresh_all_color_slot_buttons()
+        self._update_bg_tooltip()
+        self._sync_toolbar_state()
+        self._sync_pdf_controls()
+        self._refresh_nav_drawer_pages()
+        self.canvas.set_zoom_scale(prev_zoom)
+        if self.canvas.is_infinite and prev_center is not None:
+            self.canvas.centerOn(prev_center)
+        elif not self.canvas.is_infinite and self.canvas.page_count > 0:
+            self.canvas.scroll_to_page(max(0, min(prev_page, self.canvas.page_count - 1)))
+        self.metaChanged.emit(self.canvas.stroke_count, False)
 
     def _check_source_page_count(self, doc) -> None:
         """Avisa (sem bloquear) se o e-book reflowable foi reaberto com outra contagem de páginas."""
@@ -2491,6 +2534,7 @@ class DrawingView(QWidget):
         self._undo.setClean()
         self._extra_dirty = False
         self.metaChanged.emit(self.canvas.stroke_count, False)
+        self.saved.emit(path, text)
         return True
 
     # ------------------------------------------------------------------ #

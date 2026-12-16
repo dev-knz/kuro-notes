@@ -1477,8 +1477,10 @@ async function destroyEditor() {
 
 window.editorAPI = {
   /** Abre um documento. O histórico de desfazer é reiniciado. */
-  async load(id, markdown, focus = false) {
+  async load(id, markdown, focus = false, preserveScroll = false) {
     const token = ++loadToken;
+    const savedScrollX = preserveScroll ? window.scrollX : 0;
+    const savedScrollY = preserveScroll ? window.scrollY : 0;
     const wasDirty = dirty;
     await destroyEditor();
     if (token !== loadToken) return;
@@ -1492,7 +1494,7 @@ window.editorAPI = {
       sourceEditor.value = text;
       resizeSourceEditor();
       dirty = false;
-      window.scrollTo(0, 0);
+      window.scrollTo(savedScrollX, savedScrollY);
       emitMeta();
       if (focus) sourceEditor.focus();
       return;
@@ -1507,7 +1509,7 @@ window.editorAPI = {
     }
     editor = instance;
     dirty = Boolean(wasDirty && false);
-    window.scrollTo(0, 0);
+    window.scrollTo(savedScrollX, savedScrollY);
     emitMeta();
     if (focus) this.focus();
   },
