@@ -245,6 +245,7 @@ class DrawingView(QWidget):
     saveFailed = Signal(str)
     # (páginas salvas originalmente, páginas atuais) quando um e-book reflowable muda de paginação
     pageCountMismatch = Signal(int, int)
+    createFlashcardRequested = Signal(str, int)  # (texto_selecionado, página_1based)
 
     def __init__(
         self,
@@ -321,6 +322,7 @@ class DrawingView(QWidget):
         self.canvas.interactionStarted.connect(self.hide_pen_popover)
         self.canvas.interactionStarted.connect(self.hide_color_popover)
         self.canvas.interactionStarted.connect(self.hide_page_popover)
+        self.canvas.createFlashcardRequested.connect(self.createFlashcardRequested)
         self._undo.indexChanged.connect(self._on_stack_changed)
 
         # Posição de leitura/viewport por documento (QSettings; não suja o arquivo)
@@ -1823,10 +1825,10 @@ class DrawingView(QWidget):
         return [s for _pid, s in removed]
 
     def copy_selected_strokes(self) -> bool:
-        """Copia os traços selecionados para a área de transferência (Ctrl+C)."""
+        """Copia os traços selecionados (ou texto selecionado em PDF) para a área de transferência (Ctrl+C)."""
         strokes = self.canvas.selected_strokes()
         if not strokes:
-            return False
+            return self.canvas.copy_selected_pdf_text()
         clipboard = QApplication.clipboard()
         if clipboard is None:
             return False
@@ -1995,6 +1997,34 @@ class DrawingView(QWidget):
             return
         clamped = max(1, min(int(page_1based), self.canvas.page_count))
         self.canvas.scroll_to_page(clamped - 1)
+
+    def jump_to_page_now(self, page_1based: int) -> None:
+        """Pula para `page_1based` sobrepondo qualquer restauração pendente de página salva."""
+        if self.canvas.is_infinite or self.canvas.page_count <= 0:
+            return
+        clamped = max(1, min(int(page_1based), self.canvas.page_count))
+        self._view_restore_token += 1
+        self._view_save_timer.stop()
+        if self._needs_fit:
+            self._pending_view_state = {"page": clamped - 1}
+            self._view_state_armed = False
+        else:
+            self._pending_view_state = None
+            self._view_state_armed = True
+        self.go_to_page(clamped)
+
+    def selected_text(self) -> str:
+        """Retorna o texto atualmente selecionado em página PDF (ou string vazia)."""
+        return self.canvas.selected_pdf_text()
+
+    def current_page_1based(self) -> int | None:
+        """Retorna a página atual (1-based) em documentos paginados/PDF, ou None se modo infinito."""
+        if self.canvas.is_infinite or self.canvas.page_count <= 0:
+            return None
+        sel_page = self.canvas.selected_pdf_page_1based()
+        if sel_page is not None:
+            return sel_page
+        return self.canvas.current_page_1based()
 
     def go_prev_page(self) -> None:
         self.go_to_page(self.canvas.current_page_index)

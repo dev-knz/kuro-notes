@@ -28,6 +28,7 @@ class _Bridge(QObject):
     linkRequested = Signal(str)
     imagePasteRequested = Signal(str, str)
     metaUpdated = Signal(dict)
+    createFlashcardRequested = Signal(str)
 
     @Slot(str, str)
     def save(self, doc_id: str, markdown: str) -> None:
@@ -44,6 +45,10 @@ class _Bridge(QObject):
     @Slot(str, str)
     def saveImage(self, data_url: str, filename: str) -> None:  # noqa: N802
         self.imagePasteRequested.emit(data_url, filename)
+
+    @Slot(str)
+    def createFlashcard(self, text: str) -> None:  # noqa: N802
+        self.createFlashcardRequested.emit(text or "")
 
     @Slot(str)
     def updateMeta(self, payload: str) -> None:  # noqa: N802
@@ -92,6 +97,7 @@ class EditorView(QWebEngineView):
         metaUpdated(meta): estatísticas (palavras, caracteres, dirty, sumário).
         exportPdfRequested(): pedido de exportação PDF via menu de contexto.
         exportHtmlRequested(): pedido de exportação HTML via menu de contexto.
+        createFlashcardRequested(selected_text): pedido de criação rápida de flashcard.
     """
 
     saveRequested = Signal(str, str)
@@ -100,6 +106,7 @@ class EditorView(QWebEngineView):
     metaUpdated = Signal(dict)
     exportPdfRequested = Signal()
     exportHtmlRequested = Signal()
+    createFlashcardRequested = Signal(str)
     ready = Signal()
 
     def __init__(self, parent=None) -> None:
@@ -127,6 +134,7 @@ class EditorView(QWebEngineView):
         self._bridge.linkRequested.connect(self._open_link)
         self._bridge.imagePasteRequested.connect(self._on_bridge_image_paste)
         self._bridge.metaUpdated.connect(self.metaUpdated)
+        self._bridge.createFlashcardRequested.connect(self.createFlashcardRequested)
         self._channel = QWebChannel(page)
         self._channel.registerObject("bridge", self._bridge)
         page.setWebChannel(self._channel)
@@ -385,13 +393,37 @@ class EditorView(QWebEngineView):
 
         self.page().runJavaScript("JSON.stringify(editorAPI.flush())", 0, _done)
 
+    def get_selected_text(self, callback: Callable[[str], None]) -> None:
+        """Extrai o texto atualmente selecionado no editor e repassa ao `callback`."""
+        direct = (self.selectedText() or "").strip()
+        if direct:
+            callback(direct)
+            return
+        if not self._ready:
+            callback("")
+            return
+
+        def _done(result) -> None:
+            callback(str(result).strip() if isinstance(result, str) else "")
+
+        self.page().runJavaScript("editorAPI.getSelectedText()", 0, _done)
+
     # ------------------------------------------------------------------ #
     # Menu de contexto enxuto (edição + modo código + exportação)        #
     # ------------------------------------------------------------------ #
 
-    def contextMenuEvent(self, event) -> None:
+    def _build_context_menu(self) -> QMenu:
         WA = QWebEnginePage.WebAction
         menu = QMenu(self)
+        selected_text = (self.selectedText() or "").strip()
+        if selected_text:
+            flashcard_action = QAction("Criar flashcard da seleção", menu)
+            flashcard_action.triggered.connect(
+                lambda _=False, txt=selected_text: self.createFlashcardRequested.emit(txt)
+            )
+            menu.addAction(flashcard_action)
+            menu.addSeparator()
+
         mutating_actions = {WA.Undo, WA.Redo, WA.Cut, WA.Paste, WA.PasteAndMatchStyle}
         entries = [
             (WA.Undo, "Desfazer"),
@@ -429,5 +461,8 @@ class EditorView(QWebEngineView):
         html_action = QAction("Exportar como HTML…", menu)
         html_action.triggered.connect(self.exportHtmlRequested)
         menu.addAction(html_action)
+        return menu
 
+    def contextMenuEvent(self, event) -> None:
+        menu = self._build_context_menu()
         menu.exec(event.globalPos())

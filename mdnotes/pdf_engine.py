@@ -150,6 +150,111 @@ class PdfDocumentCache:
                 normalized.append((nx0, ny0, nx1, ny1))
         return normalized
 
+    def extract_page_text(self, pdf_path: Path, page_index: int) -> str:
+        """Extrai o texto simples da página `page_index` (0-based) do PDF."""
+        if page_index < 0:
+            return ""
+        doc = self._open_doc(pdf_path)
+        if doc is None or page_index >= len(doc):
+            return ""
+        try:
+            return str(doc.load_page(page_index).get_text("text") or "").strip()
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def extract_text_in_rect(
+        self,
+        pdf_path: Path,
+        page_index: int,
+        norm_rect: tuple[float, float, float, float],
+    ) -> tuple[str, list[tuple[float, float, float, float]]]:
+        """Extrai o texto e caixas normalizadas das palavras que intersectam `norm_rect`."""
+        if page_index < 0:
+            return "", []
+        rx0, ry0, rx1, ry1 = norm_rect
+        x0, x1 = min(rx0, rx1), max(rx0, rx1)
+        y0, y1 = min(ry0, ry1), max(ry0, ry1)
+        x0, y0 = max(0.0, min(1.0, float(x0))), max(0.0, min(1.0, float(y0)))
+        x1, y1 = max(0.0, min(1.0, float(x1))), max(0.0, min(1.0, float(y1)))
+        if x1 <= x0 or y1 <= y0:
+            return "", []
+
+        doc = self._open_doc(pdf_path)
+        if doc is None or page_index >= len(doc):
+            return "", []
+        try:
+            page = doc.load_page(page_index)
+            prect = page.rect
+            pw = max(float(prect.width), 1.0)
+            ph = max(float(prect.height), 1.0)
+            words = page.get_text("words") or []
+        except Exception:  # noqa: BLE001
+            return "", []
+
+        px0, py0, px1, py1 = x0 * pw, y0 * ph, x1 * pw, y1 * ph
+        selected_words: list[tuple[int, int, int, float, float, float, float, str]] = []
+        for entry in words:
+            if len(entry) < 8:
+                continue
+            wx0, wy0, wx1, wy1, token, block_no, line_no, word_no = entry[:8]
+            if wx1 < px0 or wx0 > px1 or wy1 < py0 or wy0 > py1:
+                continue
+            text_token = str(token or "").strip()
+            if not text_token:
+                continue
+            selected_words.append(
+                (int(block_no), int(line_no), int(word_no), float(wx0), float(wy0), float(wx1), float(wy1), text_token)
+            )
+
+        if not selected_words:
+            return "", []
+
+        selected_words.sort(key=lambda item: (item[0], item[1], item[2]))
+
+        lines: list[list[str]] = []
+        line_rects: list[tuple[float, float, float, float]] = []
+        current_key: tuple[int, int] | None = None
+        cur_tokens: list[str] = []
+        cur_box: list[float] | None = None
+
+        for block_no, line_no, _word_no, wx0, wy0, wx1, wy1, tok in selected_words:
+            key = (block_no, line_no)
+            if current_key != key:
+                if cur_tokens and cur_box is not None:
+                    lines.append(cur_tokens)
+                    line_rects.append(
+                        (
+                            max(0.0, min(1.0, cur_box[0] / pw)),
+                            max(0.0, min(1.0, cur_box[1] / ph)),
+                            max(0.0, min(1.0, cur_box[2] / pw)),
+                            max(0.0, min(1.0, cur_box[3] / ph)),
+                        )
+                    )
+                current_key = key
+                cur_tokens = [tok]
+                cur_box = [wx0, wy0, wx1, wy1]
+            else:
+                cur_tokens.append(tok)
+                assert cur_box is not None
+                cur_box[0] = min(cur_box[0], wx0)
+                cur_box[1] = min(cur_box[1], wy0)
+                cur_box[2] = max(cur_box[2], wx1)
+                cur_box[3] = max(cur_box[3], wy1)
+
+        if cur_tokens and cur_box is not None:
+            lines.append(cur_tokens)
+            line_rects.append(
+                (
+                    max(0.0, min(1.0, cur_box[0] / pw)),
+                    max(0.0, min(1.0, cur_box[1] / ph)),
+                    max(0.0, min(1.0, cur_box[2] / pw)),
+                    max(0.0, min(1.0, cur_box[3] / ph)),
+                )
+            )
+
+        joined = "\n".join(" ".join(tokens) for tokens in lines).strip()
+        return joined, line_rects
+
     def render_thumbnail(
         self,
         pdf_path: Path,

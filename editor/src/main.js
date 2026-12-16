@@ -701,6 +701,34 @@ function removeToolbarLink() {
   view.focus();
 }
 
+function getSelectedPlainText() {
+  if (sourceMode) {
+    const start = sourceEditor.selectionStart || 0;
+    const end = sourceEditor.selectionEnd || 0;
+    if (end > start) {
+      return sourceEditor.value.slice(start, end).trim();
+    }
+    return '';
+  }
+  if (editor) {
+    let text = '';
+    try {
+      editor.action((ctx) => {
+        const { state } = ctx.get(editorViewCtx);
+        const { from, to, empty } = state.selection;
+        if (!empty) {
+          text = state.doc.textBetween(from, to, '\n').trim();
+        }
+      });
+    } catch (_err) {
+      text = '';
+    }
+    if (text) return text;
+  }
+  const winSel = window.getSelection ? window.getSelection() : null;
+  return winSel ? String(winSel.toString() || '').trim() : '';
+}
+
 toolbarButtonsEl.addEventListener('mousedown', (event) => {
   const btn = event.target.closest('button[data-cmd]');
   if (!btn || !activeToolbarView) return;
@@ -713,6 +741,13 @@ toolbarButtonsEl.addEventListener('mousedown', (event) => {
   else if (cmd === 'code') callCommand(toggleInlineCodeCommand.key);
   else if (cmd === 'link') {
     openLinkEditor(activeToolbarView);
+    return;
+  } else if (cmd === 'flashcard') {
+    const selectedText = getSelectedPlainText();
+    if (bridge && typeof bridge.createFlashcard === 'function') {
+      bridge.createFlashcard(selectedText);
+    }
+    hideSelectionToolbar();
     return;
   }
   updateSelectionToolbar(activeToolbarView);
@@ -1776,6 +1811,11 @@ window.editorAPI = {
     }
     const pm = root.querySelector('.ProseMirror');
     return pm ? pm.innerHTML : '';
+  },
+
+  /** Retorna o texto atualmente selecionado no editor (WYSIWYG ou código-fonte). */
+  getSelectedText() {
+    return getSelectedPlainText();
   },
 
   /** Insere uma imagem salva pelo Python na posição atual do cursor. */

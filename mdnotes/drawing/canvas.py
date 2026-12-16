@@ -206,6 +206,7 @@ class DrawingCanvas(QGraphicsView):
     currentPageChanged = Signal(int, int)          # (página_atual_1based, total_de_páginas)
     interactionStarted = Signal()                  # emitido ao iniciar desenho/apagamento/pan no canvas
     shapeSnapped = Signal(str)                     # emitido ao converter traço em forma geométrica (Draw-and-Hold)
+    createFlashcardRequested = Signal(str, int)    # (texto_selecionado, página_1based)
 
     def __init__(self, parent=None, use_opengl: bool = False) -> None:
         super().__init__(parent)
@@ -277,6 +278,15 @@ class DrawingCanvas(QGraphicsView):
         self._search_highlight_items: list[QGraphicsRectItem] = []
         self._search_matches: list = []
         self._search_active_index: int = -1
+        self._pdf_sel_highlight_items: list[QGraphicsRectItem] = []
+        self._pdf_sel_rubberband: QGraphicsRectItem | None = None
+        self._pdf_sel_dragging = False
+        self._pdf_sel_page: PageItem | None = None
+        self._pdf_sel_start_local = QPointF()
+        self._pdf_sel_text = ""
+        self._pdf_sel_page_index: int | None = None
+        self._pdf_sel_norm_rects: list[tuple[float, float, float, float]] = []
+        self._shift_text_select = False
 
         # Estado de interação
         self.is_tablet_active = False
@@ -512,6 +522,8 @@ class DrawingCanvas(QGraphicsView):
         self._update_scene_rect()
         if self._search_matches:
             self._rebuild_search_highlight_items()
+        if self._pdf_sel_norm_rects:
+            self._rebuild_pdf_sel_highlight_items()
         self._emit_current_page(force=True)
 
     def _page_item_for(self, page_id: str | None) -> PageItem:
@@ -644,6 +656,8 @@ class DrawingCanvas(QGraphicsView):
             self._cancel_insert_space()
         if self._selection_page_id == page_id:
             self.clear_stroke_selection()
+        if self._pdf_sel_page is pi or self._pdf_sel_page_index == idx:
+            self.clear_pdf_text_selection()
 
         # Remove traços e imagens pertencentes à página dos dicionários
         for st in snapshot.strokes:
@@ -761,6 +775,181 @@ class DrawingCanvas(QGraphicsView):
         cy = pi.pos().y() + 0.5 * (ny0 + ny1) * pi.page.height
         self.centerOn(cx, cy)
         self._emit_current_page(force=True)
+
+    # ------------------------------------------------------------------ #
+    # Seleção de texto em páginas PDF                                    #
+    # ------------------------------------------------------------------ #
+
+    def current_page_1based(self) -> int:
+        return self.current_page_index + 1
+
+    def selected_pdf_text(self) -> str:
+        return self._pdf_sel_text
+
+    def selected_pdf_page_1based(self) -> int | None:
+        if not self._pdf_sel_text or self._pdf_sel_page_index is None:
+            return None
+        return self._pdf_sel_page_index + 1
+
+    def _remove_pdf_sel_highlight_items(self) -> None:
+        for item in self._pdf_sel_highlight_items:
+            if item.scene() is self._scene:
+                self._scene.removeItem(item)
+        self._pdf_sel_highlight_items.clear()
+
+    def _remove_pdf_sel_rubberband(self) -> None:
+        if self._pdf_sel_rubberband is not None:
+            if self._pdf_sel_rubberband.scene() is self._scene:
+                self._scene.removeItem(self._pdf_sel_rubberband)
+            self._pdf_sel_rubberband = None
+
+    def clear_pdf_text_selection(self) -> None:
+        self._pdf_sel_dragging = False
+        self._pdf_sel_page = None
+        self._pdf_sel_text = ""
+        self._pdf_sel_page_index = None
+        self._pdf_sel_norm_rects = []
+        self._remove_pdf_sel_rubberband()
+        self._remove_pdf_sel_highlight_items()
+
+    def _rebuild_pdf_sel_highlight_items(self) -> None:
+        self._remove_pdf_sel_highlight_items()
+        if (
+            self._pdf_sel_page_index is None
+            or not self._pdf_sel_norm_rects
+            or not (0 <= self._pdf_sel_page_index < len(self._pages))
+        ):
+            return
+        pi = self._pages[self._pdf_sel_page_index]
+        fill = QColor(self._accent)
+        fill.setAlpha(95)
+        for nx0, ny0, nx1, ny1 in self._pdf_sel_norm_rects:
+            x = pi.pos().x() + nx0 * pi.page.width
+            y = pi.pos().y() + ny0 * pi.page.height
+            w = max(2.0, (nx1 - nx0) * pi.page.width)
+            h = max(2.0, (ny1 - ny0) * pi.page.height)
+            rect_item = QGraphicsRectItem(QRectF(x - 1.5, y - 1.0, w + 3.0, h + 2.0))
+            rect_item.setBrush(fill)
+            rect_item.setPen(QPen(Qt.PenStyle.NoPen))
+            rect_item.setZValue(902.0)
+            self._scene.addItem(rect_item)
+            self._pdf_sel_highlight_items.append(rect_item)
+
+    def select_pdf_text_in_rect(
+        self,
+        page_index: int,
+        norm_rect: tuple[float, float, float, float],
+    ) -> str:
+        """Seleciona texto de uma página PDF contido em `norm_rect` (0..1) e destaca os trechos."""
+        if not (0 <= page_index < len(self._pages)):
+            self.clear_pdf_text_selection()
+            return ""
+        pi = self._pages[page_index]
+        if not pi.is_pdf or not pi.page.pdf_path or pi.page.pdf_page_index is None:
+            self.clear_pdf_text_selection()
+            return ""
+        resolved = resolve_portable_path(pi.page.pdf_path, base_dir=self._base_dir)
+        if resolved is None or not resolved.is_file():
+            self.clear_pdf_text_selection()
+            return ""
+        text, rects = self._pdf_cache.extract_text_in_rect(
+            resolved,
+            int(pi.page.pdf_page_index),
+            norm_rect,
+        )
+        if not text:
+            self._pdf_sel_text = ""
+            self._pdf_sel_page_index = None
+            self._pdf_sel_norm_rects = []
+            self._remove_pdf_sel_highlight_items()
+            return ""
+        self._pdf_sel_text = text
+        self._pdf_sel_page_index = int(page_index)
+        self._pdf_sel_norm_rects = list(rects)
+        self._rebuild_pdf_sel_highlight_items()
+        return text
+
+    def _begin_pdf_text_select(self, pi: PageItem, scene_pos: QPointF) -> None:
+        self.clear_pdf_text_selection()
+        local = self._clamp_to_page(pi.mapFromScene(scene_pos), pi.page.width, pi.page.height)
+        self._pdf_sel_dragging = True
+        self._pdf_sel_page = pi
+        self._pdf_sel_start_local = QPointF(local)
+        pen_color = QColor(self._accent)
+        pen_color.setAlpha(210)
+        fill_color = QColor(self._accent)
+        fill_color.setAlpha(45)
+        rb = QGraphicsRectItem(QRectF(pi.pos().x() + local.x(), pi.pos().y() + local.y(), 0.0, 0.0))
+        pen = QPen(pen_color, 1.2, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        rb.setPen(pen)
+        rb.setBrush(fill_color)
+        rb.setZValue(903.0)
+        self._scene.addItem(rb)
+        self._pdf_sel_rubberband = rb
+
+    def _extend_pdf_text_select(self, scene_pos: QPointF) -> None:
+        pi = self._pdf_sel_page
+        rb = self._pdf_sel_rubberband
+        if not self._pdf_sel_dragging or pi is None or rb is None:
+            return
+        local = self._clamp_to_page(pi.mapFromScene(scene_pos), pi.page.width, pi.page.height)
+        x0 = min(self._pdf_sel_start_local.x(), local.x())
+        y0 = min(self._pdf_sel_start_local.y(), local.y())
+        x1 = max(self._pdf_sel_start_local.x(), local.x())
+        y1 = max(self._pdf_sel_start_local.y(), local.y())
+        rb.setRect(QRectF(pi.pos().x() + x0, pi.pos().y() + y0, x1 - x0, y1 - y0))
+
+    def _end_pdf_text_select(self) -> None:
+        pi = self._pdf_sel_page
+        rb = self._pdf_sel_rubberband
+        self._pdf_sel_dragging = False
+        self._pdf_sel_page = None
+        if pi is None or rb is None:
+            self._remove_pdf_sel_rubberband()
+            return
+        rect = rb.rect()
+        self._remove_pdf_sel_rubberband()
+        if rect.width() < 4.0 and rect.height() < 4.0:
+            self.clear_pdf_text_selection()
+            return
+        try:
+            page_index = self._pages.index(pi)
+        except ValueError:
+            self.clear_pdf_text_selection()
+            return
+        pw = max(pi.page.width, 1.0)
+        ph = max(pi.page.height, 1.0)
+        nx0 = (rect.left() - pi.pos().x()) / pw
+        ny0 = (rect.top() - pi.pos().y()) / ph
+        nx1 = (rect.right() - pi.pos().x()) / pw
+        ny1 = (rect.bottom() - pi.pos().y()) / ph
+        self.select_pdf_text_in_rect(page_index, (nx0, ny0, nx1, ny1))
+
+    def copy_selected_pdf_text(self) -> bool:
+        if not self._pdf_sel_text:
+            return False
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(self._pdf_sel_text)
+        return True
+
+    def _build_pdf_selection_context_menu(self) -> QMenu | None:
+        text = self._pdf_sel_text.strip()
+        if not text:
+            return None
+        page_1based = self.selected_pdf_page_1based() or self.current_page_1based()
+        menu = QMenu(self)
+        act_card = menu.addAction("Criar flashcard da seleção")
+        act_card.triggered.connect(
+            lambda _=False, t=text, p=page_1based: self.createFlashcardRequested.emit(t, p)
+        )
+        act_copy = menu.addAction("Copiar texto selecionado")
+        act_copy.triggered.connect(self.copy_selected_pdf_text)
+        menu.addSeparator()
+        act_clear = menu.addAction("Limpar seleção")
+        act_clear.triggered.connect(self.clear_pdf_text_selection)
+        return menu
 
     def _page_stroke_items(self, page_id: str) -> list[StrokeItem]:
         """Retorna os `StrokeItem` pertencentes à página em O(k), preservando a ordem de desenho."""
@@ -1241,6 +1430,13 @@ class DrawingCanvas(QGraphicsView):
         self._img_drag_orig_rect = None
         self._scene.clear()
         self._search_highlight_items.clear()
+        self._pdf_sel_highlight_items.clear()
+        self._pdf_sel_rubberband = None
+        self._pdf_sel_dragging = False
+        self._pdf_sel_page = None
+        self._pdf_sel_text = ""
+        self._pdf_sel_page_index = None
+        self._pdf_sel_norm_rects = []
         self._pages.clear()
         self._pages_by_id.clear()
         self._items.clear()
@@ -2421,6 +2617,12 @@ class DrawingCanvas(QGraphicsView):
 
     def _begin_interaction(self, pos: QPointF, pressure: float) -> None:
         self.interactionStarted.emit()
+        scene_pos = self._to_scene(pos)
+        if self._shift_text_select and not self._temp_eraser and self.has_pdf_pages:
+            pi = self.page_for_scene_pos(scene_pos)
+            if pi.is_pdf and pi.contains(pi.mapFromScene(scene_pos)):
+                self._begin_pdf_text_select(pi, scene_pos)
+                return
         if (
             self._read_only
             or self._space_down
@@ -2429,7 +2631,6 @@ class DrawingCanvas(QGraphicsView):
         ):
             self._begin_pan(pos)
             return
-        scene_pos = self._to_scene(pos)
 
         # Interação com imagem selecionada (ex.: logo após Ctrl+V) ou ferramenta Selecionar
         if not self._temp_eraser and self._selected_image_id is not None:
@@ -2458,22 +2659,31 @@ class DrawingCanvas(QGraphicsView):
             self.clear_stroke_selection()
 
         if self._tool == TOOL_LASSO and not self._temp_eraser:
+            self.clear_pdf_text_selection()
             self.begin_lasso(scene_pos)
             return
 
         if self._tool == TOOL_INSERT_SPACE and not self._temp_eraser:
+            self.clear_pdf_text_selection()
             self.begin_insert_space(scene_pos)
             return
 
         if self._tool == TOOL_SELECT and not self._temp_eraser:
             hit = self._image_at(scene_pos)
             if hit is not None:
+                self.clear_pdf_text_selection()
                 self.select_image(hit.image.id)
                 self._begin_image_drag(hit, "move", scene_pos)
             else:
                 self.select_image(None)
+                pi = self.page_for_scene_pos(scene_pos)
+                if pi.is_pdf and pi.contains(pi.mapFromScene(scene_pos)):
+                    self._begin_pdf_text_select(pi, scene_pos)
+                else:
+                    self.clear_pdf_text_selection()
             return
 
+        self.clear_pdf_text_selection()
         if self._tool == TOOL_ERASER or self._temp_eraser:
             self._erasing = True
             self._erased = []
@@ -2486,7 +2696,9 @@ class DrawingCanvas(QGraphicsView):
             self.begin_stroke(scene_pos, pressure, viewport_pos=pos)
 
     def _continue_interaction(self, pos: QPointF, pressure: float) -> None:
-        if self._panning:
+        if self._pdf_sel_dragging:
+            self._extend_pdf_text_select(self._to_scene(pos))
+        elif self._panning:
             self._do_pan(pos)
         elif self._img_drag_mode is not None:
             self._do_image_drag(self._to_scene(pos))
@@ -2504,7 +2716,9 @@ class DrawingCanvas(QGraphicsView):
             self.extend_stroke(self._to_scene(pos), pressure, viewport_pos=pos)
 
     def _end_interaction(self) -> None:
-        if self._panning:
+        if self._pdf_sel_dragging:
+            self._end_pdf_text_select()
+        elif self._panning:
             self._end_pan()
         elif self._img_drag_mode is not None:
             self._end_image_drag()
@@ -2528,6 +2742,7 @@ class DrawingCanvas(QGraphicsView):
             self.end_stroke()
         self._temp_eraser = False
         self._temp_pan = False
+        self._shift_text_select = False
 
     # ------------------------------------------------------------------ #
     # Eventos: caneta (prioridade), mouse (fallback) e drag-and-drop     #
@@ -2665,6 +2880,7 @@ class DrawingCanvas(QGraphicsView):
             self._begin_pan(event.position())
         elif event.button() == Qt.MouseButton.LeftButton:
             self.setFocus()
+            self._shift_text_select = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             self._mouse_drawing = True
             self._begin_interaction(event.position(), 1.0)
 
@@ -2690,9 +2906,21 @@ class DrawingCanvas(QGraphicsView):
                 hit = self._image_at(self._to_scene(event.position()))
                 if hit is not None:
                     self._show_image_context_menu(hit, event.globalPosition().toPoint())
+                else:
+                    menu = self._build_pdf_selection_context_menu()
+                    if menu is not None:
+                        menu.exec(event.globalPosition().toPoint())
         elif event.button() == Qt.MouseButton.LeftButton and self._mouse_drawing:
             self._mouse_drawing = False
             self._end_interaction()
+
+    def contextMenuEvent(self, event) -> None:
+        menu = self._build_pdf_selection_context_menu()
+        if menu is not None:
+            menu.exec(event.globalPos())
+            event.accept()
+            return
+        super().contextMenuEvent(event)
 
     @staticmethod
     def _dropped_image_paths(mime) -> list[Path]:
@@ -2771,6 +2999,10 @@ class DrawingCanvas(QGraphicsView):
                 return
             if self._selected_image_id is not None:
                 self.select_image(None)
+                event.accept()
+                return
+            if self._pdf_sel_text or self._pdf_sel_dragging:
+                self.clear_pdf_text_selection()
                 event.accept()
                 return
         super().keyPressEvent(event)
