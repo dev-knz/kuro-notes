@@ -38,6 +38,7 @@ class _StubTabEditor(QWidget):
         self.read_only: bool = False
         self.empty_shown: bool = False
         self._zoom: float = 1.0
+        self._scroll_y: float = 0.0
         self.base_dir: Path | None = None
 
     def set_theme(self, _name: str, _bg: str) -> None:
@@ -53,6 +54,12 @@ class _StubTabEditor(QWidget):
 
     def zoomFactor(self) -> float:
         return self._zoom
+
+    def scroll_position(self) -> float:
+        return self._scroll_y
+
+    def set_scroll_position(self, y: float) -> None:
+        self._scroll_y = max(0.0, float(y))
 
     def set_base_dir(self, folder: Path | None) -> None:
         self.base_dir = folder
@@ -75,6 +82,7 @@ class _StubTabEditor(QWidget):
         self.markdown = markdown
         self.dirty = False
         self.empty_shown = False
+        self._scroll_y = 0.0
         words = len(markdown.split())
         self.metaUpdated.emit(
             {"dirty": False, "sourceMode": False, "headings": [], "words": words, "chars": len(markdown)}
@@ -445,6 +453,159 @@ class DocumentTabsTests(unittest.TestCase):
         self.assertEqual(win2.right_pane.tab_bar.paths(), [nota_d.resolve()])
         self.assertEqual(win2.right_pane.tab_bar.active_path(), nota_d.resolve())
         self.assertEqual(win2.right_pane.current.resolve(), nota_d.resolve())
+
+    def test_markdown_tab_lru_cache_invalidation_and_scroll_zoom_preservation(self) -> None:
+        notes = [storage.create_note(self.workspace, f"Nota{i}") for i in range(7)]
+        for i, p in enumerate(notes):
+            storage.write_note(p, f"# Conteúdo inicial {i}")
+
+        win = self._make_window()
+        win.set_folder(self.workspace)
+        win.open_note(notes[0])
+        self._app.processEvents()
+
+        # Define zoom e scroll específicos em Nota0
+        win.left_pane.set_zoom_factor(1.35)
+        win.left_pane.editor.set_scroll_position(420.0)
+
+        # Abre Nota1 (com zoom/scroll próprios) e volta para Nota0 -> cache hit sem reler disco
+        win.open_note(notes[1])
+        self._app.processEvents()
+        win.left_pane.set_zoom_factor(0.9)
+        win.left_pane.editor.set_scroll_position(110.0)
+
+        hits_before = win.left_pane._md_cache_hits
+        with mock.patch.object(storage, "read_note", wraps=storage.read_note) as spy_read:
+            win.open_note(notes[0])
+            self._app.processEvents()
+            self.assertEqual(spy_read.call_count, 0)
+        self.assertEqual(win.left_pane._md_cache_hits, hits_before + 1)
+        self.assertAlmostEqual(win.left_pane.zoom_factor, 1.35, places=2)
+        self.assertAlmostEqual(win.left_pane.editor.scroll_position(), 420.0, places=1)
+
+        # Modificação externa em Nota1 invalida o cache e recarrega o texto novo do disco
+        storage.write_note(notes[1], "# Conteúdo alterado externamente em Nota1")
+        with mock.patch.object(storage, "read_note", wraps=storage.read_note) as spy_read:
+            win.open_note(notes[1])
+            self._app.processEvents()
+            self.assertEqual(spy_read.call_count, 1)
+        self.assertEqual(win.left_pane.editor.markdown, "# Conteúdo alterado externamente em Nota1")
+
+        # Abrir 7 notas respeita limite LRU de 5 entradas no cache do painel
+        for p in notes[2:]:
+            win.open_note(p)
+            self._app.processEvents()
+        self.assertLessEqual(len(win.left_pane._md_cache), 5)
+
+    def test_drawing_tab_lru_scene_cache_async_save_and_invalidation(self) -> None:
+        from mdnotes.drawing_model import Stroke, dumps_document, loads_document
+
+        draw_a = storage.create_drawing(self.workspace, "QuadroA")
+        draw_b = storage.create_drawing(self.workspace, "QuadroB")
+        nota_c = storage.create_note(self.workspace, "NotaC")
+        storage.write_note(nota_c, "# Nota C")
+
+        win = self._make_window()
+        win.set_folder(self.workspace)
+        win.open_note(draw_a)
+        self._app.processEvents()
+
+        dv = win.left_pane.drawing_view
+        # Desenha um traço em QuadroA (fica dirty) e ajusta zoom/scroll
+        c = dv.canvas
+        c.begin_stroke(QPointF(100.0, 120.0), 0.7)
+        c.extend_stroke(QPointF(260.0, 180.0), 0.7)
+        c.end_stroke()
+        c.set_zoom_scale(1.45)
+        scene_a = c._scene
+        self.assertEqual(c.stroke_count, 1)
+        self.assertTrue(dv.is_dirty)
+
+        # Trocar para QuadroB dispara save_async (sem flush síncrono bloqueante) e guarda cena de A no LRU
+        with mock.patch.object(dv, "flush", wraps=dv.flush) as spy_flush:
+            win.open_note(draw_b)
+            self._app.processEvents()
+            self.assertEqual(spy_flush.call_count, 0)
+
+        # Aguarda o worker de background concluir a escrita atômica de QuadroA
+        dv.wait_for_async_saves(5000)
+        self._app.processEvents()
+        disk_a = loads_document(storage.read_note(draw_a))
+        self.assertEqual(len(disk_a.pages[0].strokes), 1)
+
+        # Alterna para NotaC (.md) e depois volta para QuadroA -> reutiliza cena hidratada do cache LRU!
+        win.open_note(nota_c)
+        self._app.processEvents()
+
+        hits_before = dv._cache_hits
+        with mock.patch.object(storage, "read_note", wraps=storage.read_note) as spy_read:
+            win.open_note(draw_a)
+            self._app.processEvents()
+            self.assertEqual(spy_read.call_count, 0)
+
+        self.assertEqual(dv._cache_hits, hits_before + 1)
+        self.assertIs(dv.canvas._scene, scene_a)
+        self.assertEqual(dv.canvas.stroke_count, 1)
+        self.assertAlmostEqual(dv.canvas.scale_factor, 1.45, places=2)
+
+        # Alteração externa em QuadroB invalida o cache e recarrega o novo traço do disco
+        doc_b = loads_document(storage.read_note(draw_b))
+        doc_b.pages[0].strokes.append(
+            Stroke(
+                id="ext-1",
+                color="#2563eb",
+                width=2.4,
+                highlighter=False,
+                points=[(20.0, 20.0, 0.7), (90.0, 80.0, 0.7)],
+            )
+        )
+        storage.write_note(draw_b, dumps_document(pages=doc_b.pages))
+        with mock.patch.object(storage, "read_note", wraps=storage.read_note) as spy_read:
+            win.open_note(draw_b)
+            self._app.processEvents()
+            self.assertEqual(spy_read.call_count, 1)
+        self.assertEqual(dv.canvas.stroke_count, 1)
+
+    def test_drawing_canvas_batch_load_disables_updates_and_signals(self) -> None:
+        from mdnotes.drawing.canvas import DrawingCanvas
+        from mdnotes.drawing_model import Drawing, DrawingPage, Stroke
+
+        strokes = [
+            Stroke(
+                id=f"s-{i}",
+                color="ink",
+                width=2.0,
+                highlighter=False,
+                points=[(10.0 + i, 20.0, 0.6), (40.0 + i, 60.0, 0.6)],
+            )
+            for i in range(120)
+        ]
+        doc = Drawing(
+            pages=[DrawingPage(page_id="page-1", strokes=strokes)],
+        )
+
+        canvas = DrawingCanvas()
+        observed_states: list[tuple[bool, bool, bool]] = []
+        orig_add_stroke = canvas.add_stroke
+
+        def spy_add_stroke(stroke, page_id=None):
+            observed_states.append(
+                (canvas.updatesEnabled(), canvas.signalsBlocked(), canvas._scene.signalsBlocked())
+            )
+            return orig_add_stroke(stroke, page_id=page_id)
+
+        with mock.patch.object(canvas, "add_stroke", side_effect=spy_add_stroke):
+            canvas.load_document(doc)
+
+        self.assertEqual(canvas.stroke_count, 120)
+        self.assertEqual(len(observed_states), 120)
+        self.assertTrue(all(st == (False, True, True) for st in observed_states))
+        # Após o carregamento em lote, updates e sinais são restaurados corretamente
+        self.assertTrue(canvas.updatesEnabled())
+        self.assertFalse(canvas.signalsBlocked())
+        self.assertFalse(canvas._scene.signalsBlocked())
+        canvas.cleanup()
+        canvas.deleteLater()
 
 
 if __name__ == "__main__":
