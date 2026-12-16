@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QModelIndex, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDropEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -193,31 +193,35 @@ class Sidebar(QFrame):
         search_row.addWidget(self.search_input, 1)
         search_row.addWidget(self.search_shortcut_badge)
 
-        # Ações da barra lateral: Nova nota, Novo desenho, Quadro infinito + ferramentas
-        self.new_btn = QPushButton("Nova nota")
-        self.new_btn.setObjectName("SidebarAction")
-        self.new_btn.setToolTip("Criar nota  (Ctrl+N)")
-        self.new_btn.setIconSize(QSize(15, 15))
-        self.new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.new_btn.clicked.connect(lambda: self.newNoteRequested.emit(self.target_directory()))
+        # Barra de ações compacta: botão "+ Novo ▾" com dropdown + ferramentas inline
+        self.new_menu = QMenu(self)
+        self.new_menu.setObjectName("SidebarNewMenu")
+        self.new_menu.setToolTipsVisible(True)
 
-        self.new_drawing_btn = QPushButton("Novo desenho")
-        self.new_drawing_btn.setObjectName("SidebarAction")
-        self.new_drawing_btn.setToolTip("Criar caderno de desenho à mão livre  (Ctrl+Shift+D)")
-        self.new_drawing_btn.setIconSize(QSize(15, 15))
-        self.new_drawing_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.new_drawing_btn.clicked.connect(
+        self.new_note_action = self.new_menu.addAction("Nova nota")
+        self.new_note_action.setToolTip("Criar nota (.md)  (Ctrl+N)")
+        self.new_note_action.triggered.connect(
+            lambda: self.newNoteRequested.emit(self.target_directory())
+        )
+
+        self.new_drawing_action = self.new_menu.addAction("Novo desenho")
+        self.new_drawing_action.setToolTip("Criar caderno de desenho (.taedraw)  (Ctrl+Shift+D)")
+        self.new_drawing_action.triggered.connect(
             lambda: self.newDrawingRequested.emit(self.target_directory())
         )
 
-        self.new_infinite_btn = QPushButton("Quadro infinito")
-        self.new_infinite_btn.setObjectName("SidebarAction")
-        self.new_infinite_btn.setToolTip("Criar quadro infinito (tela livre sem limites)")
-        self.new_infinite_btn.setIconSize(QSize(15, 15))
-        self.new_infinite_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.new_infinite_btn.clicked.connect(
+        self.new_infinite_action = self.new_menu.addAction("Quadro infinito")
+        self.new_infinite_action.setToolTip("Criar quadro infinito (.taedraw sem limites)")
+        self.new_infinite_action.triggered.connect(
             lambda: self.newInfiniteDrawingRequested.emit(self.target_directory())
         )
+
+        self.new_btn = QPushButton("Novo ▾")
+        self.new_btn.setObjectName("SidebarNewBtn")
+        self.new_btn.setToolTip("Criar nota, desenho ou quadro infinito")
+        self.new_btn.setIconSize(QSize(13, 13))
+        self.new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.new_btn.clicked.connect(self.open_new_menu)
 
         self.new_folder_btn = QToolButton()
         self.new_folder_btn.setToolTip("Nova pasta na raiz  (Ctrl+Shift+N)")
@@ -239,23 +243,19 @@ class Sidebar(QFrame):
         self.delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.delete_btn.clicked.connect(self._delete_selected)
 
-        new_note_row = QHBoxLayout()
-        new_note_row.setContentsMargins(8, 0, 8, 1)
-        new_note_row.setSpacing(2)
-        new_note_row.addWidget(self.new_btn, 1)
-        new_note_row.addWidget(self.new_folder_btn)
-        new_note_row.addWidget(self.rename_btn)
-        new_note_row.addWidget(self.delete_btn)
+        actions_row = QHBoxLayout()
+        actions_row.setContentsMargins(10, 0, 10, 8)
+        actions_row.setSpacing(2)
+        actions_row.addWidget(self.new_btn)
+        actions_row.addStretch(1)
+        actions_row.addWidget(self.new_folder_btn)
+        actions_row.addWidget(self.rename_btn)
+        actions_row.addWidget(self.delete_btn)
 
-        new_drawing_row = QHBoxLayout()
-        new_drawing_row.setContentsMargins(8, 0, 8, 1)
-        new_drawing_row.setSpacing(2)
-        new_drawing_row.addWidget(self.new_drawing_btn, 1)
-
-        new_infinite_row = QHBoxLayout()
-        new_infinite_row.setContentsMargins(8, 0, 8, 6)
-        new_infinite_row.setSpacing(2)
-        new_infinite_row.addWidget(self.new_infinite_btn, 1)
+        self.actions_divider = QFrame()
+        self.actions_divider.setObjectName("SidebarActionsDivider")
+        self.actions_divider.setFrameShape(QFrame.Shape.NoFrame)
+        self.actions_divider.setFixedHeight(1)
 
         # Árvore de pastas e notas com Drag & Drop
         self.tree = _NoteTreeWidget(self)
@@ -316,9 +316,8 @@ class Sidebar(QFrame):
         layout.setSpacing(0)
         layout.addLayout(header)
         layout.addLayout(search_row)
-        layout.addLayout(new_note_row)
-        layout.addLayout(new_drawing_row)
-        layout.addLayout(new_infinite_row)
+        layout.addLayout(actions_row)
+        layout.addWidget(self.actions_divider)
         layout.addWidget(self.empty_label)
         layout.addWidget(self.tree, 1)
         layout.addLayout(footer)
@@ -623,12 +622,18 @@ class Sidebar(QFrame):
     def is_renaming(self) -> bool:
         return self.tree.state() == QAbstractItemView.State.EditingState
 
+    def open_new_menu(self) -> None:
+        """Abre o menu dropdown de criação logo abaixo do botão '+ Novo ▾'."""
+        pos = self.new_btn.mapToGlobal(QPoint(0, self.new_btn.height() + 4))
+        self.new_menu.popup(pos)
+
     def apply_theme(self, p: Palette, is_dark: bool) -> None:
         self._palette = p
         self.folder_btn.setIcon(icons.icon("folder", p.muted))
-        self.new_btn.setIcon(icons.icon("plus", p.muted))
-        self.new_drawing_btn.setIcon(icons.icon("pen", p.muted))
-        self.new_infinite_btn.setIcon(icons.icon("infinity", p.muted))
+        self.new_btn.setIcon(icons.icon("plus", p.text_strong, size=14))
+        self.new_note_action.setIcon(icons.icon("file", p.muted))
+        self.new_drawing_action.setIcon(icons.icon("pen", p.muted))
+        self.new_infinite_action.setIcon(icons.icon("infinity", p.muted))
         self.new_folder_btn.setIcon(icons.icon("folder_plus", p.muted))
         self.rename_btn.setIcon(icons.icon("pencil", p.muted))
         self.delete_btn.setIcon(icons.icon("trash", p.muted))

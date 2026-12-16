@@ -296,7 +296,11 @@ class InfiniteCanvasTests(unittest.TestCase):
 
         requested: list[Path] = []
         sidebar.newInfiniteDrawingRequested.connect(requested.append)
-        sidebar.new_infinite_btn.click()
+        sidebar.new_btn.click()
+        self._app.processEvents()
+        self.assertTrue(sidebar.new_menu.isVisible())
+        sidebar.new_infinite_action.trigger()
+        sidebar.new_menu.close()
         self.assertEqual(requested, [self.root])
 
         item_inf = sidebar._item_for(p_inf)

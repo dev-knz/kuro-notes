@@ -814,12 +814,15 @@ class AppAndUiTests(unittest.TestCase):
         self._app.processEvents()
 
         self.assertEqual(sidebar.search_shortcut_badge.text(), "Ctrl+P")
-        for btn in (sidebar.new_btn, sidebar.new_drawing_btn, sidebar.new_infinite_btn):
-            self.assertGreaterEqual(
-                btn.width(),
-                btn.sizeHint().width(),
-                msg=f"Botão '{btn.text()}' truncado: width={btn.width()} < sizeHint={btn.sizeHint().width()}",
-            )
+        self.assertEqual(sidebar.new_btn.text(), "Novo ▾")
+        self.assertGreaterEqual(
+            sidebar.new_btn.width(),
+            sidebar.new_btn.sizeHint().width(),
+            msg=(
+                f"Botão '{sidebar.new_btn.text()}' truncado: "
+                f"width={sidebar.new_btn.width()} < sizeHint={sidebar.new_btn.sizeHint().width()}"
+            ),
+        )
 
     def test_load_bundled_fonts_registers_inter_and_jetbrains_mono(self) -> None:
         from PySide6.QtGui import QFontDatabase
@@ -906,9 +909,9 @@ class AppAndUiTests(unittest.TestCase):
         sidebar.newInfiniteDrawingRequested.connect(created_inf.append)
 
         sidebar.new_folder_btn.click()
-        sidebar.new_btn.click()
-        sidebar.new_drawing_btn.click()
-        sidebar.new_infinite_btn.click()
+        sidebar.new_note_action.trigger()
+        sidebar.new_drawing_action.trigger()
+        sidebar.new_infinite_action.trigger()
 
         self.assertEqual(created_folders, [self.root])
         self.assertEqual(created_notes, [self.root])
@@ -924,6 +927,96 @@ class AppAndUiTests(unittest.TestCase):
         sidebar.select(nested_note)
         self.assertEqual(sidebar.target_directory(), sub)
         self.assertTrue(sidebar.new_folder_btn.toolTip().startswith('Nova pasta em "Estudos"'))
+
+    def test_sidebar_compact_new_dropdown_menu_and_divider(self) -> None:
+        sub = storage.create_subfolder(self.root, "Cadernos")
+
+        sidebar = self._track(Sidebar())
+        light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
+        dark_qss = theme.stylesheet(theme.palette(theme.DARK))
+        sidebar.apply_theme(theme.palette(theme.LIGHT), is_dark=False)
+        sidebar.setStyleSheet(light_qss)
+        sidebar.resize(260, 500)
+        sidebar.set_folder(self.root)
+        sidebar.set_notes(storage.list_notes(self.root), None)
+        sidebar.show()
+        self._app.processEvents()
+
+        # Botões empilhados antigos removidos; botão único "+ Novo ▾" presente
+        self.assertFalse(hasattr(sidebar, "new_drawing_btn"))
+        self.assertFalse(hasattr(sidebar, "new_infinite_btn"))
+        self.assertEqual(sidebar.new_btn.objectName(), "SidebarNewBtn")
+        self.assertEqual(sidebar.new_btn.text(), "Novo ▾")
+        self.assertFalse(sidebar.new_btn.icon().isNull())
+
+        # Botão "+ Novo ▾" à esquerda e ícones de pasta/renomear/excluir alinhados na mesma linha
+        row_center_y = sidebar.new_btn.geometry().center().y()
+        for tool_btn in (sidebar.new_folder_btn, sidebar.rename_btn, sidebar.delete_btn):
+            self.assertLessEqual(abs(tool_btn.geometry().center().y() - row_center_y), 2)
+            self.assertGreater(tool_btn.geometry().left(), sidebar.new_btn.geometry().right())
+
+        # Divisor horizontal de 1px abaixo da barra de ações e acima da árvore
+        self.assertEqual(sidebar.actions_divider.objectName(), "SidebarActionsDivider")
+        self.assertEqual(sidebar.actions_divider.height(), 1)
+        self.assertGreaterEqual(
+            sidebar.actions_divider.geometry().top(),
+            sidebar.new_btn.geometry().bottom(),
+        )
+        self.assertLessEqual(
+            sidebar.actions_divider.geometry().bottom(),
+            sidebar.tree.geometry().top(),
+        )
+        self.assertIn("QFrame#SidebarActionsDivider", light_qss)
+        self.assertIn("#DCD9D0", light_qss)
+        self.assertIn("#2E3340", dark_qss)
+
+        # Clicar em "+ Novo ▾" abre o menu dropdown com as 3 opções estilizadas
+        self.assertFalse(sidebar.new_menu.isVisible())
+        sidebar.new_btn.click()
+        self._app.processEvents()
+        self.assertTrue(sidebar.new_menu.isVisible())
+        self.assertEqual(
+            [act.text() for act in sidebar.new_menu.actions()],
+            ["Nova nota", "Novo desenho", "Quadro infinito"],
+        )
+        for act in sidebar.new_menu.actions():
+            self.assertFalse(act.icon().isNull())
+
+        # Acionamento das três opções na raiz e em subpasta selecionada
+        notes_req: list[Path] = []
+        drawings_req: list[Path] = []
+        infinite_req: list[Path] = []
+        sidebar.newNoteRequested.connect(notes_req.append)
+        sidebar.newDrawingRequested.connect(drawings_req.append)
+        sidebar.newInfiniteDrawingRequested.connect(infinite_req.append)
+
+        sidebar.new_note_action.trigger()
+        sidebar.new_drawing_action.trigger()
+        sidebar.new_infinite_action.trigger()
+        sidebar.new_menu.close()
+        self._app.processEvents()
+
+        self.assertEqual(notes_req, [self.root])
+        self.assertEqual(drawings_req, [self.root])
+        self.assertEqual(infinite_req, [self.root])
+
+        # Selecionando subpasta, as ações criam dentro dela
+        sub_item = sidebar._item_for(sub)
+        self.assertIsNotNone(sub_item)
+        sidebar.tree.setCurrentItem(sub_item)
+        self._app.processEvents()
+
+        sidebar.new_btn.click()
+        self._app.processEvents()
+        self.assertTrue(sidebar.new_menu.isVisible())
+        sidebar.new_note_action.trigger()
+        sidebar.new_drawing_action.trigger()
+        sidebar.new_infinite_action.trigger()
+        sidebar.new_menu.close()
+
+        self.assertEqual(notes_req, [self.root, sub])
+        self.assertEqual(drawings_req, [self.root, sub])
+        self.assertEqual(infinite_req, [self.root, sub])
 
     def test_sidebar_context_menu_empty_area_and_new_root_folder_option(self) -> None:
         from PySide6.QtCore import QPoint

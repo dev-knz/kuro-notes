@@ -279,9 +279,13 @@ class SidebarDrawingTests(unittest.TestCase):
 
             emitted: list[Path] = []
             sidebar.newDrawingRequested.connect(emitted.append)
-            sidebar.new_drawing_btn.click()
+            sidebar.new_btn.click()
+            self._app.processEvents()
+            self.assertTrue(sidebar.new_menu.isVisible())
+            self.assertEqual(sidebar.new_drawing_action.text(), "Novo desenho")
+            sidebar.new_drawing_action.trigger()
+            sidebar.new_menu.close()
             self.assertEqual(emitted, [root])
-            self.assertEqual(sidebar.new_drawing_btn.text(), "Novo desenho")
 
             item = sidebar.tree.invisibleRootItem().child(0)
             self.assertEqual(Path(item.data(0, PATH_ROLE)), drawing)
