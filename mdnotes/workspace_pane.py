@@ -198,12 +198,12 @@ class DocumentPane(QFrame):
         )
         self.create_card_btn.hide()
 
-        header_layout = QHBoxLayout(self.header)
-        header_layout.setContentsMargins(0, 0, 6, 0)
-        header_layout.setSpacing(6)
-        header_layout.addWidget(self.tab_bar, 1)
-        header_layout.addWidget(self.header_stats)
-        header_layout.addWidget(self.create_card_btn)
+        self._header_layout = QHBoxLayout(self.header)
+        self._header_layout.setContentsMargins(0, 0, 6, 0)
+        self._header_layout.setSpacing(6)
+        self._header_layout.addWidget(self.tab_bar, 1)
+        self._header_layout.addWidget(self.header_stats)
+        self._header_layout.addWidget(self.create_card_btn)
 
         self.close_btn: QToolButton | None = None
         if self.is_secondary:
@@ -214,7 +214,7 @@ class DocumentPane(QFrame):
             self.close_btn.setToolTip("Fechar painel dividido  (Ctrl+\\)")
             self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self.close_btn.clicked.connect(self.closeRequested)
-            header_layout.addWidget(self.close_btn)
+            self._header_layout.addWidget(self.close_btn)
 
         self.surface_stack = QStackedWidget(self)
         self.surface_stack.setObjectName("PaneSurfaceStack")
@@ -418,9 +418,24 @@ class DocumentPane(QFrame):
         if active_tab is not None:
             _repolish(active_tab)
 
+    def attach_tab_bar_to_header(self) -> None:
+        """Restaura a barra de abas dentro do cabeçalho próprio deste painel."""
+        if self.tab_bar.parent() is not self.header:
+            self.tab_bar.setParent(self.header)
+            self._header_layout.insertWidget(0, self.tab_bar, 1)
+        self.tab_bar.set_inline_mode(False)
+        self.tab_bar.show()
+        self.header.setVisible(True)
+
+    def detach_tab_bar_from_header(self) -> None:
+        """Remove a barra de abas do cabeçalho do painel e oculta a faixa extra."""
+        if self.tab_bar.parent() is self.header:
+            self._header_layout.removeWidget(self.tab_bar)
+        self.header.setVisible(False)
+
     def set_split_open(self, split_open: bool) -> None:
         is_split = bool(split_open)
-        self.header.setVisible(True)
+        self.header.setVisible(is_split or self.tab_bar.parent() is self.header)
         self.header_stats.setVisible(is_split)
         self.create_card_btn.setVisible(is_split)
         if bool(self.property("splitOpen")) == is_split:

@@ -261,8 +261,9 @@ class DocumentTabBar(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("DocumentTabBar")
+        self.setProperty("inline", False)
         self.setMinimumWidth(0)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(34)
 
         self._tabs: list[DocumentTabItem] = []
@@ -294,6 +295,19 @@ class DocumentTabBar(QWidget):
 
     def minimumSizeHint(self) -> QSize:
         return QSize(0, 34)
+
+    def set_inline_mode(self, inline: bool) -> None:
+        is_inline = bool(inline)
+        if bool(self.property("inline")) == is_inline:
+            return
+        self.setProperty("inline", is_inline)
+        if is_inline:
+            self._container_layout.setContentsMargins(2, 2, 2, 2)
+        else:
+            self._container_layout.setContentsMargins(6, 4, 6, 0)
+        _repolish(self)
+        for tab in self._tabs:
+            _repolish(tab)
 
     # ------------------------------------------------------------------ #
     # Consultas                                                          #
