@@ -136,7 +136,7 @@ from .preset_dock import (
 AUTOSAVE_DEBOUNCE_MS = 700
 VIEW_STATE_DEBOUNCE_MS = 300
 VIEW_STATE_PREFIX = "viewState/"
-DRAWING_TAB_CACHE_MAX = 5
+DRAWING_TAB_CACHE_MAX = 2
 PEN_SETTINGS_KEY = "drawingPenSettings"
 
 
@@ -3001,8 +3001,12 @@ class DrawingView(QWidget):
         self._path = None
         self._source_page_count = None
         self._file_sig = None
-        self._undo.clear()
-        self._undo.setClean()
+        prev_undo_blocked = self._undo.blockSignals(True)
+        try:
+            self._undo.clear()
+            self._undo.setClean()
+        finally:
+            self._undo.blockSignals(prev_undo_blocked)
         self._extra_dirty = False
         self._last_text = ""
         self._change_revision = 0
@@ -3045,8 +3049,12 @@ class DrawingView(QWidget):
                 self._change_revision = entry.change_revision
                 self._saved_revision = entry.saved_revision
                 self._async_save_in_flight = False
-                self._undo.clear()
-                self._undo.setClean()
+                prev_undo_blocked = self._undo.blockSignals(True)
+                try:
+                    self._undo.clear()
+                    self._undo.setClean()
+                finally:
+                    self._undo.blockSignals(prev_undo_blocked)
                 self._extra_dirty = entry.dirty
                 self.canvas.restore_scene_snapshot(entry.snapshot)
                 self._sync_mode_ui()
