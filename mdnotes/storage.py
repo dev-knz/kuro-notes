@@ -222,6 +222,18 @@ def read_note(path: Path) -> str:
 _CACHE_LOCK = threading.Lock()
 
 
+def _replace_with_retry(src: Path, dst: Path, *, attempts: int = 8) -> None:
+    """Executa `os.replace` com retentativa curta para locks transitórios no Windows (WinError 5/32)."""
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt >= attempts - 1:
+                raise
+            time.sleep(0.01 * (attempt + 1))
+
+
 def write_note(path: Path, text: str) -> bool:
     """Grava de forma atômica (arquivo temporário no mesmo diretório + flush + fsync + os.replace).
 
@@ -242,7 +254,7 @@ def write_note(path: Path, text: str) -> bool:
             os.fsync(fh.fileno())
         if path.exists():
             os.chmod(tmp_path, path.stat().st_mode & 0o777)
-        os.replace(tmp_path, path)
+        _replace_with_retry(tmp_path, path)
         try:
             st = path.stat()
             with _CACHE_LOCK:

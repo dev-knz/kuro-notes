@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -192,6 +193,16 @@ class SplitViewTests(unittest.TestCase):
                 return sc
         return None
 
+    def _wait_until(self, predicate, *, timeout: float = 5.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self._app.processEvents()
+            if predicate():
+                return True
+            time.sleep(0.01)
+        self._app.processEvents()
+        return bool(predicate())
+
     def test_initial_state_single_pane_and_ctrl_backslash_shortcut(self) -> None:
         nota_a = storage.create_note(self.workspace, "NotaA")
         storage.write_note(nota_a, "# Nota A")
@@ -365,8 +376,11 @@ class SplitViewTests(unittest.TestCase):
         self._app.processEvents()
 
         # Painel esquerdo exibe Markdown e painel direito exibe canvas de desenho
+        self.assertTrue(win.is_split_open)
         self.assertFalse(win.left_pane.is_drawing())
         self.assertTrue(win.right_pane.is_drawing())
+        self.assertFalse(win.left_pane.read_only)
+        self.assertFalse(win.right_pane.read_only)
 
         # Edita ambos independentemente
         win.left_pane.editor.simulate_edit("# Nota A editada", auto_save=False)
@@ -374,11 +388,20 @@ class SplitViewTests(unittest.TestCase):
         self.assertTrue(win.left_pane.editor.dirty)
         self.assertTrue(win.right_pane.drawing_view.is_dirty)
 
-        # Salva ambos de forma atômica
+        # Salva ambos de forma atômica e aguarda de forma determinística a persistência em disco
         win.save_now()
-        self._app.processEvents()
+        win.right_pane.drawing_view.wait_for_async_saves(5000)
+        self._wait_until(
+            lambda: storage.read_note(nota_a) == "# Nota A editada"
+            and not win.right_pane.drawing_view.is_dirty,
+            timeout=5.0,
+        )
 
-        self.assertEqual(storage.read_note(nota_a), "# Nota A editada")
+        self.assertEqual(
+            storage.read_note(nota_a),
+            "# Nota A editada",
+            msg=f"statusBar={win.statusBar().currentMessage()!r}",
+        )
         saved_draw = loads_document(storage.read_note(draw_b))
         self.assertEqual(len(saved_draw.pages[0].strokes), 1)
 
@@ -682,6 +705,28 @@ class SplitViewTests(unittest.TestCase):
         QApplication.sendEvent(win.left_pane.header, click_ev)
         self._app.processEvents()
         self.assertIs(win.active_pane, win.left_pane)
+
+    def test_atomic_write_retries_transient_permission_error_on_windows_replace(self) -> None:
+        nota = storage.create_note(self.workspace, "NotaRetry")
+        storage.write_note(nota, "# Original")
+
+        real_replace = os.replace
+        calls = {"n": 0}
+
+        def flaky_replace(src, dst):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise PermissionError("Simulated Windows transient lock (WinError 5)")
+            return real_replace(src, dst)
+
+        with mock.patch.object(storage.os, "replace", side_effect=flaky_replace), mock.patch.object(
+            storage.time, "sleep", return_value=None
+        ):
+            changed = storage.write_note(nota, "# Editada apos retry")
+
+        self.assertTrue(changed)
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(storage.read_note(nota), "# Editada apos retry")
 
 
 if __name__ == "__main__":
