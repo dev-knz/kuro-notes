@@ -113,8 +113,11 @@ LASER_DOT_FADE_DURATION_S = 0.25 # retrocompatibilidade: duração do fade-out d
 LASER_MIN_DIST_PX = 3.0          # distância mínima em pixels de tela entre segmentos do rastro
 PAGE_GAP = 36.0                  # espaçamento vertical entre páginas consecutivas
 SCENE_MARGIN_X = 80.0
+SCENE_MARGIN_TOP = 24.0          # margem superior confortável acima da primeira página
 SCENE_MIN_HEIGHT = 1800.0
 SCENE_EXTRA_BELOW = 400.0
+CANVAS_DESK_LIGHT = "#E5E4DF"    # cinza-pedra frio suave ("mesa") no tema claro
+CANVAS_DESK_DARK = "#13151A"     # ardósia profunda ("mesa") no tema escuro
 
 PEN_CURSOR_DOT = "dot"
 PEN_CURSOR_CROSS = "cross"
@@ -261,7 +264,7 @@ class DrawingCanvas(QGraphicsView):
         # Tema
         self._dark = False
         self._paper = "#ffffff"
-        self._gutter = "#f6f6f4"
+        self._gutter = CANVAS_DESK_LIGHT
         self._grid = "#d6d5d0"
         self._accent = "#9aa7b4"
         self._input_bg = "#ffffff"
@@ -471,7 +474,12 @@ class DrawingCanvas(QGraphicsView):
         else:
             max_w = max((pi.page.width for pi in self._pages), default=PAGE_WIDTH)
             height = max(SCENE_MIN_HEIGHT, self._content_bottom + SCENE_EXTRA_BELOW)
-            rect = QRectF(-SCENE_MARGIN_X, -80.0, max_w + 2 * SCENE_MARGIN_X, height + 80.0)
+            rect = QRectF(
+                -SCENE_MARGIN_X,
+                -SCENE_MARGIN_TOP,
+                max_w + 2 * SCENE_MARGIN_X,
+                height + SCENE_MARGIN_TOP,
+            )
         if rect != self._scene.sceneRect():
             self._scene.setSceneRect(rect)
 
@@ -1226,7 +1234,7 @@ class DrawingCanvas(QGraphicsView):
         dark = p.name == DARK
         self._dark = dark
         self._paper = PAPER_DARK_DEFAULT if dark else PAPER_LIGHT_DEFAULT
-        self._gutter = p.sidebar_bg
+        self._gutter = CANVAS_DESK_DARK if dark else CANVAS_DESK_LIGHT
         self._grid = "#313744" if dark else "#d6d5d0"
         self._accent = p.accent
         self._input_bg = p.input_bg

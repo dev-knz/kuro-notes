@@ -16,7 +16,7 @@ from PySide6.QtGui import (
     QPolygonF,
     QRadialGradient,
 )
-from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGraphicsItem, QGraphicsPathItem
 
 from ..drawing_model import (
     BACKGROUNDS,
@@ -623,6 +623,10 @@ class CanvasImageItem(QGraphicsItem):
                 painter.drawRoundedRect(QRectF(pt.x() - half, pt.y() - half, hs, hs), hs * 0.25, hs * 0.25)
 
 
+PAGE_BORDER_LIGHT = "#D2CFC7"
+PAGE_BORDER_DARK = "#2E3340"
+
+
 class PageItem(QGraphicsItem):
     """Container visual de uma página individual (folha em branco/pautada ou página de PDF com renderização lazy)."""
 
@@ -656,6 +660,21 @@ class PageItem(QGraphicsItem):
         self.setZValue(Z_PAGE)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption, True)
+
+        self._shadow = QGraphicsDropShadowEffect()
+        self._shadow.setBlurRadius(18.0)
+        self._shadow.setOffset(0.0, 3.0)
+        self.setGraphicsEffect(self._shadow)
+        self._sync_shadow()
+
+    def _sync_shadow(self) -> None:
+        self._shadow.setEnabled(not self._infinite)
+        if self._dark:
+            self._shadow.setColor(QColor(0, 0, 0, 72))
+            self._shadow.setBlurRadius(16.0)
+        else:
+            self._shadow.setColor(QColor(25, 24, 20, 34))
+            self._shadow.setBlurRadius(18.0)
 
     @property
     def page_id(self) -> str:
@@ -728,6 +747,7 @@ class PageItem(QGraphicsItem):
         self._paper = paper
         self._grid = grid
         self._muted = muted
+        self._sync_shadow()
         self.update()
 
     def set_invert_pdf(self, invert: bool) -> None:
@@ -740,6 +760,7 @@ class PageItem(QGraphicsItem):
         val = bool(flag)
         if val != self._infinite:
             self._infinite = val
+            self._sync_shadow()
             self.update()
 
     def set_height(self, height: float) -> None:
@@ -789,7 +810,6 @@ class PageItem(QGraphicsItem):
             else:
                 painter.setPen(QColor(self._muted))
                 painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "PDF não encontrado")
-            border_color = self._grid
         else:
             paper_hex = self.effective_paper_color()
             grid_hex = self.effective_grid_color()
@@ -799,9 +819,10 @@ class PageItem(QGraphicsItem):
                 painter.fillRect(exposed, QBrush(tile))
             else:
                 painter.fillRect(exposed, QColor(paper_hex))
-            border_color = grid_hex
 
-        border_pen = QPen(QColor(border_color), 0)
+        border_color = PAGE_BORDER_DARK if self._dark else PAGE_BORDER_LIGHT
+        border_pen = QPen(QColor(border_color), 1.0)
+        border_pen.setCosmetic(True)
         painter.setPen(border_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(rect)
