@@ -607,6 +607,88 @@ class DocumentTabsTests(unittest.TestCase):
         canvas.cleanup()
         canvas.deleteLater()
 
+    def test_large_2000_stroke_drawing_load_and_5_tab_switches_under_250ms(self) -> None:
+        import time
+
+        from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
+
+        from mdnotes.drawing.view import DRAWING_TAB_CACHE_MAX
+        from mdnotes.drawing_model import DrawingPage, Stroke, dumps_document
+
+        heavy_draw = storage.create_drawing(self.workspace, "CadernoPesado")
+        other_draw = storage.create_drawing(self.workspace, "CadernoLeve")
+        third_draw = storage.create_drawing(self.workspace, "CadernoExtra")
+        note_md = storage.create_note(self.workspace, "Resumo")
+        storage.write_note(note_md, "# Resumo rápido")
+
+        strokes = [
+            Stroke(
+                id=f"heavy-{i}",
+                color="ink",
+                width=2.0,
+                highlighter=False,
+                points=[
+                    (20.0 + (i % 60) * 10.0, 20.0 + (i // 60) * 14.0, 0.6),
+                    (32.0 + (i % 60) * 10.0, 26.0 + (i // 60) * 14.0, 0.6),
+                ],
+            )
+            for i in range(2000)
+        ]
+        storage.write_note(
+            heavy_draw,
+            dumps_document(pages=[DrawingPage(page_id="page-1", strokes=strokes)]),
+        )
+
+        win = self._make_window()
+        win.set_folder(self.workspace)
+        win.open_note(note_md)
+        win.open_note(other_draw)
+        self._app.processEvents()
+
+        # Mede carregamento inicial de 2.000 traços + 5 alternâncias rápidas entre abas
+        t0 = time.perf_counter()
+        win.open_note(heavy_draw)
+        for idx in range(5):
+            target = other_draw if idx % 2 == 0 else heavy_draw
+            win.open_note(target)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self._app.processEvents()
+
+        # Garante que o fluxo completo fique abaixo de 250ms em offscreen
+        self.assertLess(
+            elapsed_ms,
+            250.0,
+            msg=f"Carregamento 2000 traços + 5 trocas de aba levou {elapsed_ms:.1f}ms (limite 250ms)",
+        )
+
+        # Volta para heavy_draw e valida integridade da cena, efeitos e flags de update/sinais
+        win.open_note(heavy_draw)
+        self._app.processEvents()
+        dv = win.left_pane.drawing_view
+        canvas = dv.canvas
+        self.assertEqual(canvas.stroke_count, 2000)
+        self.assertTrue(canvas.updatesEnabled())
+        self.assertTrue(canvas.viewport().updatesEnabled())
+        self.assertFalse(canvas.signalsBlocked())
+        self.assertFalse(canvas._scene.signalsBlocked())
+        self.assertEqual(
+            canvas._scene.itemIndexMethod(),
+            QGraphicsScene.ItemIndexMethod.BspTreeIndex,
+        )
+        self.assertEqual(
+            canvas.viewportUpdateMode(),
+            QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate,
+        )
+        self.assertIsNone(canvas._pages[0].graphicsEffect())
+        self.assertTrue(canvas._pages[0].has_page_shadow)
+
+        # Cache de cenas hidratadas respeita o teto reduzido (<= 2)
+        win.open_note(third_draw)
+        win.open_note(other_draw)
+        self._app.processEvents()
+        self.assertEqual(DRAWING_TAB_CACHE_MAX, 2)
+        self.assertLessEqual(len(dv._doc_cache), DRAWING_TAB_CACHE_MAX)
+
 
 if __name__ == "__main__":
     unittest.main()
