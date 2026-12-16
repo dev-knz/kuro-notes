@@ -72,6 +72,7 @@ _PATHS: dict[str, str] = {
         '<path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>'
     ),
     "sidebar_right": '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M15 3v18"/>',
+    "split_horizontal": '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M12 3v18"/>',
     "timer": (
         '<line x1="10" x2="14" y1="2" y2="2"/>'
         '<line x1="12" x2="15" y1="14" y2="11"/>'

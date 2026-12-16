@@ -363,6 +363,56 @@ QSplitter#RightSidebarSplitter::handle:vertical:hover {{
     background: {p.hover};
     border-top: 1px solid {p.accent};
 }}
+QSplitter#WorkspaceSplitter::handle:horizontal {{
+    background: {p.border};
+    width: 1px;
+}}
+QSplitter#WorkspaceSplitter::handle:horizontal:hover {{
+    background: {p.accent};
+}}
+
+/* ---------- Painéis da tela dividida (Split View) ---------- */
+QFrame#DocumentPane {{
+    background: {p.editor_bg};
+    border: none;
+}}
+QFrame#DocumentPane[splitOpen="true"][active="true"] {{
+    border-top: 2px solid {p.accent};
+}}
+QFrame#DocumentPane[splitOpen="true"][active="false"] {{
+    border-top: 2px solid transparent;
+}}
+QFrame#PaneHeader {{
+    background: {p.editor_bg};
+    border: none;
+    border-bottom: 1px solid {p.border};
+}}
+QLabel#PaneTitle {{
+    color: {p.muted};
+    font-size: 12px;
+    font-weight: 500;
+}}
+QFrame#DocumentPane[active="true"] QLabel#PaneTitle {{
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QLabel#PaneStats {{
+    color: {p.muted};
+    font-size: 11px;
+    padding: 0 4px;
+}}
+QToolButton#PaneCloseBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 3px;
+}}
+QToolButton#PaneCloseBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#PaneCloseBtn:pressed {{
+    background: {p.selected};
+}}
 
 /* ---------- Barra lateral direita (Pomodoro e Tarefas) ---------- */
 QFrame#RightSidebar {{
