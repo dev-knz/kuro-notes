@@ -1463,21 +1463,23 @@ QToolButton#PenPresetSlotBtn {{
     background: transparent;
     border: 1.5px solid transparent;
     border-radius: 9px;
-    padding: 3px;
+    padding: 2px 4px 2px 2px;
 }}
 QToolButton#PenPresetSlotBtn:hover {{
     background: {p.hover};
+    padding: 2px 3px 2px 3px;
 }}
 QToolButton#PenPresetSlotBtn:checked {{
     background: {p.selected};
     border: 1.5px solid {p.accent};
+    padding: 2px 1px 2px 5px;
 }}
 QToolButton#PenPresetActionBtn, QToolButton#PenPresetCollapseBtn {{
     background: transparent;
     color: {p.muted};
     border: 1px solid transparent;
-    border-radius: 7px;
-    padding: 2px;
+    border-radius: 6px;
+    padding: 1px;
 }}
 QToolButton#PenPresetActionBtn:hover, QToolButton#PenPresetCollapseBtn:hover {{
     background: {p.hover};
