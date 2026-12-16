@@ -62,13 +62,13 @@ def _swatch_icon(color_hex: str, border_hex: str | None = None) -> QIcon:
 
 def _color_wheel_icon(border_hex: str) -> QIcon:
     """Ícone discreto em anel arco-íris para abrir o seletor de cores HSV."""
-    pm = QPixmap(32, 32)
+    pm = QPixmap(36, 36)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-    grad = QConicalGradient(8.0, 8.0, 90.0)
+    grad = QConicalGradient(9.0, 9.0, 90.0)
     stops = (
         (0.0, "#d46a6a"),
         (1.0 / 6.0, "#d9a24e"),
@@ -81,22 +81,22 @@ def _color_wheel_icon(border_hex: str) -> QIcon:
     for pos, hx in stops:
         grad.setColorAt(pos, QColor(hx))
 
-    painter.setPen(QPen(QBrush(grad), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.setPen(QPen(QBrush(grad), 2.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawEllipse(QRectF(2.8, 2.8, 10.4, 10.4))
+    painter.drawEllipse(QRectF(3.0, 3.0, 12.0, 12.0))
 
     # Contorno sutil no centro para destacar o anel em ambos os temas
     border_col = QColor(border_hex)
     border_col.setAlpha(150)
-    painter.setPen(QPen(border_col, 0.7))
-    painter.drawEllipse(QRectF(1.6, 1.6, 12.8, 12.8))
+    painter.setPen(QPen(border_col, 0.75))
+    painter.drawEllipse(QRectF(1.7, 1.7, 14.6, 14.6))
 
     painter.end()
     return QIcon(pm)
 
 
 def _width_icon(color_hex: str, width: float, highlighter: bool) -> QIcon:
-    pm = QPixmap(48, 32)
+    pm = QPixmap(48, 36)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
@@ -106,30 +106,30 @@ def _width_icon(color_hex: str, width: float, highlighter: bool) -> QIcon:
         color.setAlphaF(max(HIGHLIGHTER_ALPHA, 0.45))
     cap = Qt.PenCapStyle.FlatCap if highlighter else Qt.PenCapStyle.RoundCap
     painter.setPen(QPen(color, width, Qt.PenStyle.SolidLine, cap))
-    painter.drawLine(4, 8, 20, 8)
+    painter.drawLine(4, 9, 20, 9)
     painter.end()
     return QIcon(pm)
 
 
 def _pen_dropdown_icon(pen_color: str, chevron_color: str) -> QIcon:
-    """Ícone da caneta acompanhado de uma setinha sutil indicando o popover de ajustes."""
-    pm = QPixmap(48, 32)
+    """Ícone da caneta (18px) acompanhado de uma setinha sutil indicando o popover de ajustes."""
+    pm = QPixmap(52, 36)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen_pm = icons.icon("pen", pen_color, size=16).pixmap(QSize(16, 16))
+    pen_pm = icons.icon("pen", pen_color, size=18).pixmap(QSize(18, 18))
     painter.drawPixmap(0, 0, pen_pm)
     chev_pen = QPen(
         QColor(chevron_color),
-        1.4,
+        1.5,
         Qt.PenStyle.SolidLine,
         Qt.PenCapStyle.RoundCap,
         Qt.PenJoinStyle.RoundJoin,
     )
     painter.setPen(chev_pen)
-    painter.drawLine(QPointF(17.5, 7.2), QPointF(20.0, 9.8))
-    painter.drawLine(QPointF(20.0, 9.8), QPointF(22.5, 7.2))
+    painter.drawLine(QPointF(19.5, 8.2), QPointF(22.0, 10.8))
+    painter.drawLine(QPointF(22.0, 10.8), QPointF(24.5, 8.2))
     painter.end()
     return QIcon(pm)
 

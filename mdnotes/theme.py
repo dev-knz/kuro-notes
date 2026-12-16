@@ -298,8 +298,9 @@ QListWidget#NoteList QLineEdit, QTreeWidget#NoteTree QLineEdit {{
 
 /* ---------- Barra superior do editor e busca local (Ctrl+F) ---------- */
 QFrame#TopBar {{
-    background: {p.editor_bg};
+    background: {p.editor_bg if p.name == DARK else '#EFECE6'};
     border: none;
+    border-bottom: 1px solid {p.border if p.name == DARK else '#DCD9D0'};
 }}
 QLabel#TitleLabel {{
     color: {p.muted};
@@ -1434,12 +1435,12 @@ QWidget#DrawingView {{
 }}
 QGraphicsView#DrawCanvas {{
     border: none;
-    background: transparent;
+    background: {'#13151A' if p.name == DARK else '#E5E4DF'};
 }}
 QFrame#DrawToolbar {{
-    background: {p.sidebar_bg};
+    background: {p.sidebar_bg if p.name == DARK else '#F4F2EC'};
     border: none;
-    border-bottom: 1px solid {p.border};
+    border-bottom: 1px solid {'#2E3340' if p.name == DARK else '#DCD9D0'};
     border-radius: 0px;
 }}
 QFrame#SelectionActionBar {{
@@ -1448,51 +1449,33 @@ QFrame#SelectionActionBar {{
     border-radius: 13px;
 }}
 QFrame#DrawToolbarGroup {{
-    background: {'rgba(255, 255, 255, 0.035)' if p.name == DARK else 'rgba(0, 0, 0, 0.025)'};
-    border: 1px solid {'rgba(255, 255, 255, 0.04)' if p.name == DARK else 'rgba(0, 0, 0, 0.04)'};
-    border-radius: 9px;
+    background: transparent;
+    border: none;
+    border-radius: 0px;
 }}
 QFrame#DrawToolbarSep {{
-    background: {p.border};
+    background: {'#2E3340' if p.name == DARK else '#D8D6CE'};
     border: none;
 }}
 QFrame#PenPresetDock {{
-    background: {'rgba(38, 42, 51, 238)' if p.name == DARK else 'rgba(255, 255, 255, 240)'};
-    border: 1px solid {p.border};
-    border-radius: 14px;
-}}
-QFrame#PenPresetDockSep {{
-    background: {p.border};
-    border: none;
+    background: #1E222B;
+    border: 1px solid #2F3542;
+    border-radius: 22px;
 }}
 QToolButton#PenPresetSlotBtn {{
     background: transparent;
-    border: 1.5px solid transparent;
-    border-radius: 9px;
-    padding: 2px 4px 2px 2px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 2px 5px 2px 1px;
 }}
 QToolButton#PenPresetSlotBtn:hover {{
-    background: {p.hover};
+    background: rgba(255, 255, 255, 0.08);
     padding: 2px 3px 2px 3px;
 }}
 QToolButton#PenPresetSlotBtn:checked {{
-    background: {p.selected};
-    border: 1.5px solid {p.accent};
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.24);
     padding: 2px 1px 2px 5px;
-}}
-QToolButton#PenPresetActionBtn, QToolButton#PenPresetCollapseBtn {{
-    background: transparent;
-    color: {p.muted};
-    border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 1px;
-}}
-QToolButton#PenPresetActionBtn:hover, QToolButton#PenPresetCollapseBtn:hover {{
-    background: {p.hover};
-    color: {p.text_strong};
-}}
-QToolButton#PenPresetActionBtn:pressed, QToolButton#PenPresetCollapseBtn:pressed {{
-    background: {p.selected};
 }}
 QToolButton#DrawToolBtn {{
     background: transparent;

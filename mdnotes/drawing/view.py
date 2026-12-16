@@ -122,7 +122,6 @@ from .popovers import (
 )
 from .preset_dock import (
     DEFAULT_PEN_PRESETS,
-    PEN_DOCK_COLLAPSED_KEY,
     PEN_PRESET_TOOL_HIGHLIGHTER,
     PEN_PRESET_TOOL_PEN,
     PEN_PRESETS_SETTINGS_KEY,
@@ -422,13 +421,13 @@ class DrawingView(QWidget):
         btn.setAutoRaise(True)
         btn.setCheckable(checkable)
         btn.setToolTip(tooltip)
-        btn.setIconSize(QSize(15, 15))
-        btn.setFixedSize(24, 24)
+        btn.setIconSize(QSize(18, 18))
+        btn.setFixedSize(30, 30)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         return btn
 
-    def _separator(self, parent: QWidget | None = None, *, height: int = 18) -> QFrame:
+    def _separator(self, parent: QWidget | None = None, *, height: int = 20) -> QFrame:
         sep = QFrame(parent if parent is not None else self._toolbar)
         sep.setObjectName("DrawToolbarSep")
         sep.setFixedSize(1, height)
@@ -438,16 +437,18 @@ class DrawingView(QWidget):
         group = QFrame(self._toolbar)
         group.setObjectName("DrawToolbarGroup")
         grp_layout = QHBoxLayout(group)
-        grp_layout.setContentsMargins(4, 2, 4, 2)
-        grp_layout.setSpacing(2)
+        grp_layout.setContentsMargins(0, 0, 0, 0)
+        grp_layout.setSpacing(6)
         return group, grp_layout
 
     def _build_toolbar(self) -> None:
         self._toolbar = QFrame(self)
         self._toolbar.setObjectName("DrawToolbar")
+        self._toolbar.setFixedHeight(42)
         row = QHBoxLayout(self._toolbar)
-        row.setContentsMargins(10, 5, 10, 5)
-        row.setSpacing(8)
+        row.setContentsMargins(12, 0, 12, 0)
+        row.setSpacing(10)
+        row.addStretch(1)
 
         # Grupo 1: Ferramentas (Caneta, Marca-texto, Borracha, Laço, Espaço vertical, Selecionar imagem, Mão, Laser)
         self._tools_group_frame, tools_row = self._toolbar_group()
@@ -455,8 +456,8 @@ class DrawingView(QWidget):
             "Caneta  (P ou B) — clique novamente para ajustar espessura, pressão e estabilização",
             parent=self._tools_group_frame,
         )
-        self.pen_btn.setIconSize(QSize(22, 15))
-        self.pen_btn.setFixedSize(28, 24)
+        self.pen_btn.setIconSize(QSize(26, 18))
+        self.pen_btn.setFixedSize(34, 30)
         self.pen_btn.installEventFilter(self)
 
         # Espessuras: fina, média e marca-texto (botão de marca-texto no grupo de ferramentas)
@@ -522,7 +523,9 @@ class DrawingView(QWidget):
         row.addWidget(self._tools_group_frame)
         row.addWidget(self._separator())
 
-        # Grupo 2: Cor atual (6 slots + seletor HSV) + Espessura rápida + Imagem + Undo/Redo
+        # Grupo 2: Cor customizada HSV + Espessura rápida + Imagem + Undo/Redo
+        # (Os 5 presets rápidos de cor/estilo vivem no PenPresetDock lateral;
+        # os 6 slots lógicos de cor permanecem ocultos para compatibilidade com atalhos 1..6.)
         self._style_group_frame, style_row = self._toolbar_group()
         self.color_btns: dict[str, QToolButton] = {}
         self.color_slot_buttons: list[_ColorSlotButton] = []
@@ -534,18 +537,17 @@ class DrawingView(QWidget):
             self._color_group.addButton(btn, idx)
             btn.clicked.connect(lambda _=False, i=idx: self.select_color_slot(i))
             btn.doubleClicked.connect(lambda i=idx, b=btn: self.open_color_popover(i, anchor=b))
+            btn.hide()
             self.color_btns[slot_key] = btn
             self.color_slot_buttons.append(btn)
-            style_row.addWidget(btn)
 
         self.color_picker_btn = self._tool_button(
-            "Personalizar cor do slot ativo (ou dê duplo clique em qualquer cor)",
+            "Cor personalizada (seletor HSV)",
             checkable=False,
             parent=self._style_group_frame,
         )
         self.color_picker_btn.clicked.connect(self._on_color_picker_button_clicked)
         style_row.addWidget(self.color_picker_btn)
-        style_row.addWidget(self._separator(self._style_group_frame, height=14))
 
         for key, label in (("thin", "Fina"), ("medium", "Média")):
             btn = self._tool_button(f"Espessura: {label}", parent=self._style_group_frame)
@@ -554,7 +556,7 @@ class DrawingView(QWidget):
             self.width_btns[key] = btn
             style_row.addWidget(btn)
 
-        style_row.addWidget(self._separator(self._style_group_frame, height=14))
+        style_row.addWidget(self._separator(self._style_group_frame, height=16))
 
         self.image_btn = self._tool_button(
             "Inserir imagem  (ou Ctrl+V para colar)",
@@ -578,7 +580,7 @@ class DrawingView(QWidget):
         style_row.addWidget(self.undo_btn)
         style_row.addWidget(self.redo_btn)
         row.addWidget(self._style_group_frame)
-        row.addStretch(1)
+        row.addWidget(self._separator())
 
         # Grupo 3: Navegação de página, papel/grade, busca no PDF, exportar e zoom
         self._doc_group_frame, doc_row = self._toolbar_group()
@@ -706,6 +708,7 @@ class DrawingView(QWidget):
         doc_row.addWidget(self.export_pdf_btn)
         doc_row.addWidget(self.reset_zoom_btn)
         row.addWidget(self._doc_group_frame)
+        row.addStretch(1)
 
         self._undo.canUndoChanged.connect(self.undo_btn.setEnabled)
         self._undo.canRedoChanged.connect(self.redo_btn.setEnabled)
@@ -715,12 +718,9 @@ class DrawingView(QWidget):
     def _build_pen_preset_dock(self) -> None:
         self.pen_preset_dock = PenPresetDock(self)
         self.pen_preset_dock.set_presets(self._pen_presets)
-        collapsed = bool(self._settings.value(PEN_DOCK_COLLAPSED_KEY, False, bool))
-        self.pen_preset_dock.set_collapsed(collapsed, emit=False)
         self.pen_preset_dock.presetSelected.connect(self.apply_pen_preset)
         self.pen_preset_dock.savePresetRequested.connect(self.save_current_to_preset_slot)
         self.pen_preset_dock.resetPresetRequested.connect(self.reset_preset_slot)
-        self.pen_preset_dock.collapsedChanged.connect(self._on_pen_dock_collapsed_changed)
         self.pen_preset_dock.raise_()
 
     def _build_selection_bar(self) -> None:
@@ -1030,9 +1030,7 @@ class DrawingView(QWidget):
         anchor = self._color_popover_anchor
         if anchor is None and self._color_popover_mode == "paper":
             anchor = self.bg_btn
-        if anchor is None and 0 <= self._editing_color_slot < len(self.color_slot_buttons):
-            anchor = self.color_slot_buttons[self._editing_color_slot]
-        if anchor is None:
+        if anchor is None or not anchor.isVisible():
             anchor = self.color_picker_btn
         anchor_center = anchor.mapTo(self, QPoint(anchor.width() // 2, anchor.height()))
         max_x = max(8, self.width() - self.color_popover.width() - 8)
@@ -1563,11 +1561,6 @@ class DrawingView(QWidget):
     def _save_pen_presets(self) -> None:
         self._settings.setValue(PEN_PRESETS_SETTINGS_KEY, dumps_pen_presets(self._pen_presets))
         self._settings.sync()
-
-    def _on_pen_dock_collapsed_changed(self, collapsed: bool) -> None:
-        self._settings.setValue(PEN_DOCK_COLLAPSED_KEY, bool(collapsed))
-        self._settings.sync()
-        self._reposition_pen_preset_dock()
 
     def _sync_pen_preset_dock_state(self) -> None:
         if not hasattr(self, "pen_preset_dock"):
@@ -2992,34 +2985,34 @@ class DrawingView(QWidget):
         dark = p.name == DARK
         strong = p.text_strong
         self.pen_btn.setIcon(_pen_dropdown_icon(strong, p.muted))
-        self.eraser_btn.setIcon(icons.icon("eraser", strong))
-        self.lasso_btn.setIcon(icons.icon("lasso", strong))
-        self.insert_space_btn.setIcon(icons.icon("vertical_space", strong))
-        self.select_btn.setIcon(icons.icon("pointer", strong))
-        self.hand_btn.setIcon(icons.icon("hand", strong))
-        self.laser_btn.setIcon(icons.icon("laser", strong))
-        self.image_btn.setIcon(icons.icon("image_plus", strong))
-        self.undo_btn.setIcon(icons.icon("undo", strong))
-        self.redo_btn.setIcon(icons.icon("redo", strong))
-        self.nav_drawer_btn.setIcon(icons.icon("sidebar", strong, size=14))
+        self.eraser_btn.setIcon(icons.icon("eraser", strong, size=18))
+        self.lasso_btn.setIcon(icons.icon("lasso", strong, size=18))
+        self.insert_space_btn.setIcon(icons.icon("vertical_space", strong, size=18))
+        self.select_btn.setIcon(icons.icon("pointer", strong, size=18))
+        self.hand_btn.setIcon(icons.icon("hand", strong, size=18))
+        self.laser_btn.setIcon(icons.icon("laser", strong, size=18))
+        self.image_btn.setIcon(icons.icon("image_plus", strong, size=18))
+        self.undo_btn.setIcon(icons.icon("undo", strong, size=18))
+        self.redo_btn.setIcon(icons.icon("redo", strong, size=18))
+        self.nav_drawer_btn.setIcon(icons.icon("sidebar", strong, size=16))
         self.add_page_btn.setIcon(icons.icon("file_plus", strong, size=14))
-        self.remove_page_btn.setIcon(icons.icon("trash", p.muted, size=13))
-        self.prev_page_btn.setIcon(icons.icon("chevron_left", p.muted, size=12))
-        self.next_page_btn.setIcon(icons.icon("chevron_right", p.muted, size=12))
-        self.bg_btn.setIcon(icons.icon("grid", strong))
-        self.invert_pdf_btn.setIcon(icons.icon("contrast", strong))
-        self.pdf_search_btn.setIcon(icons.icon("search", strong))
-        self.export_pdf_btn.setIcon(icons.icon("download", strong))
-        self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted))
+        self.remove_page_btn.setIcon(icons.icon("trash", p.muted, size=15))
+        self.prev_page_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
+        self.next_page_btn.setIcon(icons.icon("chevron_right", p.muted, size=13))
+        self.bg_btn.setIcon(icons.icon("grid", strong, size=18))
+        self.invert_pdf_btn.setIcon(icons.icon("contrast", strong, size=18))
+        self.pdf_search_btn.setIcon(icons.icon("search", strong, size=18))
+        self.export_pdf_btn.setIcon(icons.icon("download", strong, size=18))
+        self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted, size=14))
         self.selection_copy_btn.setIcon(icons.icon("copy", strong, size=14))
         self.selection_duplicate_btn.setIcon(icons.icon("copy_plus", strong, size=14))
         self.selection_flashcard_btn.setIcon(icons.icon("flashcards", strong, size=14))
         self.selection_delete_btn.setIcon(icons.icon("trash", strong, size=14))
         self._refresh_all_color_slot_buttons()
         self.color_picker_btn.setIcon(_color_wheel_icon(p.border))
-        self.width_btns["thin"].setIcon(_width_icon(strong, 1.4, False))
-        self.width_btns["medium"].setIcon(_width_icon(strong, 3.2, False))
-        self.width_btns["highlighter"].setIcon(icons.icon("highlighter", strong))
+        self.width_btns["thin"].setIcon(_width_icon(strong, 1.5, False))
+        self.width_btns["medium"].setIcon(_width_icon(strong, 3.4, False))
+        self.width_btns["highlighter"].setIcon(icons.icon("highlighter", strong, size=18))
         self.pen_preset_dock.apply_theme(p)
         self._sync_pen_preset_dock_state()
         self.pen_popover.apply_theme(p)
