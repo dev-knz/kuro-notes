@@ -48,6 +48,8 @@ from .store import (
     FlashcardStoreError,
     ReviewLogEntry,
     StudyStatistics,
+    suggest_deck_for_source,
+    suggest_new_deck_name,
 )
 from .transfer import (
     DUPLICATE_SKIP,
@@ -122,6 +124,8 @@ __all__ = [
     "schedule_card",
     "shuffle_study_queue",
     "strip_card_formatting",
+    "suggest_deck_for_source",
     "suggest_export_filename",
+    "suggest_new_deck_name",
     "summarize_one_line",
 ]

@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import os
 import random
+import re
 import sqlite3
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -32,6 +34,7 @@ DB_FILENAME = "flashcards.db"
 MEDIA_DIR_NAME = "media"
 SUPPORTED_IMAGE_EXTENSIONS: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".webp")
 CONSOLIDATED_INTERVAL_DAYS = 7.0
+_UNSET = object()
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS decks (
@@ -47,6 +50,8 @@ CREATE TABLE IF NOT EXISTS cards (
     back TEXT NOT NULL,
     front_image TEXT NOT NULL DEFAULT '',
     back_image TEXT NOT NULL DEFAULT '',
+    source_path TEXT NOT NULL DEFAULT '',
+    source_page INTEGER DEFAULT NULL,
     tags TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL DEFAULT 'new',
     step INTEGER NOT NULL DEFAULT 0,
@@ -133,6 +138,185 @@ def _detect_image_extension(raw: bytes) -> str:
     raise FlashcardStoreError("Formato de imagem não suportado. Use PNG, JPG ou WEBP.")
 
 
+def _normalize_source_path(rel_path: str | None) -> str:
+    """Normaliza o caminho relativo da nota/PDF de origem em formato POSIX seguro."""
+    cleaned = (rel_path or "").strip().replace("\\", "/")
+    if not cleaned:
+        return ""
+    pure = PurePosixPath(cleaned)
+    if pure.is_absolute() or ".." in pure.parts:
+        raise FlashcardStoreError("Caminho de origem do card inválido.")
+    parts = [part for part in pure.parts if part not in ("", ".")]
+    if not parts:
+        return ""
+    return PurePosixPath(*parts).as_posix()
+
+
+def _normalize_source_page(page: int | None) -> int | None:
+    """Normaliza o número da página de origem (1-based) ou retorna None."""
+    if page is None:
+        return None
+    try:
+        num = int(page)
+    except (TypeError, ValueError) as exc:
+        raise FlashcardStoreError("Número da página de origem inválido.") from exc
+    return num if num > 0 else None
+
+
+_MATCH_STOPWORDS: frozenset[str] = frozenset(
+    {"a", "as", "o", "os", "e", "da", "das", "de", "do", "dos", "em", "na", "nas", "no", "nos", "para", "por"}
+)
+
+
+def _strip_accents(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def _compact_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", _strip_accents(text).casefold())
+
+
+def _tokenize_match(text: str) -> list[str]:
+    clean = _strip_accents(text).casefold()
+    # Separa fronteiras letra<->dígito (ex.: "lei8112" -> "lei 8112")
+    clean = re.sub(r"([a-z])([0-9])", r"\1 \2", clean)
+    clean = re.sub(r"([0-9])([a-z])", r"\1 \2", clean)
+    raw_tokens = re.findall(r"[a-z0-9]+", clean)
+    tokens = [t for t in raw_tokens if t and t not in _MATCH_STOPWORDS]
+    return tokens or raw_tokens
+
+
+def _score_deck_candidate(deck_name: str, candidate: str, *, weight: float) -> float:
+    deck_compact = _compact_key(deck_name)
+    cand_compact = _compact_key(candidate)
+    if not deck_compact or not cand_compact:
+        return 0.0
+
+    # 1. Igualdade exata ignorando espaços, pontuação, caixa e acentos (ex.: lei8112 == Lei 8112)
+    if deck_compact == cand_compact:
+        return 100.0 * weight
+
+    deck_tokens = set(_tokenize_match(deck_name))
+    cand_tokens = set(_tokenize_match(candidate))
+    if not deck_tokens or not cand_tokens:
+        return 0.0
+
+    # 2. Mesmo conjunto de tokens significativos
+    if deck_tokens == cand_tokens:
+        return 94.0 * weight
+
+    score = 0.0
+    # 3. Substring compacta (ex.: pasta "estatuto" -> "Estatuto da UFMS", ou "Lei 8112" em "Lei nº 8.112-1990")
+    shorter = min(len(deck_compact), len(cand_compact))
+    longer = max(len(deck_compact), len(cand_compact))
+    if shorter >= 3 and (cand_compact in deck_compact or deck_compact in cand_compact):
+        ratio = shorter / longer
+        score = max(score, (74.0 + 18.0 * ratio) * weight)
+
+    # 4. Sobreposição de tokens significativos (ex.: "sistema_operacional" -> "Sistema Operacional")
+    common = deck_tokens & cand_tokens
+    if common:
+        # Tokens com pelo menos 2 caracteres ou numéricos
+        strong_common = {t for t in common if len(t) >= 2 or t.isdigit()}
+        if strong_common:
+            cov_cand = len(strong_common) / len(cand_tokens)
+            cov_deck = len(strong_common) / len(deck_tokens)
+            f1 = (2.0 * cov_cand * cov_deck) / (cov_cand + cov_deck)
+            best_cov = max(cov_cand, cov_deck)
+            token_score = (45.0 * best_cov + 45.0 * f1) * weight
+            score = max(score, token_score)
+
+    return score
+
+
+def suggest_deck_for_source(
+    decks: Iterable[Deck],
+    source_path: Path | str | None,
+    *,
+    workspace: Path | None = None,
+) -> Deck | None:
+    """Seleciona o baralho cujo nome melhor corresponde à pasta ou título do arquivo aberto."""
+    deck_list = list(decks)
+    if not deck_list or source_path is None:
+        return None
+
+    rel_parts: tuple[str, ...]
+    if isinstance(source_path, Path):
+        if workspace is not None:
+            try:
+                rel = source_path.resolve().relative_to(workspace.resolve())
+                rel_parts = rel.parts
+            except (ValueError, OSError):
+                rel_parts = (source_path.parent.name, source_path.name) if source_path.parent.name else (source_path.name,)
+        else:
+            rel_parts = (source_path.parent.name, source_path.name) if source_path.parent.name else (source_path.name,)
+    else:
+        norm = str(source_path).strip().replace("\\", "/")
+        rel_parts = tuple(p for p in PurePosixPath(norm).parts if p not in ("", "."))
+
+    if not rel_parts:
+        return None
+
+    # Candidatos ponderados: subpastas (mais próxima primeiro) + nome do arquivo (stem)
+    candidates: list[tuple[str, float]] = []
+    folders = list(rel_parts[:-1])
+    for idx, folder_name in enumerate(reversed(folders)):
+        weight = 1.0 if idx == 0 else max(0.85, 1.0 - 0.05 * idx)
+        candidates.append((folder_name, weight))
+    stem = PurePosixPath(rel_parts[-1]).stem
+    if stem:
+        candidates.append((stem, 0.92))
+
+    best_deck: Deck | None = None
+    best_score = 0.0
+    for deck in deck_list:
+        deck_best = max(
+            (_score_deck_candidate(deck.name, cand, weight=w) for cand, w in candidates),
+            default=0.0,
+        )
+        if deck_best > best_score:
+            best_score = deck_best
+            best_deck = deck
+
+    return best_deck if best_score >= 38.0 else None
+
+
+def suggest_new_deck_name(
+    source_path: Path | str | None,
+    *,
+    workspace: Path | None = None,
+) -> str:
+    """Sugere um nome legível de baralho baseado na pasta (ou título) do arquivo aberto."""
+    if source_path is None:
+        return ""
+    if isinstance(source_path, Path):
+        raw = ""
+        if workspace is not None:
+            try:
+                rel = source_path.resolve().relative_to(workspace.resolve())
+                if len(rel.parts) > 1:
+                    raw = rel.parts[-2]
+                else:
+                    raw = rel.stem
+            except (ValueError, OSError):
+                raw = source_path.stem
+        else:
+            raw = source_path.stem
+    else:
+        pure = PurePosixPath(str(source_path).strip().replace("\\", "/"))
+        parts = [p for p in pure.parts if p not in ("", ".")]
+        raw = parts[-2] if len(parts) > 1 else (PurePosixPath(parts[-1]).stem if parts else "")
+
+    cleaned = re.sub(r"[_-]+", " ", raw).strip()
+    cleaned = re.sub(r"([a-zA-ZÀ-ÿ])([0-9])", r"\1 \2", cleaned)
+    if not cleaned:
+        return ""
+    if cleaned.islower():
+        return cleaned.title()
+    return cleaned
+
+
 def _migrate_schema(conn: sqlite3.Connection) -> None:
     """Aplica migrações incrementais seguras em bancos SQLite já existentes."""
     cols = {
@@ -143,6 +327,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE cards ADD COLUMN front_image TEXT NOT NULL DEFAULT ''")
     if "back_image" not in cols:
         conn.execute("ALTER TABLE cards ADD COLUMN back_image TEXT NOT NULL DEFAULT ''")
+    if "source_path" not in cols:
+        conn.execute("ALTER TABLE cards ADD COLUMN source_path TEXT NOT NULL DEFAULT ''")
+    if "source_page" not in cols:
+        conn.execute("ALTER TABLE cards ADD COLUMN source_page INTEGER DEFAULT NULL")
 
 
 @dataclass(frozen=True)
@@ -193,6 +381,8 @@ class Card:
     deck_name: str = ""
     front_image: str = ""
     back_image: str = ""
+    source_path: str = ""
+    source_page: int | None = None
 
     @property
     def due_date(self) -> datetime:
@@ -325,6 +515,7 @@ class FlashcardStore:
     @staticmethod
     def _row_to_card(row: sqlite3.Row) -> Card:
         keys = row.keys()
+        raw_page = row["source_page"] if "source_page" in keys else None
         return Card(
             id=int(row["id"]),
             deck_id=int(row["deck_id"]),
@@ -343,7 +534,61 @@ class FlashcardStore:
             deck_name=str(row["deck_name"]) if "deck_name" in keys and row["deck_name"] is not None else "",
             front_image=str(row["front_image"] or "") if "front_image" in keys else "",
             back_image=str(row["back_image"] or "") if "back_image" in keys else "",
+            source_path=str(row["source_path"] or "") if "source_path" in keys else "",
+            source_page=int(raw_page) if raw_page is not None and int(raw_page) > 0 else None,
         )
+
+    def resolve_source_path(self, rel_path: str) -> Path | None:
+        """Resolve o `source_path` relativo de um card para um `Path` seguro dentro do workspace."""
+        if self._workspace is None or not rel_path:
+            return None
+        try:
+            norm = _normalize_source_path(rel_path)
+        except FlashcardStoreError:
+            return None
+        if not norm:
+            return None
+        root = self._workspace.resolve()
+        candidate = (root / norm).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            return None
+        return candidate
+
+    def relocate_source_paths(self, old_rel: str, new_rel: str, *, is_dir: bool = False) -> int:
+        """Atualiza referências `source_path` após renomear ou mover nota/pasta no workspace."""
+        if self._conn is None:
+            return 0
+        try:
+            old_norm = _normalize_source_path(old_rel)
+            new_norm = _normalize_source_path(new_rel)
+        except FlashcardStoreError:
+            return 0
+        if not old_norm or not new_norm or old_norm == new_norm:
+            return 0
+        conn = self._conn
+        updated = 0
+        if not is_dir:
+            cur = conn.execute(
+                "UPDATE cards SET source_path = ? WHERE source_path = ?",
+                (new_norm, old_norm),
+            )
+            updated = int(cur.rowcount)
+        else:
+            prefix = f"{old_norm}/"
+            rows = conn.execute(
+                "SELECT id, source_path FROM cards WHERE source_path = ? OR source_path LIKE ?",
+                (old_norm, f"{prefix}%"),
+            ).fetchall()
+            for row in rows:
+                src = str(row["source_path"])
+                dst = new_norm if src == old_norm else f"{new_norm}/{src[len(prefix):]}"
+                conn.execute("UPDATE cards SET source_path = ? WHERE id = ?", (dst, int(row["id"])))
+                updated += 1
+        if updated:
+            conn.commit()
+        return updated
 
     # ------------------------------------------------------------------ #
     # Armazenamento e limpeza de mídia (`.tae-notes/media/`)             #
@@ -693,6 +938,8 @@ class FlashcardStore:
         *,
         front_image: str = "",
         back_image: str = "",
+        source_path: str = "",
+        source_page: int | None = None,
         schedule: ScheduleState | None = None,
         now: datetime | None = None,
     ) -> Card:
@@ -708,6 +955,8 @@ class FlashcardStore:
         ref = ensure_utc(now)
         stamp = _to_iso(ref)
         norm_tags = _normalize_tags(tags)
+        norm_source_path = _normalize_source_path(source_path)
+        norm_source_page = _normalize_source_page(source_page) if norm_source_path else None
 
         if schedule is None:
             state = STATE_NEW
@@ -730,11 +979,12 @@ class FlashcardStore:
             cur = conn.execute(
                 """
                 INSERT INTO cards (
-                    deck_id, front, back, front_image, back_image, tags, state, step,
+                    deck_id, front, back, front_image, back_image, tags,
+                    source_path, source_page, state, step,
                     ease_factor, interval, repetitions, lapses,
                     due_at, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     int(deck_id),
@@ -743,6 +993,8 @@ class FlashcardStore:
                     f_img,
                     b_img,
                     norm_tags,
+                    norm_source_path,
+                    norm_source_page,
                     state,
                     step,
                     ease_factor,
@@ -771,6 +1023,8 @@ class FlashcardStore:
         *,
         front_image: str | None = None,
         back_image: str | None = None,
+        source_path: str | None = None,
+        source_page: int | None | object = _UNSET,
         schedule: ScheduleState | None = None,
         now: datetime | None = None,
     ) -> Card:
@@ -793,6 +1047,15 @@ class FlashcardStore:
             raise FlashcardStoreError("O verso do card não pode ficar vazio.")
         new_tags = existing.tags if tags is None else _normalize_tags(tags)
         new_deck_id = existing.deck_id if deck_id is None else int(deck_id)
+        new_source_path = (
+            existing.source_path if source_path is None else _normalize_source_path(source_path)
+        )
+        if not new_source_path:
+            new_source_page = None
+        elif source_page is _UNSET:
+            new_source_page = existing.source_page
+        else:
+            new_source_page = _normalize_source_page(source_page)
         ref = ensure_utc(now)
         stamp = _to_iso(ref)
 
@@ -808,7 +1071,7 @@ class FlashcardStore:
                     """
                     UPDATE cards
                     SET deck_id = ?, front = ?, back = ?, front_image = ?, back_image = ?,
-                        tags = ?, updated_at = ?
+                        tags = ?, source_path = ?, source_page = ?, updated_at = ?
                     WHERE id = ?
                     """,
                     (
@@ -818,6 +1081,8 @@ class FlashcardStore:
                         new_front_image,
                         new_back_image,
                         new_tags,
+                        new_source_path,
+                        new_source_page,
                         stamp,
                         int(card_id),
                     ),
@@ -836,8 +1101,9 @@ class FlashcardStore:
                     """
                     UPDATE cards
                     SET deck_id = ?, front = ?, back = ?, front_image = ?, back_image = ?,
-                        tags = ?, state = ?, step = ?, ease_factor = ?, interval = ?,
-                        repetitions = ?, lapses = ?, due_at = ?, updated_at = ?
+                        tags = ?, source_path = ?, source_page = ?, state = ?, step = ?,
+                        ease_factor = ?, interval = ?, repetitions = ?, lapses = ?,
+                        due_at = ?, updated_at = ?
                     WHERE id = ?
                     """,
                     (
@@ -847,6 +1113,8 @@ class FlashcardStore:
                         new_front_image,
                         new_back_image,
                         new_tags,
+                        new_source_path,
+                        new_source_page,
                         state,
                         step,
                         ease_factor,
