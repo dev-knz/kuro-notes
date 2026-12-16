@@ -56,6 +56,17 @@ from .items import (
 )
 from .minimap import InfiniteMinimap
 from .popovers import BACKGROUND_LABELS, PageStylePopover
+from .preset_dock import (
+    DEFAULT_PEN_PRESETS,
+    PEN_DOCK_COLLAPSED_KEY,
+    PEN_PRESET_TOOL_HIGHLIGHTER,
+    PEN_PRESET_TOOL_PEN,
+    PEN_PRESETS_SETTINGS_KEY,
+    PenPreset,
+    PenPresetDock,
+    dumps_pen_presets,
+    loads_pen_presets,
+)
 from .tiles import (
     _PATTERN_TILE_CACHE,
     PATTERN_SPACING,
@@ -78,6 +89,7 @@ __all__ = [
     "COLOR_LABELS",
     "COLOR_PALETTE_KEY",
     "DEFAULT_PAPER_COLOR_KEY",
+    "DEFAULT_PEN_PRESETS",
     "DRAW_HOLD_DELAY_MS",
     "DRAW_HOLD_TOLERANCE_PX",
     "ERASER_RADIUS_PX",
@@ -97,6 +109,10 @@ __all__ = [
     "MIN_SELECTION_SIZE",
     "PAGE_GAP",
     "PATTERN_SPACING",
+    "PEN_DOCK_COLLAPSED_KEY",
+    "PEN_PRESETS_SETTINGS_KEY",
+    "PEN_PRESET_TOOL_HIGHLIGHTER",
+    "PEN_PRESET_TOOL_PEN",
     "PEN_SETTINGS_KEY",
     "SCENE_EXTRA_BELOW",
     "SCENE_MARGIN_X",
@@ -130,9 +146,13 @@ __all__ = [
     "LassoPathItem",
     "PageItem",
     "PageStylePopover",
+    "PenPreset",
+    "PenPresetDock",
     "SpaceGuideItem",
     "StrokeItem",
     "StrokeSelectionBoxItem",
     "clear_pattern_tile_cache",
+    "dumps_pen_presets",
+    "loads_pen_presets",
     "pattern_tile_pixmap",
 ]
