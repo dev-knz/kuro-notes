@@ -401,6 +401,15 @@ QLabel#PaneStats {{
     font-size: 11px;
     padding: 0 4px;
 }}
+QLabel#PaneReadOnlyBadge {{
+    color: {p.muted};
+    background: {p.hover};
+    border: 1px solid {p.border};
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 10.5px;
+    font-weight: 500;
+}}
 QToolButton#PaneCloseBtn {{
     background: transparent;
     border: none;

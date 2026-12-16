@@ -105,6 +105,7 @@ class EditorView(QWebEngineView):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._ready = False
+        self._read_only = False
         self._queue: list[str] = []
         self._theme = "light"
         self._base_url: str | None = None
@@ -121,10 +122,10 @@ class EditorView(QWebEngineView):
         s.setAttribute(QWebEngineSettings.WebAttribute.SpatialNavigationEnabled, False)
 
         self._bridge = _Bridge(self)
-        self._bridge.saveRequested.connect(self.saveRequested)
+        self._bridge.saveRequested.connect(self._on_bridge_save)
         self._bridge.pageReady.connect(self._on_page_ready)
         self._bridge.linkRequested.connect(self._open_link)
-        self._bridge.imagePasteRequested.connect(self.imagePasteRequested)
+        self._bridge.imagePasteRequested.connect(self._on_bridge_image_paste)
         self._bridge.metaUpdated.connect(self.metaUpdated)
         self._channel = QWebChannel(page)
         self._channel.registerObject("bridge", self._bridge)
@@ -137,6 +138,16 @@ class EditorView(QWebEngineView):
 
         page.setBackgroundColor(self._bg)
         self.load(INDEX_URL)
+
+    def _on_bridge_save(self, doc_id: str, markdown: str) -> None:
+        if self._read_only:
+            return
+        self.saveRequested.emit(doc_id, markdown)
+
+    def _on_bridge_image_paste(self, data_url: str, filename: str) -> None:
+        if self._read_only:
+            return
+        self.imagePasteRequested.emit(data_url, filename)
 
     def cleanup(self) -> None:
         """Libera canal e página WebEngine antes do encerramento do processo."""
@@ -160,6 +171,8 @@ class EditorView(QWebEngineView):
         self.page().runJavaScript(f"editorAPI.setTheme({json.dumps(self._theme)})")
         if self._base_url:
             self.page().runJavaScript(f"editorAPI.setBaseUrl({json.dumps(self._base_url)})")
+        if self._read_only:
+            self.page().runJavaScript("editorAPI.setReadOnly(true)")
         queued, self._queue = self._queue, []
         for script in queued:
             self.page().runJavaScript(script)
@@ -339,12 +352,23 @@ class EditorView(QWebEngineView):
         if self._ready:
             self._call("setBaseUrl", url)
 
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
+
+    def set_read_only(self, read_only: bool) -> None:
+        next_val = bool(read_only)
+        if next_val == self._read_only:
+            return
+        self._read_only = next_val
+        self._call("setReadOnly", next_val)
+
     def flush(self, callback: Callable[[dict | None], None]) -> None:
         """Obtém do editor alterações ainda não salvas e chama `callback`.
 
         O callback recebe {"id": caminho, "markdown": texto} ou None.
         """
-        if not self._ready:
+        if self._read_only or not self._ready:
             callback(None)
             return
 
@@ -368,6 +392,7 @@ class EditorView(QWebEngineView):
     def contextMenuEvent(self, event) -> None:
         WA = QWebEnginePage.WebAction
         menu = QMenu(self)
+        mutating_actions = {WA.Undo, WA.Redo, WA.Cut, WA.Paste, WA.PasteAndMatchStyle}
         entries = [
             (WA.Undo, "Desfazer"),
             (WA.Redo, "Refazer"),
@@ -386,7 +411,8 @@ class EditorView(QWebEngineView):
             web_action, label = entry
             source = self.pageAction(web_action)
             action = QAction(label, menu)
-            action.setEnabled(source.isEnabled())
+            enabled = source.isEnabled() and not (self._read_only and web_action in mutating_actions)
+            action.setEnabled(enabled)
             action.setShortcut(source.shortcut())
             action.triggered.connect(lambda _=False, wa=web_action: self.triggerPageAction(wa))
             menu.addAction(action)

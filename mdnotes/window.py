@@ -115,6 +115,9 @@ class MainWindow(QMainWindow):
         self._refresh_timer.timeout.connect(self._on_refresh_timer_timeout)
         self._file_reload_timer = QTimer(self, singleShot=True, interval=250)
         self._file_reload_timer.timeout.connect(self._check_external_file_change)
+        self._passive_sync_timer = QTimer(self, singleShot=True, interval=180)
+        self._passive_sync_timer.timeout.connect(self._flush_passive_sync)
+        self._pending_passive_sync: tuple[DocumentPane, Path, str, bool] | None = None
 
         self._restore_geometry()
 
@@ -623,17 +626,153 @@ class MainWindow(QMainWindow):
     # Tela Dividida (Split View) e rastreamento de foco entre painéis    #
     # ------------------------------------------------------------------ #
 
+    @staticmethod
+    def _same_file(a: Path | None, b: Path | None) -> bool:
+        if a is None or b is None:
+            return False
+        try:
+            return a.resolve() == b.resolve()
+        except OSError:
+            return a == b
+
     def _panes_share_same_file(self) -> bool:
         if not self.is_split_open:
             return False
-        left = self.left_pane.current
-        right = self.right_pane.current
-        if left is None or right is None:
+        return self._same_file(self.left_pane.current, self.right_pane.current)
+
+    def _peer_holds_path(self, pane: DocumentPane, path: Path | None) -> bool:
+        if not self.is_split_open or path is None:
             return False
-        try:
-            return left.resolve() == right.resolve()
-        except OSError:
-            return left == right
+        peer = self._peer_pane(pane)
+        return self._same_file(peer.current, path)
+
+    def _reconcile_duplicate_read_only(
+        self,
+        *,
+        newly_loaded_pane: DocumentPane | None = None,
+    ) -> None:
+        """Mantém apenas um painel editável quando o mesmo arquivo está nos dois lados.
+
+        - O painel original onde o arquivo já estava aberto permanece editável.
+        - O painel duplicado entra em modo somente leitura (`read_only = True`).
+        - Quando o outro painel fecha ou abre outro arquivo, o painel restante é promovido
+          automaticamente de volta para editável (`read_only = False`).
+        """
+        if not self.is_split_open or not self._panes_share_same_file():
+            for pane in self._panes():
+                if pane.read_only:
+                    self._flush_passive_sync(force_pane=pane)
+                    pane.set_read_only(False)
+                    self._refresh_pane_status_after_mode_change(pane)
+            self._cancel_passive_sync()
+            return
+
+        if newly_loaded_pane is not None:
+            ro_pane = newly_loaded_pane
+            rw_pane = self._peer_pane(newly_loaded_pane)
+        elif self.left_pane.read_only and not self.right_pane.read_only:
+            ro_pane, rw_pane = self.left_pane, self.right_pane
+        else:
+            rw_pane, ro_pane = self.left_pane, self.right_pane
+
+        if rw_pane.read_only:
+            self._flush_passive_sync(force_pane=rw_pane)
+        rw_pane.set_read_only(False)
+        ro_pane.set_read_only(True)
+        self._refresh_pane_status_after_mode_change(rw_pane)
+        self._refresh_pane_status_after_mode_change(ro_pane)
+
+    def _refresh_pane_status_after_mode_change(self, pane: DocumentPane) -> None:
+        if pane.current is None:
+            return
+        if pane.is_drawing() and pane.is_initialized:
+            self._on_drawing_meta(
+                pane,
+                pane.drawing_view.canvas.stroke_count,
+                pane.drawing_view.is_dirty,
+            )
+        elif pane.read_only and pane.stats_text:
+            base = pane.stats_text.split(" · ", 1)[0]
+            text = f"{base} · Somente leitura"
+            pane.set_header_stats(text, pane.stats_tooltip)
+            if pane is self.active_pane:
+                self.stats_label.setText(text)
+        elif not pane.read_only and pane.stats_text.endswith("· Somente leitura"):
+            base = pane.stats_text.split(" · ", 1)[0]
+            text = f"{base} · Salvo"
+            pane.set_header_stats(text, pane.stats_tooltip)
+            if pane is self.active_pane:
+                self.stats_label.setText(text)
+
+    def _cancel_passive_sync(self) -> None:
+        self._passive_sync_timer.stop()
+        self._pending_passive_sync = None
+
+    def _schedule_passive_sync(
+        self,
+        target_pane: DocumentPane,
+        path: Path,
+        text: str,
+        *,
+        is_drawing: bool,
+    ) -> None:
+        """Agenda atualização passiva (debounced) do painel somente leitura sem roubar foco."""
+        if not self.is_split_open or not target_pane.read_only or not target_pane.is_initialized:
+            return
+        self._pending_passive_sync = (target_pane, path, text, is_drawing)
+        self._passive_sync_timer.start()
+
+    def _flush_passive_sync(self, *, force_pane: DocumentPane | None = None) -> None:
+        """Aplica imediatamente a atualização passiva pendente no painel somente leitura."""
+        pending = self._pending_passive_sync
+        if pending is None:
+            self._passive_sync_timer.stop()
+            return
+        target_pane, path, text, is_drawing = pending
+        if force_pane is not None and target_pane is not force_pane:
+            return
+        self._passive_sync_timer.stop()
+        self._pending_passive_sync = None
+
+        if not target_pane.is_initialized:
+            return
+        if force_pane is None and (not self.is_split_open or not target_pane.read_only):
+            return
+
+        prev_focus = QApplication.focusWidget()
+        if is_drawing:
+            if not target_pane.is_drawing():
+                return
+            peer_path = target_pane.drawing_view.path
+            if not self._same_file(peer_path, path):
+                return
+            if target_pane.drawing_view.last_text != text:
+                try:
+                    target_pane.drawing_view.reload_from_text(path, text)
+                except (OSError, DrawingFormatError):
+                    pass
+        else:
+            if target_pane.is_drawing() or not self._same_file(target_pane.current, path):
+                return
+            if target_pane.last_disk_text != text:
+                target_pane.last_disk_text = text
+                target_pane.editor_dirty = False
+                assert target_pane.current is not None
+                _load_editor_document(
+                    target_pane.editor,
+                    target_pane.current,
+                    text,
+                    focus=False,
+                    preserve_scroll=True,
+                )
+
+        # Garante que a atualização passiva nunca roube o foco/cursor do painel editável
+        if prev_focus is not None:
+            try:
+                if QApplication.focusWidget() is not prev_focus and prev_focus.isVisible():
+                    prev_focus.setFocus()
+            except RuntimeError:
+                pass
 
     def _on_app_focus_changed(self, _old, new_widget) -> None:
         if self._closing or not self.is_split_open or new_widget is None:
@@ -672,19 +811,10 @@ class MainWindow(QMainWindow):
     def set_active_pane(self, pane: DocumentPane, *, sync_sidebar: bool = True) -> None:
         if pane is self.right_pane and not self.is_split_open:
             return
-        old_pane = self.active_pane
-        if pane is old_pane:
+        if pane is self.active_pane:
             self.left_pane.set_active(pane is self.left_pane)
             self.right_pane.set_active(pane is self.right_pane)
             return
-
-        # Evita conflito de edição se o mesmo arquivo estiver aberto nos dois painéis
-        if self._panes_share_same_file():
-            if old_pane.is_drawing():
-                if old_pane.is_initialized and old_pane.drawing_view.is_dirty:
-                    old_pane.drawing_view.flush()
-            elif old_pane.editor_dirty:
-                self._flush_pane_then(old_pane, lambda: None)
 
         self.active_pane = pane
         self.left_pane.set_active(pane is self.left_pane)
@@ -740,10 +870,18 @@ class MainWindow(QMainWindow):
 
         def _finish_close() -> None:
             self._closing_split = False
+            # Se o painel direito era editável e o esquerdo era somente leitura, garante sincronização final
+            if self.left_pane.read_only:
+                self._flush_passive_sync(force_pane=self.left_pane)
+            self._cancel_passive_sync()
+
             if self.right_pane.is_initialized:
+                self.right_pane.set_read_only(False)
                 self.right_pane.drawing_view.clear_document()
                 if hasattr(self.right_pane.editor, "show_empty"):
                     self.right_pane.editor.show_empty(None)
+            else:
+                self.right_pane.set_read_only(False)
             self.right_pane.current = None
             self.right_pane.last_disk_text = ""
             self.right_pane.editor_dirty = False
@@ -752,6 +890,11 @@ class MainWindow(QMainWindow):
             self.right_pane.set_header_title("")
             self.right_pane.set_header_stats("")
             self.right_pane.hide()
+
+            # Promove o painel esquerdo de volta para editável caso estivesse em somente leitura
+            if self.left_pane.read_only:
+                self.left_pane.set_read_only(False)
+                self._refresh_pane_status_after_mode_change(self.left_pane)
 
             self.left_pane.set_split_open(False)
             self.right_pane.set_split_open(False)
@@ -784,38 +927,33 @@ class MainWindow(QMainWindow):
         if not pane.is_drawing():
             return
         unit = "traço" if strokes == 1 else "traços"
-        state_str = "Editando…" if dirty else "Salvo"
+        if pane.read_only:
+            state_str = "Somente leitura"
+        else:
+            state_str = "Editando…" if dirty else "Salvo"
         text = f"{strokes} {unit} · {state_str}"
         pane.set_header_stats(text, "")
         if pane is self.active_pane:
             self.stats_label.setText(text)
             self.stats_label.setToolTip("")
 
-    def _on_drawing_about_to_save(self, _pane: DocumentPane) -> None:
+    def _on_drawing_about_to_save(self, pane: DocumentPane) -> None:
+        if pane.read_only:
+            return
         self._ignore_file_events_until = time.monotonic() + 0.65
 
     def _on_drawing_saved(self, source_pane: DocumentPane, saved_path: Path, saved_text: str) -> None:
-        """Sincroniza o painel irmão se o mesmo caderno/PDF estiver aberto nos dois lados."""
-        if not self.is_split_open:
+        """Atualiza passivamente (debounced) o painel somente leitura quando o editável conclui um salvamento."""
+        if source_pane.read_only or not self.is_split_open:
             return
         peer = self._peer_pane(source_pane)
-        if not peer.is_initialized or not peer.is_drawing():
+        if not peer.read_only or not peer.is_initialized or not peer.is_drawing():
             return
-        peer_path = peer.drawing_view.path
-        if peer_path is None:
+        if not self._same_file(peer.drawing_view.path, saved_path):
             return
-        try:
-            same = peer_path.resolve() == saved_path.resolve()
-        except OSError:
-            same = peer_path == saved_path
-        if not same:
+        if peer.drawing_view.last_text == saved_text:
             return
-        if peer.drawing_view.last_text == saved_text or peer.drawing_view.is_dirty:
-            return
-        try:
-            peer.drawing_view.reload_from_text(saved_path, saved_text)
-        except (OSError, DrawingFormatError):
-            pass
+        self._schedule_passive_sync(peer, saved_path, saved_text, is_drawing=True)
 
     def _on_page_count_mismatch(self, _pane: DocumentPane, saved: int, current: int) -> None:
         """Aviso discreto na barra de status: a paginação do e-book mudou desde a criação das anotações."""
@@ -881,7 +1019,7 @@ class MainWindow(QMainWindow):
     def _on_meta_updated(self, pane: DocumentPane, meta: dict) -> None:
         if pane.is_drawing():
             return
-        pane.editor_dirty = bool(meta.get("dirty", False))
+        pane.editor_dirty = False if pane.read_only else bool(meta.get("dirty", False))
         pane.source_mode = bool(meta.get("sourceMode", False))
         pane.headings = list(meta.get("headings") or [])
 
@@ -900,7 +1038,10 @@ class MainWindow(QMainWindow):
         words = int(meta.get("words", 0))
         chars = int(meta.get("chars", 0))
         read_min = max(1, round(words / 200)) if words > 0 else 0
-        state_str = "Editando…" if pane.editor_dirty else "Salvo"
+        if pane.read_only:
+            state_str = "Somente leitura"
+        else:
+            state_str = "Editando…" if pane.editor_dirty else "Salvo"
         word_unit = "palavra" if words == 1 else "palavras"
         stats_text = f"{words} {word_unit} · {state_str}"
         stats_tip = (
@@ -1288,15 +1429,20 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, __app_name__, f"Não foi possível usar a pasta:\n{exc}")
             return
 
+        self._cancel_passive_sync()
         if self.is_split_open:
             if self.right_pane.is_initialized:
+                self.right_pane.set_read_only(False)
                 self.right_pane.drawing_view.clear_document()
                 if hasattr(self.right_pane.editor, "show_empty"):
                     self.right_pane.editor.show_empty(None)
+            else:
+                self.right_pane.set_read_only(False)
             self.right_pane.current = None
             self.right_pane.last_disk_text = ""
             self.right_pane.editor_dirty = False
             self.right_pane.hide()
+            self.left_pane.set_read_only(False)
             self.left_pane.set_split_open(False)
             self.right_pane.set_split_open(False)
             self.active_pane = self.left_pane
@@ -1348,13 +1494,13 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
 
     def _flush_pane_then(self, pane: DocumentPane, continuation) -> None:
-        """Salva o que estiver pendente em um único painel e então continua."""
-        if not pane.is_initialized:
+        """Salva o que estiver pendente em um único painel editável e então continua."""
+        if not pane.is_initialized or pane.read_only:
             continuation()
             return
 
         def done(result: dict | None) -> None:
-            if result:
+            if result and not pane.read_only:
                 self._write(Path(result["id"]), result["markdown"], source_pane=pane)
             continuation()
 
@@ -1365,7 +1511,7 @@ class MainWindow(QMainWindow):
         """Salva o que estiver pendente em todos os painéis (ativo primeiro) e então continua."""
         primary = self.active_pane
         peer = self._peer_pane(primary)
-        if not self.is_split_open or not peer.is_initialized:
+        if not self.is_split_open or not peer.is_initialized or peer.read_only:
             self._flush_pane_then(primary, continuation)
             return
 
@@ -1403,8 +1549,8 @@ class MainWindow(QMainWindow):
         peer_has_target = (
             self.is_split_open
             and peer.is_initialized
-            and peer.current is not None
-            and peer.current == path
+            and not peer.read_only
+            and self._same_file(peer.current, path)
         )
         if peer_has_target:
             self._flush_pane_then(peer, lambda: self._flush_pane_then(target, go))
@@ -1425,6 +1571,8 @@ class MainWindow(QMainWindow):
     ) -> None:
         target = pane if pane is not None else self.active_pane
         shown = display_path if display_path is not None else notebook_path
+        is_duplicate = self._peer_holds_path(target, shown)
+        target.set_read_only(is_duplicate)
         try:
             target.drawing_view.load_file(notebook_path)
         except (OSError, DrawingFormatError) as exc:
@@ -1438,6 +1586,7 @@ class MainWindow(QMainWindow):
         target.headings = []
         title = self._format_title(shown)
         target.set_header_title(title)
+        self._reconcile_duplicate_read_only(newly_loaded_pane=target)
         self._sync_watcher()
         if target is self.left_pane:
             self.settings.setValue("lastNote", str(shown))
@@ -1468,12 +1617,15 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, __app_name__, f"Não foi possível abrir a nota:\n{exc}")
             self._refresh_list()
             return
+        is_duplicate = self._peer_holds_path(target, path)
+        target.set_read_only(is_duplicate)
         target.current = path
         target.drawing_view.clear_document()
         target.last_disk_text = text
         target.editor_dirty = False
         title = self._format_title(path)
         target.set_header_title(title)
+        self._reconcile_duplicate_read_only(newly_loaded_pane=target)
         self._sync_watcher()
         if target is self.left_pane:
             self.settings.setValue("lastNote", str(path))
@@ -1490,8 +1642,10 @@ class MainWindow(QMainWindow):
         target.editor_dirty = False
         target.source_mode = False
         target.headings = []
+        target.set_read_only(False)
         target.set_header_title("")
         target.set_header_stats("", "")
+        self._reconcile_duplicate_read_only()
         if target is self.active_pane:
             self.title_label.setText("")
             self.stats_label.setText("")
@@ -1504,6 +1658,8 @@ class MainWindow(QMainWindow):
         self._show_notes_surface(target)
 
     def _on_save_requested(self, pane: DocumentPane, doc_id: str, markdown: str) -> None:
+        if pane.read_only:
+            return
         self._write(Path(doc_id), markdown, source_pane=pane)
 
     def _write(
@@ -1514,6 +1670,8 @@ class MainWindow(QMainWindow):
         source_pane: DocumentPane | None = None,
     ) -> None:
         if self.folder is None:
+            return
+        if source_pane is not None and source_pane.read_only:
             return
         try:
             resolved_root = self.folder.resolve()
@@ -1531,28 +1689,16 @@ class MainWindow(QMainWindow):
             for pane in self._open_panes():
                 if pane.current is None or pane.is_drawing():
                     continue
-                try:
-                    same = resolved_path == pane.current.resolve()
-                except OSError:
-                    same = False
-                if not same:
+                if not self._same_file(pane.current, resolved_path):
                     continue
-                prev_disk = pane.last_disk_text
-                pane.last_disk_text = markdown
                 if str(pane.current) not in watched_files:
                     self._watcher.addPath(str(pane.current))
                     watched_files.add(str(pane.current))
-                if source_pane is not None and pane is not source_pane and prev_disk != markdown:
-                    # Sincroniza o painel irmão sem perder scroll e evita reescrita defasada
-                    pane.editor_dirty = False
-                    if pane.is_initialized:
-                        _load_editor_document(
-                            pane.editor,
-                            pane.current,
-                            markdown,
-                            focus=False,
-                            preserve_scroll=True,
-                        )
+                if not pane.read_only:
+                    pane.last_disk_text = markdown
+                elif source_pane is not None and pane is not source_pane and pane.last_disk_text != markdown:
+                    # Atualização passiva unidirecional (debounced) no painel somente leitura
+                    self._schedule_passive_sync(pane, resolved_path, markdown, is_drawing=False)
             if changed and self.sort_by == "recent":
                 self.sidebar.set_notes(
                     storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
@@ -1577,7 +1723,7 @@ class MainWindow(QMainWindow):
         pane.editor_loaded_once = True
 
     def _on_image_pasted(self, pane: DocumentPane, data_url: str, filename: str) -> None:
-        if not pane.current and not self.folder:
+        if pane.read_only or (not pane.current and not self.folder):
             return
         base_dir = pane.current.parent if pane.current else self.folder
         try:
@@ -2099,6 +2245,7 @@ class MainWindow(QMainWindow):
             if self._closing:
                 return
             self._closing = True
+            self._cancel_passive_sync()
             app = QApplication.instance()
             if app is not None:
                 try:

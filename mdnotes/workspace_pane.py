@@ -75,6 +75,7 @@ class DocumentPane(QFrame):
         self.setObjectName("DocumentPane")
         self.setProperty("active", not is_secondary)
         self.setProperty("splitOpen", False)
+        self.setProperty("readOnly", False)
 
         # Estado independente do documento aberto neste painel
         self.current: Path | None = None
@@ -86,6 +87,7 @@ class DocumentPane(QFrame):
         self.stats_tooltip: str = ""
         self.open_request: int = 0
         self.editor_loaded_once: bool = False
+        self._read_only: bool = False
 
         # Preferências cacheadas para inicialização preguiçosa (painel secundário)
         self._workspace: Path | None = None
@@ -111,6 +113,15 @@ class DocumentPane(QFrame):
         self.header_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.header_title.installEventFilter(self)
 
+        self.read_only_badge = QLabel("Somente leitura", self.header)
+        self.read_only_badge.setObjectName("PaneReadOnlyBadge")
+        self.read_only_badge.setToolTip(
+            "Este arquivo já está aberto para edição no outro painel; "
+            "as alterações salvas lá são refletidas aqui automaticamente."
+        )
+        self.read_only_badge.installEventFilter(self)
+        self.read_only_badge.hide()
+
         self.header_stats = QLabel("", self.header)
         self.header_stats.setObjectName("PaneStats")
         self.header_stats.installEventFilter(self)
@@ -119,6 +130,7 @@ class DocumentPane(QFrame):
         header_layout.setContentsMargins(10, 0, 6, 0)
         header_layout.setSpacing(6)
         header_layout.addWidget(self.header_title, 1)
+        header_layout.addWidget(self.read_only_badge)
         header_layout.addWidget(self.header_stats)
 
         self.close_btn: QToolButton | None = None
@@ -179,10 +191,8 @@ class DocumentPane(QFrame):
         self.surface_stack.addWidget(drawing_view)
         self.surface_stack.setCurrentWidget(editor)
 
-        editor.saveRequested.connect(lambda doc_id, md: self.saveRequested.emit(self, doc_id, md))
-        editor.imagePasteRequested.connect(
-            lambda data_url, filename: self.imagePasteRequested.emit(self, data_url, filename)
-        )
+        editor.saveRequested.connect(self._on_editor_save_requested)
+        editor.imagePasteRequested.connect(self._on_editor_image_pasted)
         editor.noteLinkClicked.connect(lambda href: self.noteLinkClicked.emit(self, href))
         editor.metaUpdated.connect(self._on_editor_meta_updated)
         editor.exportPdfRequested.connect(lambda: self.exportPdfRequested.emit(self))
@@ -192,10 +202,8 @@ class DocumentPane(QFrame):
         drawing_view.metaChanged.connect(
             lambda strokes, dirty: self.drawingMetaChanged.emit(self, strokes, dirty)
         )
-        drawing_view.aboutToSave.connect(lambda: self.drawingAboutToSave.emit(self))
-        drawing_view.saved.connect(
-            lambda path, text: self.drawingSaved.emit(self, path, text)
-        )
+        drawing_view.aboutToSave.connect(self._on_drawing_about_to_save)
+        drawing_view.saved.connect(self._on_drawing_saved)
         drawing_view.saveFailed.connect(lambda msg: self.drawingSaveFailed.emit(self, msg))
         drawing_view.pageCountMismatch.connect(
             lambda saved, cur: self.pageCountMismatch.emit(self, saved, cur)
@@ -226,14 +234,60 @@ class DocumentPane(QFrame):
             editor.setZoomFactor(self._zoom_factor)
         if self._pen_cursor_style is not None:
             drawing_view.set_pen_cursor_style(self._pen_cursor_style, persist=False)
+        if self._read_only:
+            if hasattr(editor, "set_read_only"):
+                editor.set_read_only(True)
+            drawing_view.set_read_only(True)
+
+    def _on_editor_save_requested(self, doc_id: str, markdown: str) -> None:
+        if self._read_only:
+            return
+        self.saveRequested.emit(self, doc_id, markdown)
+
+    def _on_editor_image_pasted(self, data_url: str, filename: str) -> None:
+        if self._read_only:
+            return
+        self.imagePasteRequested.emit(self, data_url, filename)
+
+    def _on_drawing_about_to_save(self) -> None:
+        if self._read_only:
+            return
+        self.drawingAboutToSave.emit(self)
+
+    def _on_drawing_saved(self, path: Path, text: str) -> None:
+        if self._read_only:
+            return
+        self.drawingSaved.emit(self, path, text)
 
     def _on_editor_meta_updated(self, *args) -> None:
         if len(args) == 1 and isinstance(args[0], dict):
             self.metaUpdated.emit(self, args[0])
 
     # ------------------------------------------------------------------ #
-    # Estado visual, foco e metadados                                    #
+    # Estado visual, foco, somente leitura e metadados                   #
     # ------------------------------------------------------------------ #
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
+
+    def set_read_only(self, read_only: bool) -> None:
+        next_val = bool(read_only)
+        changed = next_val != self._read_only
+        self._read_only = next_val
+        if next_val:
+            self.editor_dirty = False
+        self.read_only_badge.setVisible(next_val)
+        if bool(self.property("readOnly")) != next_val:
+            self.setProperty("readOnly", next_val)
+            _repolish(self)
+        if self._initialized:
+            assert self._editor is not None and self._drawing_view is not None
+            if hasattr(self._editor, "set_read_only"):
+                self._editor.set_read_only(next_val)
+            self._drawing_view.set_read_only(next_val)
+        if changed:
+            self.read_only_badge.update()
 
     def is_drawing(self) -> bool:
         return self.current is not None and (

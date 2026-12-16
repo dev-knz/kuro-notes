@@ -236,6 +236,7 @@ class DrawingCanvas(QGraphicsView):
 
         # Ferramenta e estilo atuais
         self._tool = TOOL_PEN
+        self._read_only: bool = False
         self._pen_cursor_style: str = DEFAULT_PEN_CURSOR
         self._cached_pen_cursor: tuple[str, int, str, QCursor] | None = None
         self._color = DEFAULT_COLOR
@@ -881,10 +882,40 @@ class DrawingCanvas(QGraphicsView):
         return self._last_removed_image_page
 
     @property
+    def read_only(self) -> bool:
+        return self._read_only
+
+    def set_read_only(self, read_only: bool) -> None:
+        next_val = bool(read_only)
+        if next_val == self._read_only:
+            return
+        self._read_only = next_val
+        if next_val:
+            if (
+                self._current is not None
+                or self._erasing
+                or self._panning
+                or self._img_drag_mode is not None
+                or self._lasso_drag_mode is not None
+            ):
+                self._end_interaction()
+            self._mouse_drawing = False
+            if self._laser_active:
+                self.end_laser()
+            self._cancel_lasso_path()
+            self.clear_stroke_selection()
+            self._cancel_insert_space()
+            self.select_image(None)
+            self._tool = TOOL_HAND
+            self._apply_cursor()
+
+    @property
     def tool(self) -> str:
         return self._tool
 
     def set_tool(self, tool: str) -> None:
+        if self._read_only and tool != TOOL_HAND:
+            return
         if tool in (TOOL_PEN, TOOL_ERASER, TOOL_SELECT, TOOL_HAND, TOOL_LASSO, TOOL_INSERT_SPACE, TOOL_LASER):
             if tool != self._tool:
                 if (
@@ -1464,6 +1495,8 @@ class DrawingCanvas(QGraphicsView):
         viewport_pos: QPointF | None = None,
         timestamp: float | None = None,
     ) -> None:
+        if self._read_only:
+            return
         self._hold_timer.stop()
         self._snapped_shape = None
         self._snap_grab_pos = None
@@ -1592,6 +1625,8 @@ class DrawingCanvas(QGraphicsView):
 
     def erase_at(self, scene_pos: QPointF) -> list[Stroke]:
         """Apaga por inteiro os traços sob o ponto (e ao longo do segmento desde o último ponto)."""
+        if self._read_only:
+            return []
         radius = ERASER_RADIUS_PX / max(self.scale_factor, 1e-6)
         start = self._last_erase_pos if self._last_erase_pos is not None else scene_pos
         line = QPainterPath(start)
@@ -2386,7 +2421,12 @@ class DrawingCanvas(QGraphicsView):
 
     def _begin_interaction(self, pos: QPointF, pressure: float) -> None:
         self.interactionStarted.emit()
-        if self._space_down or self._temp_pan or (self._tool == TOOL_HAND and not self._temp_eraser):
+        if (
+            self._read_only
+            or self._space_down
+            or self._temp_pan
+            or (self._tool == TOOL_HAND and not self._temp_eraser)
+        ):
             self._begin_pan(pos)
             return
         scene_pos = self._to_scene(pos)
@@ -2667,18 +2707,21 @@ class DrawingCanvas(QGraphicsView):
         return paths
 
     def dragEnterEvent(self, event) -> None:
-        if self._dropped_image_paths(event.mimeData()):
+        if not self._read_only and self._dropped_image_paths(event.mimeData()):
             event.acceptProposedAction()
             return
         super().dragEnterEvent(event)
 
     def dragMoveEvent(self, event) -> None:
-        if self._dropped_image_paths(event.mimeData()):
+        if not self._read_only and self._dropped_image_paths(event.mimeData()):
             event.acceptProposedAction()
             return
         super().dragMoveEvent(event)
 
     def dropEvent(self, event) -> None:
+        if self._read_only:
+            event.ignore()
+            return
         paths = self._dropped_image_paths(event.mimeData())
         if paths:
             event.acceptProposedAction()

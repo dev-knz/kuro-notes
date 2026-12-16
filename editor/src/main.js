@@ -155,6 +155,7 @@ let editor = null;        // instância atual do Milkdown
 let docId = null;         // identificador do documento aberto (caminho do arquivo)
 let dirty = false;        // há alterações ainda não enviadas ao Python?
 let sourceMode = false;   // modo código-fonte Markdown puro ativo?
+let readOnly = false;     // modo somente leitura (arquivo duplicado no Split View)?
 let saveTimer = null;
 let metaTimer = null;
 let loadToken = 0;        // evita corrida entre carregamentos consecutivos
@@ -275,7 +276,7 @@ function scheduleMeta() {
 function sendSave() {
   clearTimeout(saveTimer);
   saveTimer = null;
-  if (!dirty || (!editor && !sourceMode) || docId === null) return;
+  if (readOnly || !dirty || (!editor && !sourceMode) || docId === null) return;
   dirty = false;
   const md = currentMarkdown();
   if (bridge) bridge.save(docId, md);
@@ -283,6 +284,7 @@ function sendSave() {
 }
 
 function scheduleSave() {
+  if (readOnly) return;
   dirty = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(sendSave, SAVE_DELAY_MS);
@@ -618,6 +620,10 @@ function openLinkEditor(view) {
 
 function updateSelectionToolbar(view) {
   activeToolbarView = view;
+  if (readOnly) {
+    hideSelectionToolbar();
+    return;
+  }
   if (editingLink) {
     positionSelectionToolbar(view);
     return;
@@ -1285,6 +1291,7 @@ const imagePasteDropPlugin = $prose(
       key: new PluginKey('notas-image-paste-drop'),
       props: {
         handlePaste(_view, event) {
+          if (readOnly) return false;
           const images = extractImageFiles(event.clipboardData);
           if (images.length === 0) return false;
           event.preventDefault();
@@ -1292,6 +1299,7 @@ const imagePasteDropPlugin = $prose(
           return true;
         },
         handleDrop(_view, event) {
+          if (readOnly) return false;
           const images = extractImageFiles(event.dataTransfer);
           if (images.length === 0) return false;
           event.preventDefault();
@@ -1332,6 +1340,7 @@ const taskToggle = $prose(
       props: {
         handleDOMEvents: {
           mousedown: (view, event) => {
+            if (readOnly) return false;
             const li = event.target.closest?.('li[data-item-type="task"]');
             if (!li || !view.dom.contains(li)) return false;
             const rect = li.getBoundingClientRect();
@@ -1394,11 +1403,13 @@ function resizeSourceEditor() {
 }
 
 sourceEditor.addEventListener('input', () => {
+  if (readOnly) return;
   resizeSourceEditor();
   scheduleSave();
 });
 
 sourceEditor.addEventListener('keydown', (event) => {
+  if (readOnly) return;
   if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     const start = sourceEditor.selectionStart;
@@ -1420,7 +1431,7 @@ async function createEditor(markdown, editable) {
       ctx.set(defaultValueCtx, markdown);
       ctx.update(editorViewOptionsCtx, (prev) => ({
         ...prev,
-        editable: () => editable,
+        editable: () => !readOnly && editable,
         attributes: { spellcheck: 'false', class: 'notas-prose' },
       }));
       ctx.update(remarkStringifyOptionsCtx, (prev) => ({
@@ -1491,6 +1502,7 @@ window.editorAPI = {
     if (sourceMode) {
       root.hidden = true;
       sourceEditor.hidden = false;
+      sourceEditor.readOnly = readOnly;
       sourceEditor.value = text;
       resizeSourceEditor();
       dirty = false;
@@ -1502,7 +1514,7 @@ window.editorAPI = {
 
     sourceEditor.hidden = true;
     root.hidden = false;
-    const instance = await createEditor(text, true);
+    const instance = await createEditor(text, !readOnly);
     if (token !== loadToken) {
       await instance.destroy();
       return;
@@ -1512,6 +1524,27 @@ window.editorAPI = {
     window.scrollTo(savedScrollX, savedScrollY);
     emitMeta();
     if (focus) this.focus();
+  },
+
+  /** Alterna o modo somente leitura sem recarregar o documento nem roubar foco. */
+  setReadOnly(enabled) {
+    readOnly = Boolean(enabled);
+    sourceEditor.readOnly = readOnly;
+    if (readOnly) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      dirty = false;
+      hideSlashMenu();
+      hideSelectionToolbar();
+      hideTableToolbar();
+    }
+    if (editor && !sourceMode) {
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        view.setProps({ editable: () => !readOnly });
+      });
+    }
+    emitMeta();
   },
 
   /** Mostra o estado vazio (nenhuma nota aberta). */
@@ -1531,11 +1564,15 @@ window.editorAPI = {
    * algo não salvo, ou null. Usado ao trocar de nota e ao fechar o app.
    */
   flush() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (readOnly) {
+      dirty = false;
+      return null;
+    }
     if (editor && !sourceMode) {
       editor.action((ctx) => ctx.get(editorViewCtx).domObserver?.flush());
     }
-    clearTimeout(saveTimer);
-    saveTimer = null;
     if (!dirty || (!editor && !sourceMode) || docId === null) return null;
     dirty = false;
     const md = currentMarkdown();
@@ -1616,6 +1653,7 @@ window.editorAPI = {
       root.innerHTML = '';
       root.hidden = true;
       sourceEditor.hidden = false;
+      sourceEditor.readOnly = readOnly;
       sourceEditor.value = md;
       dirty = wasDirty;
       resizeSourceEditor();
@@ -1647,13 +1685,13 @@ window.editorAPI = {
     } else {
       sourceEditor.hidden = true;
       root.hidden = false;
-      const instance = await createEditor(md, true);
+      const instance = await createEditor(md, !readOnly);
       if (token !== loadToken) {
         await instance.destroy();
         return;
       }
       editor = instance;
-      dirty = wasDirty;
+      dirty = wasDirty && !readOnly;
       try {
         editor.action((ctx) => {
           const view = ctx.get(editorViewCtx);
@@ -1742,6 +1780,7 @@ window.editorAPI = {
 
   /** Insere uma imagem salva pelo Python na posição atual do cursor. */
   insertImage(src, alt = '') {
+    if (readOnly) return;
     if (sourceMode) {
       const snippet = `![${alt}](${src})`;
       const start = sourceEditor.selectionStart;

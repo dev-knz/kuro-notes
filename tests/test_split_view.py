@@ -35,6 +35,7 @@ class _StatefulStubEditor(QWidget):
         self.doc_id: str | None = None
         self.markdown: str = ""
         self.dirty: bool = False
+        self.read_only: bool = False
         self.load_history: list[tuple[Path, str, bool, bool]] = []
         self._zoom: float = 1.0
         self.base_dir: Path | None = None
@@ -45,6 +46,11 @@ class _StatefulStubEditor(QWidget):
 
     def set_theme(self, name: str, _bg: str) -> None:
         self.theme = name
+
+    def set_read_only(self, read_only: bool) -> None:
+        self.read_only = bool(read_only)
+        if self.read_only:
+            self.dirty = False
 
     def setZoomFactor(self, zoom: float) -> None:
         self._zoom = float(zoom)
@@ -99,6 +105,8 @@ class _StatefulStubEditor(QWidget):
 
     def simulate_edit(self, new_markdown: str, *, auto_save: bool = False) -> None:
         """Simula edição no buffer deste painel (com ou sem disparo de auto-save)."""
+        if self.read_only:
+            return
         self.markdown = new_markdown
         self.dirty = not auto_save
         words = len(new_markdown.split())
@@ -115,6 +123,9 @@ class _StatefulStubEditor(QWidget):
             self.saveRequested.emit(self.doc_id, new_markdown)
 
     def flush(self, callback) -> None:
+        if self.read_only:
+            callback(None)
+            return
         if self.dirty and self.doc_id is not None:
             self.dirty = False
             callback({"id": self.doc_id, "markdown": self.markdown})
@@ -391,7 +402,7 @@ class SplitViewTests(unittest.TestCase):
         self.assertGreater(win.right_pane.drawing_view.canvas.scale_factor, right_scale_before)
         self.assertGreater(win.left_pane.zoom_factor, left_zoom_before)
 
-    def test_same_markdown_file_syncs_between_panes_without_corruption(self) -> None:
+    def test_same_markdown_file_opens_second_pane_read_only_with_passive_sync(self) -> None:
         shared = storage.create_note(self.workspace, "Compartilhada")
         storage.write_note(shared, "# Versão 1")
 
@@ -403,32 +414,53 @@ class SplitViewTests(unittest.TestCase):
 
         self.assertEqual(win.left_pane.current, shared)
         self.assertEqual(win.right_pane.current, shared)
+        # Painel original (esquerdo) permanece editável; duplicado (direito) fica em somente leitura
+        self.assertFalse(win.left_pane.read_only)
+        self.assertTrue(win.left_pane.read_only_badge.isHidden())
+        self.assertFalse(win.left_pane.editor.read_only)
+        self.assertTrue(win.right_pane.read_only)
+        self.assertFalse(win.right_pane.read_only_badge.isHidden())
+        self.assertEqual(win.right_pane.read_only_badge.text(), "Somente leitura")
+        self.assertTrue(win.right_pane.editor.read_only)
 
-        # Edita e salva no painel esquerdo -> painel direito sincroniza preservando scroll
+        # Tentativa forçada de salvamento vinda do painel somente leitura é ignorada
+        win.right_pane.editor.saveRequested.emit(str(shared), "# Tentativa indevida")
+        win._write(shared, "# Tentativa direta", source_pane=win.right_pane)
+        self.assertEqual(storage.read_note(shared), "# Versão 1")
+
+        # Edita e salva rapidamente 2x no painel esquerdo -> debounce agrupa em 1 reload passivo
         win.set_active_pane(win.left_pane)
-        win.left_pane.editor.simulate_edit("# Versão 2 do painel esquerdo", auto_save=True)
-        self._app.processEvents()
+        win.left_pane.editor.focus_editor()
+        loads_before = len(win.right_pane.editor.load_history)
+        with mock.patch.object(storage, "write_note", wraps=storage.write_note) as spy_write:
+            win.left_pane.editor.simulate_edit("# Versão 2A", auto_save=True)
+            win.left_pane.editor.simulate_edit("# Versão 2B final", auto_save=True)
+            self.assertTrue(win._passive_sync_timer.isActive())
+            self.assertEqual(spy_write.call_count, 2)
 
-        self.assertEqual(storage.read_note(shared), "# Versão 2 do painel esquerdo")
-        self.assertEqual(win.right_pane.editor.markdown, "# Versão 2 do painel esquerdo")
-        self.assertFalse(win.right_pane.editor.dirty)
-        self.assertTrue(win.right_pane.editor.load_history[-1][3])  # preserve_scroll=True
+            # Dispara o debounce da atualização passiva
+            win._flush_passive_sync()
+            self._app.processEvents()
 
-        # Edita no painel esquerdo sem auto-save e alterna foco para o direito:
-        # a troca de foco deve dar flush antes para evitar conflito/sobrescrita
-        win.left_pane.editor.simulate_edit("# Versão 3 antes de trocar foco", auto_save=False)
-        win.set_active_pane(win.right_pane)
-        self._app.processEvents()
+            # Apenas 1 reload passivo no painel direito, sem novos writes (zero loop) e sem roubar foco
+            self.assertEqual(spy_write.call_count, 2)
+            self.assertEqual(len(win.right_pane.editor.load_history), loads_before + 1)
+            last_load = win.right_pane.editor.load_history[-1]
+            self.assertEqual(last_load[1], "# Versão 2B final")
+            self.assertFalse(last_load[2])  # focus=False
+            self.assertTrue(last_load[3])   # preserve_scroll=True
+            self.assertIs(win.active_pane, win.left_pane)
+            self.assertFalse(win.right_pane.editor.dirty)
 
-        self.assertEqual(storage.read_note(shared), "# Versão 3 antes de trocar foco")
-        self.assertEqual(win.right_pane.editor.markdown, "# Versão 3 antes de trocar foco")
+        self.assertEqual(storage.read_note(shared), "# Versão 2B final")
 
-        # Fechar o painel direito não sobrescreve com conteúdo antigo
+        # Fechar o painel direito somente leitura não regrava o arquivo nem perde alterações
         win.close_split_view()
         self._app.processEvents()
-        self.assertEqual(storage.read_note(shared), "# Versão 3 antes de trocar foco")
+        self.assertEqual(storage.read_note(shared), "# Versão 2B final")
+        self.assertFalse(win.left_pane.read_only)
 
-    def test_same_drawing_file_syncs_between_panes_without_corruption(self) -> None:
+    def test_same_drawing_file_opens_second_pane_read_only_without_save_loop(self) -> None:
         shared_draw = storage.create_drawing(self.workspace, "QuadroComum")
 
         win = self._make_window()
@@ -440,20 +472,132 @@ class SplitViewTests(unittest.TestCase):
         self.assertEqual(win.left_pane.current, shared_draw)
         self.assertEqual(win.right_pane.current, shared_draw)
 
-        # Adiciona traço no painel esquerdo e salva -> painel direito sincroniza automaticamente
+        # Painel esquerdo editável; painel direito somente leitura com ferramentas de desenho desabilitadas
+        self.assertFalse(win.left_pane.read_only)
+        self.assertFalse(win.left_pane.drawing_view.read_only)
+        self.assertTrue(win.left_pane.drawing_view.pen_btn.isEnabled())
+
+        self.assertTrue(win.right_pane.read_only)
+        self.assertFalse(win.right_pane.read_only_badge.isHidden())
+        self.assertTrue(win.right_pane.drawing_view.read_only)
+        self.assertTrue(win.right_pane.drawing_view.canvas.read_only)
+        self.assertFalse(win.right_pane.drawing_view.pen_btn.isEnabled())
+        self.assertFalse(win.right_pane.drawing_view.eraser_btn.isEnabled())
+        self.assertFalse(win.right_pane.drawing_view.lasso_btn.isEnabled())
+        self.assertFalse(win.right_pane.drawing_view.image_btn.isEnabled())
+        self.assertFalse(win.right_pane.drawing_view.add_page_btn.isEnabled())
+        self.assertFalse(win.right_pane.drawing_view.bg_btn.isEnabled())
+        # Controles de leitura/navegação continuam disponíveis
+        self.assertTrue(win.right_pane.drawing_view.hand_btn.isEnabled())
+        self.assertTrue(win.right_pane.drawing_view.reset_zoom_btn.isEnabled())
+
+        # Tentar desenhar no painel somente leitura não cria traços nem dispara auto-save
+        right_saved_events: list[tuple[Path, str]] = []
+        win.right_pane.drawing_view.saved.connect(lambda p, t: right_saved_events.append((p, t)))
+        _draw_stroke(win.right_pane.drawing_view, 120.0)
+        self.assertEqual(win.right_pane.drawing_view.canvas.stroke_count, 0)
+        self.assertFalse(win.right_pane.drawing_view.is_dirty)
+        self.assertFalse(win.right_pane.drawing_view.save_async())
+        self.assertEqual(right_saved_events, [])
+
+        # Desenha no painel esquerdo (editável) e salva -> atualização passiva debounced no direito
         win.set_active_pane(win.left_pane)
+        win.left_pane.drawing_view.canvas.setFocus()
         _draw_stroke(win.left_pane.drawing_view, 160.0)
         win.left_pane.drawing_view.flush()
         self._app.processEvents()
 
+        self.assertTrue(win._passive_sync_timer.isActive())
+        win._flush_passive_sync()
+        self._app.processEvents()
+
         self.assertEqual(win.right_pane.drawing_view.canvas.stroke_count, 1)
         self.assertFalse(win.right_pane.drawing_view.is_dirty)
+        # Nenhum evento `saved` foi disparado pelo painel somente leitura (zero loop)
+        self.assertEqual(right_saved_events, [])
+        self.assertIs(win.active_pane, win.left_pane)
 
         # Fechar painel direito preserva o traço gravado no disco
         win.close_split_view()
         self._app.processEvents()
         disk_doc = loads_document(storage.read_note(shared_draw))
         self.assertEqual(len(disk_doc.pages[0].strokes), 1)
+
+    def test_read_only_pane_promoted_to_editable_when_peer_switches_or_closes(self) -> None:
+        nota_a = storage.create_note(self.workspace, "NotaA")
+        nota_b = storage.create_note(self.workspace, "NotaB")
+        draw_a = storage.create_drawing(self.workspace, "DesenhoA")
+        storage.write_note(nota_a, "# A inicial")
+        storage.write_note(nota_b, "# B inicial")
+
+        win = self._make_window()
+        win.set_folder(self.workspace)
+        win.open_note(nota_a)
+        # Abre NotaA duplicada no painel direito -> direito fica somente leitura
+        win.open_note_to_side(nota_a)
+        self._app.processEvents()
+        self.assertFalse(win.left_pane.read_only)
+        self.assertTrue(win.right_pane.read_only)
+
+        # 1. Trocar o arquivo do painel editável (esquerdo) promove o direito para editável
+        win.set_active_pane(win.left_pane)
+        win.open_note(nota_b)
+        self._app.processEvents()
+        self.assertEqual(win.left_pane.current, nota_b)
+        self.assertEqual(win.right_pane.current, nota_a)
+        self.assertFalse(win.left_pane.read_only)
+        self.assertFalse(win.right_pane.read_only)
+        self.assertTrue(win.right_pane.read_only_badge.isHidden())
+        self.assertFalse(win.right_pane.editor.read_only)
+
+        # Painel direito agora salva normalmente
+        win.right_pane.editor.simulate_edit("# A editada após promoção", auto_save=True)
+        self.assertEqual(storage.read_note(nota_a), "# A editada após promoção")
+
+        # 2. Abrir NotaA (já aberta no direito) no painel esquerdo coloca o esquerdo em somente leitura
+        win.set_active_pane(win.left_pane)
+        win.open_note(nota_a)
+        self._app.processEvents()
+        self.assertTrue(win.left_pane.read_only)
+        self.assertFalse(win.left_pane.read_only_badge.isHidden())
+        self.assertFalse(win.right_pane.read_only)
+        self.assertTrue(win.right_pane.read_only_badge.isHidden())
+
+        # Edita no painel direito (editável) sem salvar ainda e fecha o painel direito via ×:
+        # deve salvar, sincronizar o conteúdo final no esquerdo e promover o esquerdo para editável
+        win.right_pane.editor.simulate_edit("# A final antes de fechar direito", auto_save=False)
+        assert win.right_pane.close_btn is not None
+        win.right_pane.close_btn.click()
+        self._app.processEvents()
+
+        self.assertFalse(win.is_split_open)
+        self.assertEqual(storage.read_note(nota_a), "# A final antes de fechar direito")
+        self.assertFalse(win.left_pane.read_only)
+        self.assertTrue(win.left_pane.read_only_badge.isHidden())
+        self.assertFalse(win.left_pane.editor.read_only)
+        self.assertEqual(win.left_pane.editor.markdown, "# A final antes de fechar direito")
+
+        # 3. Mesmo fluxo para desenho (.taedraw): direito é dono, esquerdo abre duplicado (somente leitura);
+        # ao fechar direito, esquerdo é promovido e volta a ter ferramentas de desenho habilitadas
+        win.open_note(nota_b)
+        win.open_note_to_side(draw_a)
+        self._app.processEvents()
+        win.set_active_pane(win.left_pane)
+        win.open_note(draw_a)
+        self._app.processEvents()
+        self.assertTrue(win.left_pane.read_only)
+        self.assertFalse(win.left_pane.drawing_view.pen_btn.isEnabled())
+        self.assertFalse(win.right_pane.read_only)
+
+        _draw_stroke(win.right_pane.drawing_view, 200.0)
+        win.right_pane.close_btn.click()
+        self._app.processEvents()
+
+        self.assertFalse(win.is_split_open)
+        self.assertFalse(win.left_pane.read_only)
+        self.assertFalse(win.left_pane.drawing_view.read_only)
+        self.assertTrue(win.left_pane.drawing_view.pen_btn.isEnabled())
+        self.assertEqual(win.left_pane.drawing_view.canvas.stroke_count, 1)
 
     def test_close_right_pane_button_flushes_pending_edits_without_data_loss(self) -> None:
         nota_a = storage.create_note(self.workspace, "NotaA")

@@ -258,6 +258,8 @@ class DrawingView(QWidget):
         self.setObjectName("DrawingView")
         self._settings = settings if settings is not None else QSettings()
         self._view_state_prefix = view_state_prefix
+        self._read_only: bool = False
+        self._tool_before_read_only: str = TOOL_PEN
         self._path: Path | None = None
         self._source_page_count: int | None = None
         self._palette: Palette | None = None
@@ -817,7 +819,8 @@ class DrawingView(QWidget):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if (
-            event.modifiers() == Qt.KeyboardModifier.NoModifier
+            not self._read_only
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
             and not event.isAutoRepeat()
             and not self._is_text_input_focused()
         ):
@@ -1291,6 +1294,58 @@ class DrawingView(QWidget):
         self.cleanup()
         super().closeEvent(event)
 
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
+
+    def set_read_only(self, read_only: bool) -> None:
+        next_val = bool(read_only)
+        if next_val == self._read_only:
+            return
+        self._read_only = next_val
+        if next_val:
+            if self.canvas.tool != TOOL_HAND:
+                self._tool_before_read_only = self.canvas.tool
+            self._save_timer.stop()
+            self._deferred_save = False
+            self.hide_pen_popover()
+            self.hide_color_popover()
+            self.hide_page_popover()
+            self.canvas.set_read_only(True)
+            self._update_selection_bar()
+            self._sync_toolbar_state()
+        else:
+            self.canvas.set_read_only(False)
+            self.canvas.set_tool(self._tool_before_read_only or TOOL_PEN)
+            self._sync_toolbar_state()
+            self._sync_mode_ui()
+            self._sync_pdf_controls()
+            self._on_current_page_changed(self.canvas.current_page_index, self.canvas.page_count)
+
+    def _apply_read_only_toolbar_state(self) -> None:
+        editable = not self._read_only
+        for btn in (
+            self.pen_btn,
+            self.eraser_btn,
+            self.lasso_btn,
+            self.insert_space_btn,
+            self.select_btn,
+            self.laser_btn,
+            self.color_picker_btn,
+            self.image_btn,
+            self.add_page_btn,
+            self.bg_btn,
+        ):
+            btn.setEnabled(editable)
+        for btn in self.color_slot_buttons:
+            btn.setEnabled(editable)
+        for btn in self.width_btns.values():
+            btn.setEnabled(editable)
+        self.undo_btn.setEnabled(editable and self._undo.canUndo())
+        self.redo_btn.setEnabled(editable and self._undo.canRedo())
+        if not editable:
+            self.remove_page_btn.setEnabled(False)
+
     def _sync_toolbar_state(self) -> None:
         self.pen_btn.setChecked(self.canvas.tool == TOOL_PEN)
         self.eraser_btn.setChecked(self.canvas.tool == TOOL_ERASER)
@@ -1330,6 +1385,7 @@ class DrawingView(QWidget):
         for k, btn in self.width_btns.items():
             btn.setChecked(k == key)
         self._width_group.setExclusive(True)
+        self._apply_read_only_toolbar_state()
 
     # ------------------------------------------------------------------ #
     # Preferências da caneta e paleta de cores (JSON em QSettings)       #
@@ -1475,6 +1531,8 @@ class DrawingView(QWidget):
     # ------------------------------------------------------------------ #
 
     def set_tool(self, tool: str) -> None:
+        if self._read_only and tool != TOOL_HAND:
+            return
         if tool != TOOL_PEN:
             self.hide_pen_popover()
         if tool not in (TOOL_PEN, TOOL_LASER):
@@ -1484,7 +1542,7 @@ class DrawingView(QWidget):
 
     def select_color_slot(self, slot_index: int) -> None:
         """Seleciona um dos 6 slots rápidos da paleta na toolbar."""
-        if not (0 <= slot_index < len(self._color_slots)):
+        if self._read_only or not (0 <= slot_index < len(self._color_slots)):
             return
         self._active_color_slot = slot_index
         color = self._color_slots[slot_index]
@@ -1529,6 +1587,8 @@ class DrawingView(QWidget):
         self._sync_toolbar_state()
 
     def set_width_preset(self, key: str) -> None:
+        if self._read_only:
+            return
         presets = {
             "thin": (WIDTH_THIN, False),
             "medium": (WIDTH_MEDIUM, False),
@@ -1543,7 +1603,7 @@ class DrawingView(QWidget):
         self._sync_toolbar_state()
 
     def set_background(self, background: str) -> None:
-        if background not in BACKGROUNDS:
+        if self._read_only or background not in BACKGROUNDS:
             return
         if background != self.canvas.background:
             self.canvas.set_background(background)
@@ -1554,6 +1614,8 @@ class DrawingView(QWidget):
 
     def set_grid_spacing(self, spacing: int) -> None:
         """Atualiza o espaçamento da pauta/grade/pontilhado no canvas e agenda gravação no documento."""
+        if self._read_only:
+            return
         norm = normalize_grid_spacing(spacing)
         if norm != self.canvas.grid_spacing:
             self.canvas.set_grid_spacing(norm)
@@ -1564,6 +1626,8 @@ class DrawingView(QWidget):
 
     def set_paper_color(self, color: str | None, *, persist: bool = True) -> None:
         """Define a cor do papel do caderno atual e atualiza a preferência padrão global."""
+        if self._read_only:
+            return
         norm = normalize_background_color(color)
         self.canvas.set_background_color(norm)
         self._default_paper_color = norm
@@ -1601,9 +1665,13 @@ class DrawingView(QWidget):
         self.bg_btn.setToolTip(f"{bg_label} · Papel: {paper_label} — clique para personalizar")
 
     def undo(self) -> None:
+        if self._read_only:
+            return
         self._undo.undo()
 
     def redo(self) -> None:
+        if self._read_only:
+            return
         self._undo.redo()
 
     def zoom_by(self, factor: float) -> None:
@@ -1643,7 +1711,7 @@ class DrawingView(QWidget):
 
     def insert_qimage(self, qimage: QImage, center: QPointF | None = None) -> DrawingImage | None:
         """Salva um QImage (ex.: print da área de transferência) em assets/ e insere no canvas."""
-        if qimage.isNull() or self._path is None:
+        if self._read_only or qimage.isNull() or self._path is None:
             return None
         ba = QByteArray()
         buf = QBuffer(ba)
@@ -1661,7 +1729,7 @@ class DrawingView(QWidget):
 
     def insert_image_file(self, file_path: Path, center: QPointF | None = None) -> DrawingImage | None:
         """Copia um arquivo de imagem para assets/ e insere no canvas."""
-        if self._path is None or not file_path.is_file():
+        if self._read_only or self._path is None or not file_path.is_file():
             return None
         try:
             rel_src = storage.copy_image_file(self._path.parent, file_path)
@@ -1677,6 +1745,8 @@ class DrawingView(QWidget):
 
     def recolor_selected_strokes(self, color: str) -> bool:
         """Aplica `color` a todos os traços selecionados em um único comando desfazível."""
+        if self._read_only:
+            return False
         strokes = self.canvas.selected_strokes()
         if not strokes:
             return False
@@ -1689,6 +1759,8 @@ class DrawingView(QWidget):
 
     def duplicate_selected_strokes(self, offset_x: float = 20.0, offset_y: float = 20.0) -> list[Stroke]:
         """Duplica todos os traços selecionados levemente deslocados e seleciona a cópia (Ctrl+D)."""
+        if self._read_only:
+            return []
         strokes = self.canvas.selected_strokes()
         if not strokes:
             return []
@@ -1733,6 +1805,8 @@ class DrawingView(QWidget):
 
     def delete_selected_strokes(self) -> list[Stroke]:
         """Remove todos os traços selecionados em uma única ação desfazível (Delete / Backspace)."""
+        if self._read_only:
+            return []
         strokes = self.canvas.selected_strokes()
         if not strokes:
             return []
@@ -1844,6 +1918,8 @@ class DrawingView(QWidget):
 
     def paste_from_clipboard(self) -> bool:
         """Cola traços selecionados ou imagem da área de transferência no canvas (Ctrl+V)."""
+        if self._read_only:
+            return False
         clipboard = QApplication.clipboard()
         if clipboard is None:
             return False
@@ -1875,7 +1951,7 @@ class DrawingView(QWidget):
         return False
 
     def choose_and_insert_image(self) -> None:
-        if self._path is None:
+        if self._read_only or self._path is None:
             return
         self.hide_pen_popover()
         self.hide_color_popover()
@@ -1901,7 +1977,7 @@ class DrawingView(QWidget):
     def _on_current_page_changed(self, current: int, total: int) -> None:
         self.page_label.setText(f"Página {current} de {total}")
         if hasattr(self, "remove_page_btn"):
-            self.remove_page_btn.setEnabled(total > 1)
+            self.remove_page_btn.setEnabled(not self._read_only and total > 1)
         if hasattr(self, "prev_page_btn"):
             self.prev_page_btn.setEnabled(current > 1)
         if hasattr(self, "next_page_btn"):
@@ -2109,8 +2185,10 @@ class DrawingView(QWidget):
         self._refresh_all_color_slot_buttons()
         self._refresh_nav_drawer_pages()
 
-    def insert_blank_page_after_current(self) -> DrawingPage:
+    def insert_blank_page_after_current(self) -> DrawingPage | None:
         """Insere uma nova folha em branco/pautada logo após a página atual (com suporte a Ctrl+Z)."""
+        if self._read_only:
+            return None
         self.hide_pen_popover()
         self.hide_color_popover()
         self.hide_page_popover()
@@ -2134,7 +2212,7 @@ class DrawingView(QWidget):
 
     def remove_current_page(self, *, confirm: bool = True) -> bool:
         """Remove a página atual (desabilitado se houver apenas 1 página; pede confirmação se tiver traços)."""
-        if self.canvas.page_count <= 1:
+        if self._read_only or self.canvas.page_count <= 1:
             return False
         cur = self.canvas.current_page_item()
         if cur is None:
@@ -2254,6 +2332,10 @@ class DrawingView(QWidget):
         self._after_change()
 
     def _after_change(self) -> None:
+        if self._read_only:
+            self._save_timer.stop()
+            self._deferred_save = False
+            return
         self._change_revision += 1
         self._revision_tracker.mark_revision(self._doc_token, self._change_revision)
         if self.is_dirty and self._path is not None:
@@ -2270,7 +2352,8 @@ class DrawingView(QWidget):
     def _on_canvas_stroke_ended(self) -> None:
         """Reagenda o auto-save adiado assim que o traço ativo é finalizado."""
         if (
-            self._deferred_save
+            not self._read_only
+            and self._deferred_save
             and self.is_dirty
             and self._path is not None
             and not self.canvas.has_active_stroke
@@ -2280,6 +2363,8 @@ class DrawingView(QWidget):
 
     @property
     def is_dirty(self) -> bool:
+        if self._read_only:
+            return False
         return (not self._undo.isClean()) or self._extra_dirty
 
     @property
@@ -2319,6 +2404,9 @@ class DrawingView(QWidget):
     def save_async(self) -> bool:
         """Agenda serialização JSON e escrita atômica em background (QThreadPool) sem travar a UI."""
         self._save_timer.stop()
+        if self._read_only:
+            self._deferred_save = False
+            return False
         path = self._path
         if path is None or not self.is_dirty:
             self._deferred_save = False
@@ -2365,7 +2453,7 @@ class DrawingView(QWidget):
         if revision > self._saved_revision:
             self._saved_revision = revision
             self._last_text = text
-            if self._path is not None:
+            if self._path is not None and not self._read_only:
                 self.saved.emit(self._path, text)
         if revision == self._change_revision:
             self._undo.setClean()
@@ -2413,7 +2501,7 @@ class DrawingView(QWidget):
         self._check_source_page_count(doc)
 
     def reload_from_text(self, path: Path, text: str) -> None:
-        """Sincroniza o conteúdo do .taedraw preservando zoom e posição de leitura atuais."""
+        """Sincroniza passivamente o conteúdo do .taedraw preservando zoom e posição de leitura."""
         doc = loads_document(text)
         prev_zoom = float(self.canvas.scale_factor)
         prev_infinite = self.canvas.is_infinite
@@ -2496,6 +2584,9 @@ class DrawingView(QWidget):
         """Grava imediatamente de forma síncrona e atômica (Ctrl+S, troca de aba ou encerramento)."""
         self._save_timer.stop()
         self._deferred_save = False
+        if self._read_only:
+            self._save_pool.waitForDone()
+            return True
         path = self._path
         if path is None:
             self._save_pool.waitForDone()
