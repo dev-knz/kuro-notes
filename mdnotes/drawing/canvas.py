@@ -1520,11 +1520,10 @@ class DrawingCanvas(QGraphicsView):
     def load_document(self, doc: Drawing) -> None:
         """Carrega um caderno `Drawing` multipágina em lote, evitando repaints intermediários."""
         vp = self.viewport()
-        prev_updates = self.updatesEnabled()
-        prev_vp_updates = vp.updatesEnabled() if vp is not None else True
-        prev_canvas_blocked = self.blockSignals(True)
-        prev_scene_blocked = self._scene.blockSignals(True)
         self._batch_loading = True
+        self.blockSignals(True)
+        self._scene.blockSignals(True)
+        self._scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
         self.setUpdatesEnabled(False)
         if vp is not None:
             vp.setUpdatesEnabled(False)
@@ -1583,11 +1582,14 @@ class DrawingCanvas(QGraphicsView):
             self._relayout_pages()
         finally:
             self._batch_loading = False
-            self._scene.blockSignals(prev_scene_blocked)
-            self.blockSignals(prev_canvas_blocked)
+            self._scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
+            self._scene.blockSignals(False)
+            self.blockSignals(False)
+            if not self.uses_opengl:
+                self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
             if vp is not None:
-                vp.setUpdatesEnabled(prev_vp_updates)
-            self.setUpdatesEnabled(prev_updates)
+                vp.setUpdatesEnabled(True)
+            self.setUpdatesEnabled(True)
         self.resetCachedContent()
         if vp is not None:
             vp.update()
@@ -1651,6 +1653,7 @@ class DrawingCanvas(QGraphicsView):
             current_page_index=int(self.current_page_index) if self._pages else 0,
         )
         self._scene = QGraphicsScene(self)
+        self._scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
         self.setScene(self._scene)
         self._pages = []
         self._pages_by_id = {}
@@ -1668,9 +1671,7 @@ class DrawingCanvas(QGraphicsView):
     def restore_scene_snapshot(self, snap: CanvasSceneSnapshot) -> None:
         """Restaura uma cena previamente hidratada em O(1), preservando zoom e scroll."""
         vp = self.viewport()
-        prev_updates = self.updatesEnabled()
-        prev_vp_updates = vp.updatesEnabled() if vp is not None else True
-        prev_canvas_blocked = self.blockSignals(True)
+        self.blockSignals(True)
         self.setUpdatesEnabled(False)
         if vp is not None:
             vp.setUpdatesEnabled(False)
@@ -1679,8 +1680,10 @@ class DrawingCanvas(QGraphicsView):
             old_scene = self._scene
             old_scene.clear()
 
+            snap.scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
             self._scene = snap.scene
             self.setScene(self._scene)
+            old_scene.setParent(None)
             old_scene.deleteLater()
 
             self._pages = snap.pages
@@ -1712,10 +1715,14 @@ class DrawingCanvas(QGraphicsView):
                 if vbar is not None:
                     vbar.setValue(snap.v_scroll)
         finally:
-            self.blockSignals(prev_canvas_blocked)
+            self._scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
+            self._scene.blockSignals(False)
+            self.blockSignals(False)
+            if not self.uses_opengl:
+                self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
             if vp is not None:
-                vp.setUpdatesEnabled(prev_vp_updates)
-            self.setUpdatesEnabled(prev_updates)
+                vp.setUpdatesEnabled(True)
+            self.setUpdatesEnabled(True)
         self.resetCachedContent()
         if vp is not None:
             vp.update()
@@ -1725,6 +1732,7 @@ class DrawingCanvas(QGraphicsView):
         """Libera explicitamente a cena de uma entrada removida do cache LRU."""
         try:
             snap.scene.clear()
+            snap.scene.setParent(None)
             snap.scene.deleteLater()
         except RuntimeError:
             pass
