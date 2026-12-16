@@ -1439,11 +1439,52 @@ QGraphicsView#DrawCanvas {{
 QFrame#DrawToolbar, QFrame#SelectionActionBar {{
     background: {p.input_bg};
     border: 1px solid {p.border};
-    border-radius: 11px;
+    border-radius: 13px;
+}}
+QFrame#DrawToolbarGroup {{
+    background: {'rgba(255, 255, 255, 0.035)' if p.name == DARK else 'rgba(0, 0, 0, 0.025)'};
+    border: 1px solid {'rgba(255, 255, 255, 0.04)' if p.name == DARK else 'rgba(0, 0, 0, 0.04)'};
+    border-radius: 9px;
 }}
 QFrame#DrawToolbarSep {{
     background: {p.border};
     border: none;
+}}
+QFrame#PenPresetDock {{
+    background: {'rgba(38, 42, 51, 238)' if p.name == DARK else 'rgba(255, 255, 255, 240)'};
+    border: 1px solid {p.border};
+    border-radius: 14px;
+}}
+QFrame#PenPresetDockSep {{
+    background: {p.border};
+    border: none;
+}}
+QToolButton#PenPresetSlotBtn {{
+    background: transparent;
+    border: 1.5px solid transparent;
+    border-radius: 9px;
+    padding: 3px;
+}}
+QToolButton#PenPresetSlotBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#PenPresetSlotBtn:checked {{
+    background: {p.selected};
+    border: 1.5px solid {p.accent};
+}}
+QToolButton#PenPresetActionBtn, QToolButton#PenPresetCollapseBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 2px;
+}}
+QToolButton#PenPresetActionBtn:hover, QToolButton#PenPresetCollapseBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+}}
+QToolButton#PenPresetActionBtn:pressed, QToolButton#PenPresetCollapseBtn:pressed {{
+    background: {p.selected};
 }}
 QToolButton#DrawToolBtn {{
     background: transparent;
