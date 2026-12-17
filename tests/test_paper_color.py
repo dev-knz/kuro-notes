@@ -230,6 +230,115 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         self.assertFalse(canvas._pages[0].has_page_shadow)
         canvas.deleteLater()
 
+    def test_page_popover_redesign_visual_previews_segmented_spacing_and_swatches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = QSettings(str(root / "prefs.ini"), QSettings.Format.IniFormat)
+            drawing_path = storage.create_drawing(root, "PopoverRedesign")
+
+            light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
+            dark_qss = theme.stylesheet(theme.palette(theme.DARK))
+            self.assertIn("QFrame#PagePopover", light_qss)
+            self.assertIn("#F8F6F1", light_qss)
+            self.assertIn("#DCD9D0", light_qss)
+            self.assertIn("#222630", dark_qss)
+            self.assertIn("#2E3340", dark_qss)
+            self.assertIn("QToolButton#PagePatternCard", light_qss)
+            self.assertIn("QFrame#PageSegmentBar", light_qss)
+            self.assertIn("QToolButton#PageSwatchBtn", light_qss)
+
+            view = DrawingView(autosave_ms=50, settings=settings)
+            view.resize(960, 720)
+            view.setStyleSheet(light_qss)
+            view.apply_theme(theme.palette(theme.LIGHT))
+            view.load_file(drawing_path)
+            view.show()
+            self._app.processEvents()
+
+            pop = view.page_popover
+            self.assertEqual(pop.objectName(), "PagePopover")
+            self.assertEqual(pop.width(), 248)
+            self.assertEqual(pop._title_label.text(), "Página")
+            self.assertEqual(pop.header_divider.objectName(), "PagePopoverDivider")
+
+            # Abre o popover Página pelo botão da barra de ferramentas
+            view.bg_btn.click()
+            self._app.processEvents()
+            self.assertTrue(pop.isVisible())
+
+            # Grade 2x2 de cards visuais para os 4 estilos
+            expected_patterns = (
+                ("plain", "Lisa"),
+                ("dots", "Pontilhada"),
+                ("lines", "Pautada"),
+                ("grid", "Quadriculada"),
+            )
+            preview_images = []
+            for key, label in expected_patterns:
+                btn = pop.pattern_btns[key]
+                self.assertEqual(btn.objectName(), "PagePatternCard")
+                self.assertEqual(btn.text(), label)
+                self.assertEqual(btn.toolButtonStyle(), Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                self.assertFalse(btn.icon().isNull())
+                preview_images.append(btn.icon().pixmap(btn.iconSize()).toImage())
+
+                btn.click()
+                self._app.processEvents()
+                self.assertEqual(view.canvas.background, key)
+                self.assertTrue(btn.isChecked())
+                for other_key, other_btn in pop.pattern_btns.items():
+                    if other_key != key:
+                        self.assertFalse(other_btn.isChecked())
+
+            # Cada estilo gera uma miniatura visual distinta
+            for i in range(len(preview_images)):
+                for j in range(i + 1, len(preview_images)):
+                    self.assertNotEqual(preview_images[i], preview_images[j])
+
+            # Segmented control de espaçamento (Estreita, Padrão, Larga)
+            self.assertEqual(pop.spacing_seg_bar.objectName(), "PageSegmentBar")
+            for spacing_val, label in ((32, "Estreita"), (48, "Padrão"), (64, "Larga")):
+                btn = pop.spacing_btns[spacing_val]
+                self.assertIs(btn.parent(), pop.spacing_seg_bar)
+                self.assertEqual(btn.objectName(), "PageSegmentBtn")
+                self.assertEqual(btn.text(), label)
+                btn.click()
+                self._app.processEvents()
+                self.assertEqual(view.canvas.grid_spacing, spacing_val)
+                self.assertTrue(btn.isChecked())
+                self.assertEqual(pop.spacing_value_label.text(), f"{spacing_val} px")
+
+            # Swatches circulares nítidos + código hex monoespaçado à direita
+            for label, expected_hex in (
+                ("Creme", PAPER_CREAM_GOODNOTES.upper()),
+                ("Branco", PAPER_LIGHT_DEFAULT.upper()),
+                ("Escuro", PAPER_DARK_DEFAULT.upper()),
+                ("Tema", "Tema"),
+            ):
+                btn = pop.paper_preset_btns[label]
+                self.assertEqual(btn.objectName(), "PageSwatchBtn")
+                self.assertGreaterEqual(btn.iconSize().width(), 22)
+                before_img = btn.icon().pixmap(btn.iconSize()).toImage()
+                was_checked = btn.isChecked()
+                btn.click()
+                self._app.processEvents()
+                self.assertTrue(btn.isChecked())
+                self.assertEqual(pop.paper_color_value_label.text(), expected_hex)
+                if not was_checked:
+                    after_img = btn.icon().pixmap(btn.iconSize()).toImage()
+                    self.assertNotEqual(before_img, after_img)
+
+            # Alternar tema escuro mantém ícones e seleções válidos
+            view.setStyleSheet(dark_qss)
+            view.apply_theme(theme.palette(theme.DARK))
+            self._app.processEvents()
+            for btn in pop.pattern_btns.values():
+                self.assertFalse(btn.icon().isNull())
+
+            view.close()
+            view.deleteLater()
+            self._app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

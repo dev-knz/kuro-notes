@@ -9,6 +9,7 @@ from PySide6.QtGui import (
     QConicalGradient,
     QIcon,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
 )
@@ -17,6 +18,8 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QPushButton,
+    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -31,10 +34,11 @@ from ..drawing_model import (
     PAPER_CREAM_GOODNOTES,
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
+    adaptive_pattern_color,
     normalize_background_color,
     normalize_grid_spacing,
 )
-from ..theme import Palette
+from ..theme import DARK, Palette, create_mono_font
 
 BACKGROUND_LABELS = {
     "plain": "Fundo liso",
@@ -172,22 +176,149 @@ class _ColorSlotButton(QToolButton):
         super().mouseDoubleClickEvent(event)
 
 
-def _theme_paper_swatch_icon(border_hex: str) -> QIcon:
-    """Ícone de amostra dividida (claro/escuro) para o preset 'Padrão do Tema'."""
-    pm = QPixmap(32, 32)
+def _pattern_preview_icon(
+    pattern: str,
+    paper_bg: str,
+    pattern_color: str,
+    border_hex: str,
+) -> QIcon:
+    """Desenha uma miniatura vetorial HiDPI do padrão de folha (lisa, pontos, pauta ou grade)."""
+    w, h = 76, 34
+    pm = QPixmap(w * 2, h * 2)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    rect = QRectF(2.2, 2.2, 11.6, 11.6)
+
+    rect = QRectF(1.0, 1.0, w - 2.0, h - 2.0)
+    clip_path = QPainterPath()
+    clip_path.addRoundedRect(rect, 4.5, 4.5)
+
+    painter.save()
+    painter.setClipPath(clip_path)
+    painter.fillRect(rect, QColor(paper_bg))
+
+    line_col = QColor(pattern_color)
+    if pattern == "dots":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(line_col)
+        for y in (7.5, 14.0, 20.5, 27.0):
+            for x in range(8, w - 5, 8):
+                painter.drawEllipse(QPointF(float(x), y), 0.95, 0.95)
+    elif pattern == "lines":
+        painter.setPen(QPen(line_col, 0.85))
+        for y in (8.0, 14.5, 21.0, 27.5):
+            painter.drawLine(QPointF(1.5, y), QPointF(w - 1.5, y))
+    elif pattern == "grid":
+        painter.setPen(QPen(line_col, 0.75))
+        for y in (8.5, 17.0, 25.5):
+            painter.drawLine(QPointF(1.5, y), QPointF(w - 1.5, y))
+        for x in range(10, w - 4, 9):
+            painter.drawLine(QPointF(float(x), 1.5), QPointF(float(x), h - 1.5))
+    painter.restore()
+
+    painter.setPen(QPen(QColor(border_hex), 1.0))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(rect, 4.5, 4.5)
+    painter.end()
+    return QIcon(pm)
+
+
+def _paper_swatch_icon(
+    color_hex: str,
+    border_hex: str,
+    *,
+    selected: bool = False,
+    accent_hex: str = "#4F6D8A",
+) -> QIcon:
+    """Swatch circular de 22px com borda sutil de 1px e anel externo de destaque quando ativo."""
+    pm = QPixmap(60, 60)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    if selected:
+        painter.setPen(QPen(QColor(accent_hex), 2.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(1.2, 1.2, 27.6, 27.6))
+
+    circle = QRectF(4.0, 4.0, 22.0, 22.0)
+    painter.setPen(QPen(QColor(border_hex), 1.0))
+    painter.setBrush(QColor(color_hex))
+    painter.drawEllipse(circle)
+    painter.end()
+    return QIcon(pm)
+
+
+def _theme_paper_swatch_icon(
+    border_hex: str,
+    *,
+    selected: bool = False,
+    accent_hex: str = "#4F6D8A",
+) -> QIcon:
+    """Ícone de amostra dividida (claro/escuro) de 22px para o preset 'Padrão do Tema'."""
+    pm = QPixmap(60, 60)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    if selected:
+        painter.setPen(QPen(QColor(accent_hex), 2.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(1.2, 1.2, 27.6, 27.6))
+
+    rect = QRectF(4.0, 4.0, 22.0, 22.0)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(PAPER_LIGHT_DEFAULT))
     painter.drawPie(rect, 90 * 16, 180 * 16)
     painter.setBrush(QColor(PAPER_DARK_DEFAULT))
     painter.drawPie(rect, -90 * 16, 180 * 16)
-    painter.setPen(QPen(QColor(border_hex), 0.9))
+    painter.setPen(QPen(QColor(border_hex), 1.0))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawEllipse(rect)
+    painter.end()
+    return QIcon(pm)
+
+
+def _paper_color_wheel_icon(
+    border_hex: str,
+    *,
+    selected: bool = False,
+    accent_hex: str = "#4F6D8A",
+) -> QIcon:
+    """Swatch arco-íris de 22px para cor personalizada do papel com anel de destaque."""
+    pm = QPixmap(60, 60)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    if selected:
+        painter.setPen(QPen(QColor(accent_hex), 2.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(1.2, 1.2, 27.6, 27.6))
+
+    grad = QConicalGradient(15.0, 15.0, 90.0)
+    stops = (
+        (0.0, "#d46a6a"),
+        (1.0 / 6.0, "#d9a24e"),
+        (2.0 / 6.0, "#5ba87f"),
+        (3.0 / 6.0, "#4ca6b8"),
+        (4.0 / 6.0, "#5a82c2"),
+        (5.0 / 6.0, "#9672c4"),
+        (1.0, "#d46a6a"),
+    )
+    for pos, hx in stops:
+        grad.setColorAt(pos, QColor(hx))
+
+    painter.setPen(QPen(QBrush(grad), 3.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(QRectF(6.2, 6.2, 17.6, 17.6))
+
+    painter.setPen(QPen(QColor(border_hex), 1.0))
+    painter.drawEllipse(QRectF(4.0, 4.0, 22.0, 22.0))
     painter.end()
     return QIcon(pm)
 
@@ -203,27 +334,34 @@ class PageStylePopover(QFrame):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("PagePopover")
-        self.setFixedWidth(244)
-        self._border_hex = "#d8d7d2"
+        self.setFixedWidth(248)
+        self._is_dark = False
+        self._border_hex = "#C8C4BA"
+        self._accent_hex = "#4F6D8A"
         self._current_pattern = "dots"
         self._current_grid_spacing = DEFAULT_GRID_SPACING
         self._current_paper_color: str | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(14, 12, 14, 14)
+        layout.setSpacing(10)
 
         self._title_label = QLabel("Página", self)
         self._title_label.setObjectName("PagePopoverTitle")
         layout.addWidget(self._title_label)
 
+        self.header_divider = QFrame(self)
+        self.header_divider.setObjectName("PagePopoverDivider")
+        layout.addWidget(self.header_divider)
+
         pat_label = QLabel("Estilo da folha", self)
-        pat_label.setObjectName("PenPopoverLabel")
+        pat_label.setObjectName("PagePopoverSection")
         layout.addWidget(pat_label)
 
         pat_grid = QGridLayout()
         pat_grid.setContentsMargins(0, 0, 0, 0)
-        pat_grid.setSpacing(4)
+        pat_grid.setHorizontalSpacing(8)
+        pat_grid.setVerticalSpacing(8)
         self.pattern_btns: dict[str, QToolButton] = {}
         pat_items = (
             ("plain", "Lisa"),
@@ -233,8 +371,11 @@ class PageStylePopover(QFrame):
         )
         for idx, (key, text) in enumerate(pat_items):
             btn = QToolButton(self)
-            btn.setObjectName("PenPresetBtn")
+            btn.setObjectName("PagePatternCard")
             btn.setText(text)
+            btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            btn.setIconSize(QSize(76, 34))
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -244,50 +385,53 @@ class PageStylePopover(QFrame):
         layout.addLayout(pat_grid)
 
         spacing_divider = QFrame(self)
-        spacing_divider.setObjectName("PenPopoverDivider")
+        spacing_divider.setObjectName("PagePopoverDivider")
         layout.addWidget(spacing_divider)
 
         spacing_hdr = QHBoxLayout()
         spacing_hdr.setContentsMargins(0, 0, 0, 0)
         spacing_hdr.setSpacing(6)
         spacing_lbl = QLabel("Espaçamento", self)
-        spacing_lbl.setObjectName("PenPopoverLabel")
+        spacing_lbl.setObjectName("PagePopoverSection")
         self.spacing_value_label = QLabel(f"{DEFAULT_GRID_SPACING} px", self)
-        self.spacing_value_label.setObjectName("PenPopoverValue")
+        self.spacing_value_label.setObjectName("PagePopoverMonoValue")
+        self.spacing_value_label.setFont(create_mono_font(pixel_size=11))
         self.spacing_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         spacing_hdr.addWidget(spacing_lbl)
         spacing_hdr.addStretch(1)
         spacing_hdr.addWidget(self.spacing_value_label)
         layout.addLayout(spacing_hdr)
 
-        spacing_row = QHBoxLayout()
-        spacing_row.setContentsMargins(0, 0, 0, 0)
-        spacing_row.setSpacing(4)
-        self.spacing_btns: dict[int, QToolButton] = {}
+        self.spacing_seg_bar = QFrame(self)
+        self.spacing_seg_bar.setObjectName("PageSegmentBar")
+        seg_layout = QHBoxLayout(self.spacing_seg_bar)
+        seg_layout.setContentsMargins(3, 3, 3, 3)
+        seg_layout.setSpacing(2)
+        self.spacing_btns: dict[int, QPushButton] = {}
         for label, spacing_val in GRID_SPACING_PRESETS:
-            btn = QToolButton(self)
-            btn.setObjectName("PenPresetBtn")
-            btn.setText(label)
+            btn = QPushButton(label, self.spacing_seg_bar)
+            btn.setObjectName("PageSegmentBtn")
             btn.setToolTip(f"{label} ({spacing_val} px)")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.clicked.connect(lambda _=False, s=spacing_val: self.gridSpacingSelected.emit(s))
             self.spacing_btns[spacing_val] = btn
-            spacing_row.addWidget(btn, 1)
-        layout.addLayout(spacing_row)
+            seg_layout.addWidget(btn, 1)
+        layout.addWidget(self.spacing_seg_bar)
 
         divider = QFrame(self)
-        divider.setObjectName("PenPopoverDivider")
+        divider.setObjectName("PagePopoverDivider")
         layout.addWidget(divider)
 
         color_hdr = QHBoxLayout()
         color_hdr.setContentsMargins(0, 0, 0, 0)
         color_hdr.setSpacing(6)
         color_lbl = QLabel("Cor do papel", self)
-        color_lbl.setObjectName("PenPopoverLabel")
+        color_lbl.setObjectName("PagePopoverSection")
         self.paper_color_value_label = QLabel("Tema", self)
-        self.paper_color_value_label.setObjectName("PenPopoverValue")
+        self.paper_color_value_label.setObjectName("PagePopoverMonoValue")
+        self.paper_color_value_label.setFont(create_mono_font(pixel_size=11))
         self.paper_color_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         color_hdr.addWidget(color_lbl)
         color_hdr.addStretch(1)
@@ -296,7 +440,7 @@ class PageStylePopover(QFrame):
 
         swatch_row = QHBoxLayout()
         swatch_row.setContentsMargins(0, 0, 0, 0)
-        swatch_row.setSpacing(4)
+        swatch_row.setSpacing(8)
         self.paper_preset_btns: dict[str, QToolButton] = {}
         preset_tips = {
             "Tema": "Padrão do tema (acompanha claro / escuro)",
@@ -306,10 +450,10 @@ class PageStylePopover(QFrame):
         }
         for label, color_val in PAPER_COLOR_PRESETS:
             btn = QToolButton(self)
-            btn.setObjectName("DrawToolBtn")
-            btn.setAutoRaise(True)
+            btn.setObjectName("PageSwatchBtn")
             btn.setCheckable(True)
-            btn.setIconSize(QSize(16, 16))
+            btn.setFixedSize(30, 30)
+            btn.setIconSize(QSize(30, 30))
             btn.setToolTip(preset_tips[label])
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -318,10 +462,10 @@ class PageStylePopover(QFrame):
             swatch_row.addWidget(btn)
 
         self.custom_color_btn = QToolButton(self)
-        self.custom_color_btn.setObjectName("DrawToolBtn")
-        self.custom_color_btn.setAutoRaise(True)
+        self.custom_color_btn.setObjectName("PageSwatchBtn")
         self.custom_color_btn.setCheckable(True)
-        self.custom_color_btn.setIconSize(QSize(16, 16))
+        self.custom_color_btn.setFixedSize(30, 30)
+        self.custom_color_btn.setIconSize(QSize(30, 30))
         self.custom_color_btn.setToolTip("Cor personalizada (#HEX / seletor)")
         self.custom_color_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.custom_color_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -330,25 +474,46 @@ class PageStylePopover(QFrame):
         swatch_row.addStretch(1)
         layout.addLayout(swatch_row)
 
-        self._refresh_icons()
         self.sync_state(
             self._current_pattern,
             self._current_paper_color,
             grid_spacing=self._current_grid_spacing,
         )
 
+    def _effective_preview_paper(self) -> str:
+        if self._current_paper_color is not None:
+            return self._current_paper_color
+        return PAPER_DARK_DEFAULT if self._is_dark else PAPER_LIGHT_DEFAULT
+
     def _refresh_icons(self) -> None:
-        b = self._border_hex
+        border = self._border_hex
+        accent = self._accent_hex
+
+        paper_bg = self._effective_preview_paper()
+        pat_color = adaptive_pattern_color(paper_bg)
+        for key, btn in self.pattern_btns.items():
+            btn.setIcon(_pattern_preview_icon(key, paper_bg, pat_color, border))
+
+        matched_label: str | None = None
         for label, color_val in PAPER_COLOR_PRESETS:
+            is_selected = color_val == self._current_paper_color
+            if is_selected:
+                matched_label = label
             btn = self.paper_preset_btns[label]
             if color_val is None:
-                btn.setIcon(_theme_paper_swatch_icon(b))
+                btn.setIcon(_theme_paper_swatch_icon(border, selected=is_selected, accent_hex=accent))
             else:
-                btn.setIcon(_swatch_icon(color_val, b))
-        self.custom_color_btn.setIcon(_color_wheel_icon(b))
+                btn.setIcon(_paper_swatch_icon(color_val, border, selected=is_selected, accent_hex=accent))
+
+        is_custom = self._current_paper_color is not None and matched_label is None
+        self.custom_color_btn.setIcon(
+            _paper_color_wheel_icon(border, selected=is_custom, accent_hex=accent)
+        )
 
     def apply_theme(self, p: Palette) -> None:
-        self._border_hex = p.border
+        self._is_dark = p.name == DARK
+        self._border_hex = "#4A5162" if self._is_dark else "#C8C4BA"
+        self._accent_hex = "#7B98BA" if self._is_dark else "#4F6D8A"
         self._refresh_icons()
         self.update()
 
@@ -381,11 +546,10 @@ class PageStylePopover(QFrame):
 
         is_custom = self._current_paper_color is not None and matched_label is None
         self.custom_color_btn.setChecked(is_custom)
-        if matched_label is not None:
-            self.paper_color_value_label.setText(matched_label)
-        elif self._current_paper_color is not None:
+        if self._current_paper_color is not None:
             self.paper_color_value_label.setText(self._current_paper_color.upper())
         else:
             self.paper_color_value_label.setText("Tema")
+        self._refresh_icons()
         self.adjustSize()
 

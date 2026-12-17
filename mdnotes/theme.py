@@ -1833,16 +1833,99 @@ QToolButton#MinimapZoomBtn:pressed {{
 QToolButton#MinimapZoomBtn:disabled {{
     color: {p.border};
 }}
-QFrame#PenPopover, QFrame#ColorPopover, QFrame#PagePopover {{
+QFrame#PenPopover, QFrame#ColorPopover {{
     background: {p.input_bg};
     border: 1px solid {p.border};
     border-radius: 12px;
 }}
-QLabel#PenPopoverTitle, QLabel#ColorPopoverTitle, QLabel#PagePopoverTitle {{
+QFrame#PagePopover {{
+    background: {settings_bg};
+    border: 1px solid {settings_border};
+    border-radius: 12px;
+}}
+QLabel#PenPopoverTitle, QLabel#ColorPopoverTitle {{
     color: {p.text_strong};
     font-size: 12.5px;
     font-weight: 600;
     background: transparent;
+}}
+QLabel#PagePopoverTitle {{
+    color: {p.text_strong};
+    font-size: 13px;
+    font-weight: 600;
+    background: transparent;
+}}
+QFrame#PagePopoverDivider {{
+    background: {settings_divider};
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
+}}
+QLabel#PagePopoverSection {{
+    color: {p.text};
+    font-size: 11.5px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#PagePopoverMonoValue {{
+    color: {p.muted};
+    font-family: {MONO_FONT};
+    font-size: 11px;
+    font-weight: 500;
+    background: transparent;
+}}
+QToolButton#PagePatternCard {{
+    background: {settings_card_bg};
+    color: {p.muted};
+    border: 1px solid {settings_border};
+    border-radius: 8px;
+    padding: 6px 4px 5px 4px;
+    font-size: 11px;
+    font-weight: 500;
+}}
+QToolButton#PagePatternCard:hover {{
+    background: {settings_card_hover};
+    color: {p.text_strong};
+    border-color: {p.muted};
+}}
+QToolButton#PagePatternCard:checked {{
+    background: {'#26303E' if is_dark else '#EFF4F9'};
+    color: {p.text_strong};
+    border: 1.5px solid {settings_accent};
+    font-weight: 600;
+}}
+QFrame#PageSegmentBar {{
+    background: {settings_seg_bg};
+    border: 1px solid {settings_border};
+    border-radius: 8px;
+}}
+QPushButton#PageSegmentBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 6px;
+    min-width: 0px;
+    font-size: 11.5px;
+    font-weight: 500;
+}}
+QPushButton#PageSegmentBtn:hover {{
+    color: {p.text};
+}}
+QPushButton#PageSegmentBtn:checked {{
+    background: {settings_seg_active};
+    border: 1px solid {settings_border};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QToolButton#PageSwatchBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 15px;
+    padding: 0px;
+}}
+QToolButton#PageSwatchBtn:hover {{
+    background: {settings_seg_bg};
 }}
 QLineEdit#ColorHexInput {{
     background: {p.sidebar_bg};
