@@ -158,6 +158,29 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertIn("Export notebook", dv.export_pdf_btn.toolTip())
             self.assertIn("Reset normal page view", dv.reset_zoom_btn.toolTip())
 
+            # Popover da caneta em inglês
+            pp = dv.pen_popover
+            self.assertEqual(pp._title_label.text(), "Pen")
+            self.assertEqual(pp.reset_btn.text(), "Reset")
+            self.assertEqual(pp._width_label.text(), "Thickness")
+            self.assertEqual(pp._sensitivity_label.text(), "Pressure sensitivity")
+            self.assertEqual(pp._curve_label.text(), "Pressure curve")
+            self.assertEqual(
+                [lbl.text() for lbl in pp._curve_hint_labels],
+                ["Soft", "Neutral", "Firm"],
+            )
+            self.assertEqual(pp._smoothing_label.text(), "Stabilization")
+            self.assertEqual(
+                [pp.smoothing_preset_btns[k].text() for k in ("Baixa", "Média", "Alta")],
+                ["Low", "Medium", "High"],
+            )
+            self.assertEqual(pp._shape_snap_title_label.text(), "Auto-snap shapes")
+            self.assertEqual(pp._shape_snap_hint_label.text(), "Hold tip at the end of a stroke")
+            self.assertEqual(pp._scribble_erase_title_label.text(), "Scratch to erase")
+            self.assertEqual(pp._scribble_erase_hint_label.text(), "Scribble zigzag over strokes")
+            self.assertEqual(pp._side_button_title_label.text(), "Side button as eraser")
+            self.assertEqual(pp._side_button_hint_label.text(), "Hold stylus button to erase")
+
             # 2. Alterna para Português no SettingsDialog -> atualização imediata em toda a UI
             dlg.language_buttons[i18n.LANG_PT_BR].click()
             self._app.processEvents()
@@ -196,6 +219,26 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(dv.page_popover._title_label.text(), "Página")
             self.assertEqual(dv.page_popover.pattern_btns["plain"].text(), "Lisa")
+            self.assertEqual(pp._title_label.text(), "Caneta")
+            self.assertEqual(pp.reset_btn.text(), "Padrão")
+            self.assertEqual(pp._width_label.text(), "Espessura")
+            self.assertEqual(pp._sensitivity_label.text(), "Sensibilidade à pressão")
+            self.assertEqual(pp._curve_label.text(), "Curva de pressão")
+            self.assertEqual(
+                [lbl.text() for lbl in pp._curve_hint_labels],
+                ["Macia", "Neutra", "Firme"],
+            )
+            self.assertEqual(pp._smoothing_label.text(), "Estabilização")
+            self.assertEqual(
+                [pp.smoothing_preset_btns[k].text() for k in ("Baixa", "Média", "Alta")],
+                ["Baixa", "Média", "Alta"],
+            )
+            self.assertEqual(pp._shape_snap_title_label.text(), "Ajuste automático de formas")
+            self.assertEqual(pp._shape_snap_hint_label.text(), "Segurar a ponta ao final do traço")
+            self.assertEqual(pp._scribble_erase_title_label.text(), "Riscar para apagar")
+            self.assertEqual(pp._scribble_erase_hint_label.text(), "Rabiscar em zigue-zague sobre traços")
+            self.assertEqual(pp._side_button_title_label.text(), "Botão lateral como borracha")
+            self.assertEqual(pp._side_button_hint_label.text(), "Segurar botão da caneta para apagar")
             self.assertIn("Caneta", dv.pen_btn.toolTip())
             self.assertIn("Borracha", dv.eraser_btn.toolTip())
             self.assertIn("Desfazer", dv.undo_btn.toolTip())
@@ -211,6 +254,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win2.language, "pt_BR")
             self.assertEqual(win2.notes_tab_btn.text(), "Notas")
             self.assertEqual(win2.sidebar.new_note_action.text(), "Nova nota")
+            self.assertEqual(win2.drawing_view.pen_popover._title_label.text(), "Caneta")
 
             # 4. Alterna de volta para English
             win2.open_settings()
@@ -222,6 +266,8 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win2.notes_tab_btn.text(), "Notes")
             self.assertEqual(win2.drawing_view.page_popover._title_label.text(), "Page")
             self.assertEqual(win2.drawing_view.page_popover.pattern_btns["plain"].text(), "Blank")
+            self.assertEqual(win2.drawing_view.pen_popover._title_label.text(), "Pen")
+            self.assertEqual(win2.drawing_view.pen_popover.reset_btn.text(), "Reset")
             self.assertEqual(win2.drawing_view.page_label.text(), "Page 1 of 1")
 
             win2.close()

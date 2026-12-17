@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons
+from . import i18n, icons
 from .drawing_model import (
     DEFAULT_COLOR,
     PAPER_DARK_DEFAULT,
@@ -41,6 +41,11 @@ SMOOTHING_PRESETS: tuple[tuple[str, int], ...] = (
     ("Média", 45),
     ("Alta", 75),
 )
+_SMOOTHING_PRESET_I18N: dict[str, str] = {
+    "Baixa": "pen.stabilization.low",
+    "Média": "pen.stabilization.medium",
+    "Alta": "pen.stabilization.high",
+}
 
 
 class StrokePreviewWidget(QWidget):
@@ -207,20 +212,18 @@ class PenSettingsPopover(QFrame):
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(6)
 
-        title = QLabel("Caneta", self)
-        title.setObjectName("PenPopoverTitle")
+        self._title_label = QLabel("", self)
+        self._title_label.setObjectName("PenPopoverTitle")
 
         self.reset_btn = QToolButton(self)
         self.reset_btn.setObjectName("PenPopoverResetBtn")
         self.reset_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.reset_btn.setIconSize(QSize(12, 12))
-        self.reset_btn.setText("Padrão")
-        self.reset_btn.setToolTip("Restaurar configurações padrão da caneta")
         self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.reset_btn.clicked.connect(self.reset_defaults)
 
-        header.addWidget(title)
+        header.addWidget(self._title_label)
         header.addStretch(1)
         header.addWidget(self.reset_btn)
         layout.addLayout(header)
@@ -230,30 +233,39 @@ class PenSettingsPopover(QFrame):
         layout.addWidget(self.preview)
 
         # Sliders de configuração
-        self.width_slider, self.width_value_label = self._add_slider_section(
+        self.width_slider, self.width_value_label, self._width_label, _ = self._add_slider_section(
             layout,
-            "Espessura",
+            "",
             round(PEN_WIDTH_MIN * _WIDTH_SCALE),
             round(PEN_WIDTH_MAX * _WIDTH_SCALE),
         )
-        self.sensitivity_slider, self.sensitivity_value_label = self._add_slider_section(
-            layout,
-            "Sensibilidade à pressão",
-            0,
-            100,
+        self.sensitivity_slider, self.sensitivity_value_label, self._sensitivity_label, _ = (
+            self._add_slider_section(
+                layout,
+                "",
+                0,
+                100,
+            )
         )
-        self.curve_slider, self.curve_value_label = self._add_slider_section(
+        (
+            self.curve_slider,
+            self.curve_value_label,
+            self._curve_label,
+            self._curve_hint_labels,
+        ) = self._add_slider_section(
             layout,
-            "Curva de pressão",
+            "",
             -50,
             50,
-            hints=("Macia", "Neutra", "Firme"),
+            hints=("", "", ""),
         )
-        self.smoothing_slider, self.smoothing_value_label = self._add_slider_section(
-            layout,
-            "Estabilização",
-            0,
-            100,
+        self.smoothing_slider, self.smoothing_value_label, self._smoothing_label, _ = (
+            self._add_slider_section(
+                layout,
+                "",
+                0,
+                100,
+            )
         )
         preset_row = QHBoxLayout()
         preset_row.setContentsMargins(0, 0, 0, 2)
@@ -262,9 +274,7 @@ class PenSettingsPopover(QFrame):
         for label, value in SMOOTHING_PRESETS:
             btn = QToolButton(self)
             btn.setObjectName("PenPresetBtn")
-            btn.setText(label)
             btn.setCheckable(True)
-            btn.setToolTip(f"Estabilização {label.lower()} ({value}%)")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.clicked.connect(lambda _=False, v=value: self.smoothing_slider.setValue(v))
@@ -277,24 +287,21 @@ class PenSettingsPopover(QFrame):
         divider.setObjectName("PenPopoverDivider")
         layout.addWidget(divider)
 
-        self.shape_snap_toggle = self._add_toggle_row(
-            layout,
-            "Ajuste automático de formas",
-            "Segurar a ponta ao final do traço",
-            "Ajuste automático de formas (Segurar): mantenha a ponta parada (~450 ms) para converter o traço em reta, círculo, triângulo ou retângulo",
-        )
-        self.scribble_erase_toggle = self._add_toggle_row(
-            layout,
-            "Riscar para apagar",
-            "Rabiscar em zigue-zague sobre traços",
-            "Riscar para apagar: faça um zigue-zague rápido sobre traços de caneta ou marca-texto para apagá-los sem trocar de ferramenta",
-        )
-        self.side_button_eraser_toggle = self._add_toggle_row(
-            layout,
-            "Botão lateral como borracha",
-            "Segurar botão da caneta para apagar",
-            "Quando ativo, segurar o botão lateral da caneta ativa a borracha temporariamente. Desative para evitar apagamentos acidentais ao escrever.",
-        )
+        (
+            self.shape_snap_toggle,
+            self._shape_snap_title_label,
+            self._shape_snap_hint_label,
+        ) = self._add_toggle_row(layout, "", "", "")
+        (
+            self.scribble_erase_toggle,
+            self._scribble_erase_title_label,
+            self._scribble_erase_hint_label,
+        ) = self._add_toggle_row(layout, "", "", "")
+        (
+            self.side_button_eraser_toggle,
+            self._side_button_title_label,
+            self._side_button_hint_label,
+        ) = self._add_toggle_row(layout, "", "", "")
 
         self.width_slider.valueChanged.connect(self._on_controls_changed)
         self.sensitivity_slider.valueChanged.connect(self._on_controls_changed)
@@ -304,8 +311,50 @@ class PenSettingsPopover(QFrame):
         self.scribble_erase_toggle.toggled.connect(self._on_controls_changed)
         self.side_button_eraser_toggle.toggled.connect(self._on_controls_changed)
 
+        self.retranslate_ui()
         self.set_pen_settings(self._settings, emit=False)
         self.apply_theme(self._palette)
+
+    def retranslate_ui(self) -> None:
+        self._title_label.setText(i18n.tr("pen.title"))
+        self.reset_btn.setText(i18n.tr("pen.reset"))
+        self.reset_btn.setToolTip(i18n.tr("pen.reset_tooltip"))
+
+        self._width_label.setText(i18n.tr("pen.thickness"))
+        self._sensitivity_label.setText(i18n.tr("pen.pressure_sensitivity"))
+        self._curve_label.setText(i18n.tr("pen.pressure_curve"))
+        if self._curve_hint_labels is not None:
+            left_h, mid_h, right_h = self._curve_hint_labels
+            left_h.setText(i18n.tr("pen.curve.soft"))
+            mid_h.setText(i18n.tr("pen.curve.neutral"))
+            right_h.setText(i18n.tr("pen.curve.firm"))
+        self._smoothing_label.setText(i18n.tr("pen.stabilization"))
+
+        for key, value in SMOOTHING_PRESETS:
+            btn = self.smoothing_preset_btns.get(key)
+            if btn is None:
+                continue
+            translated = i18n.tr(_SMOOTHING_PRESET_I18N[key])
+            btn.setText(translated)
+            btn.setToolTip(
+                i18n.tr(
+                    "pen.stabilization.preset_tooltip",
+                    label=translated.lower(),
+                    value=value,
+                )
+            )
+
+        self._shape_snap_title_label.setText(i18n.tr("pen.shape_snap.title"))
+        self._shape_snap_hint_label.setText(i18n.tr("pen.shape_snap.hint"))
+        self.shape_snap_toggle.setToolTip(i18n.tr("pen.shape_snap.tooltip"))
+
+        self._scribble_erase_title_label.setText(i18n.tr("pen.scribble_erase.title"))
+        self._scribble_erase_hint_label.setText(i18n.tr("pen.scribble_erase.hint"))
+        self.scribble_erase_toggle.setToolTip(i18n.tr("pen.scribble_erase.tooltip"))
+
+        self._side_button_title_label.setText(i18n.tr("pen.side_button_eraser.title"))
+        self._side_button_hint_label.setText(i18n.tr("pen.side_button_eraser.hint"))
+        self.side_button_eraser_toggle.setToolTip(i18n.tr("pen.side_button_eraser.tooltip"))
 
     def _add_toggle_row(
         self,
@@ -313,7 +362,7 @@ class PenSettingsPopover(QFrame):
         title_text: str,
         hint_text: str,
         tooltip: str,
-    ) -> ToggleSwitch:
+    ) -> tuple[ToggleSwitch, QLabel, QLabel]:
         row = QHBoxLayout()
         row.setContentsMargins(0, 2, 0, 0)
         row.setSpacing(8)
@@ -334,7 +383,7 @@ class PenSettingsPopover(QFrame):
         row.addLayout(text_col, 1)
         row.addWidget(toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         parent_layout.addLayout(row)
-        return toggle
+        return toggle, lbl, hint
 
     def _add_slider_section(
         self,
@@ -343,7 +392,7 @@ class PenSettingsPopover(QFrame):
         minimum: int,
         maximum: int,
         hints: tuple[str, str, str] | None = None,
-    ) -> tuple[QSlider, QLabel]:
+    ) -> tuple[QSlider, QLabel, QLabel, tuple[QLabel, QLabel, QLabel] | None]:
         block = QVBoxLayout()
         block.setContentsMargins(0, 2, 0, 0)
         block.setSpacing(2)
@@ -370,6 +419,7 @@ class PenSettingsPopover(QFrame):
         slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         block.addWidget(slider)
 
+        hint_labels: tuple[QLabel, QLabel, QLabel] | None = None
         if hints is not None:
             hint_row = QHBoxLayout()
             hint_row.setContentsMargins(0, 0, 0, 0)
@@ -385,9 +435,10 @@ class PenSettingsPopover(QFrame):
             hint_row.addWidget(mid_h, 1)
             hint_row.addWidget(right_h, 1)
             block.addLayout(hint_row)
+            hint_labels = (left_h, mid_h, right_h)
 
         parent_layout.addLayout(block)
-        return slider, val
+        return slider, val, lbl, hint_labels
 
     def pen_settings(self) -> PenSettings:
         return self._settings

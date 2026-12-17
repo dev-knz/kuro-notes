@@ -3455,6 +3455,7 @@ class DrawingView(QWidget):
             )
 
         self._refresh_all_color_slot_buttons()
+        self.pen_popover.retranslate_ui()
         self.page_popover.retranslate_ui()
         self._update_bg_tooltip()
         self._reposition_toolbar()
