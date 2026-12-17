@@ -292,8 +292,22 @@ class MainWindow(QMainWindow):
         self.title_label = QLabel("")
         self.title_label.setObjectName("TitleLabel")
 
+        self.status_dot = QFrame()
+        self.status_dot.setObjectName("StatusDot")
+        self.status_dot.setFrameShape(QFrame.Shape.NoFrame)
+        self.status_dot.setFixedSize(6, 6)
+        self.status_dot.setProperty("state", "saved")
+        self.status_dot.hide()
+
         self.stats_label = QLabel("")
         self.stats_label.setObjectName("StatsLabel")
+
+        self.status_container = QWidget()
+        status_layout = QHBoxLayout(self.status_container)
+        status_layout.setContentsMargins(0, 0, 0, 0)
+        status_layout.setSpacing(6)
+        status_layout.addWidget(self.status_dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        status_layout.addWidget(self.stats_label)
 
         self.toc_btn = QToolButton()
         self.toc_btn.setIconSize(QSize(15, 15))
@@ -385,10 +399,12 @@ class MainWindow(QMainWindow):
         self.title_label.hide()
         self.editor_topbar_tools = QWidget()
         editor_tools_layout = QHBoxLayout(self.editor_topbar_tools)
-        editor_tools_layout.setContentsMargins(4, 0, 0, 0)
+        editor_tools_layout.setContentsMargins(8, 0, 2, 0)
         editor_tools_layout.setSpacing(6)
-        editor_tools_layout.addWidget(self.stats_label)
+        editor_tools_layout.addWidget(self.status_container)
+        editor_tools_layout.addSpacing(8)
         editor_tools_layout.addWidget(self.create_card_btn)
+        editor_tools_layout.addSpacing(6)
         editor_tools_layout.addWidget(self.toc_btn)
         editor_tools_layout.addWidget(self.source_btn)
         editor_tools_layout.addWidget(self.export_btn)
@@ -1025,13 +1041,13 @@ class MainWindow(QMainWindow):
             text = f"{base} · Somente leitura"
             pane.set_header_stats(text, pane.stats_tooltip)
             if pane is self.active_pane:
-                self.stats_label.setText(text)
+                self._set_topbar_status(text, pane.stats_tooltip)
         elif not pane.read_only and pane.stats_text.endswith("· Somente leitura"):
             base = pane.stats_text.split(" · ", 1)[0]
             text = f"{base} · Salvo"
             pane.set_header_stats(text, pane.stats_tooltip)
             if pane is self.active_pane:
-                self.stats_label.setText(text)
+                self._set_topbar_status(text, pane.stats_tooltip)
 
     def _cancel_passive_sync(self) -> None:
         self._passive_sync_timer.stop()
@@ -1132,12 +1148,32 @@ class MainWindow(QMainWindow):
             "Fechar tela dividida  (Ctrl+\\)" if is_open else "Dividir tela  (Ctrl+\\)"
         )
 
+    def _set_topbar_status(self, text: str, tooltip: str = "") -> None:
+        self.stats_label.setText(text)
+        self.stats_label.setToolTip(tooltip)
+        if not text:
+            self.status_dot.hide()
+            return
+        lower = text.lower()
+        if "somente leitura" in lower:
+            state = "readonly"
+        elif "salvando" in lower or "editando" in lower:
+            state = "saving"
+        else:
+            state = "saved"
+        if self.status_dot.property("state") != state:
+            self.status_dot.setProperty("state", state)
+            style = self.status_dot.style()
+            if style is not None:
+                style.unpolish(self.status_dot)
+                style.polish(self.status_dot)
+        self.status_dot.show()
+
     def _sync_topbar_from_active_pane(self) -> None:
         pane = self.active_pane
         title = self._format_title(pane.current) if pane.current else ""
         self.title_label.setText(title)
-        self.stats_label.setText(pane.stats_text)
-        self.stats_label.setToolTip(pane.stats_tooltip)
+        self._set_topbar_status(pane.stats_text, pane.stats_tooltip)
         self.source_btn.blockSignals(True)
         self.source_btn.setChecked(pane.source_mode and not pane.is_drawing())
         self.source_btn.blockSignals(False)
@@ -1417,8 +1453,7 @@ class MainWindow(QMainWindow):
         text = f"{strokes} {unit} · {state_str}"
         pane.set_header_stats(text, "")
         if pane is self.active_pane:
-            self.stats_label.setText(text)
-            self.stats_label.setToolTip("")
+            self._set_topbar_status(text, "")
 
     def _on_drawing_about_to_save(self, pane: DocumentPane) -> None:
         if pane.read_only:
@@ -1515,8 +1550,7 @@ class MainWindow(QMainWindow):
         if not pane.current:
             pane.set_header_stats("", "")
             if pane is self.active_pane:
-                self.stats_label.setText("")
-                self.stats_label.setToolTip("")
+                self._set_topbar_status("", "")
             return
 
         words = int(meta.get("words", 0))
@@ -1534,8 +1568,7 @@ class MainWindow(QMainWindow):
         )
         pane.set_header_stats(stats_text, stats_tip)
         if pane is self.active_pane:
-            self.stats_label.setText(stats_text)
-            self.stats_label.setToolTip(stats_tip)
+            self._set_topbar_status(stats_text, stats_tip)
 
     def toggle_source_mode(self) -> None:
         if not self.current or self._current_is_drawing():
@@ -2289,8 +2322,7 @@ class MainWindow(QMainWindow):
         self._reconcile_duplicate_read_only()
         if target is self.active_pane:
             self.title_label.setText("")
-            self.stats_label.setText("")
-            self.stats_label.setToolTip("")
+            self._set_topbar_status("", "")
             self.sidebar.select(None)
         if target.is_initialized:
             target.drawing_view.clear_document()

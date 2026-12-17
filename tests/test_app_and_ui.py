@@ -955,9 +955,10 @@ class AppAndUiTests(unittest.TestCase):
             self.assertLessEqual(abs(tool_btn.geometry().center().y() - row_center_y), 2)
             self.assertGreater(tool_btn.geometry().left(), sidebar.new_btn.geometry().right())
 
-        # Divisor horizontal de 1px abaixo da barra de ações e acima da árvore
+        # Divisor horizontal de 1px com margens (4px topo / 6px base) abaixo da barra de ações
         self.assertEqual(sidebar.actions_divider.objectName(), "SidebarActionsDivider")
-        self.assertEqual(sidebar.actions_divider.height(), 1)
+        self.assertGreaterEqual(sidebar.actions_divider.height(), 1)
+        self.assertLessEqual(sidebar.actions_divider.height(), 12)
         self.assertGreaterEqual(
             sidebar.actions_divider.geometry().top(),
             sidebar.new_btn.geometry().bottom(),
@@ -967,8 +968,17 @@ class AppAndUiTests(unittest.TestCase):
             sidebar.tree.geometry().top(),
         )
         self.assertIn("QFrame#SidebarActionsDivider", light_qss)
+        self.assertIn("margin-top: 4px;", light_qss)
+        self.assertIn("margin-bottom: 6px;", light_qss)
         self.assertIn("#DCD9D0", light_qss)
         self.assertIn("#2E3340", dark_qss)
+        self.assertIn("QFrame#StatusDot", light_qss)
+        self.assertIn("QFrame#DrawToolbarDivider", light_qss)
+        self.assertIn("font-weight: 600;", light_qss)
+
+        # Cores semânticas discretas distintas para .taedraw, .pdf/.epub e .md
+        draw_col, doc_col, md_col = sidebar._semantic_icon_colors()
+        self.assertEqual(len({draw_col.lower(), doc_col.lower(), md_col.lower()}), 3)
 
         # Clicar em "+ Novo ▾" abre o menu dropdown com as 3 opções estilizadas
         self.assertFalse(sidebar.new_menu.isVisible())

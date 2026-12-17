@@ -427,10 +427,16 @@ class DrawingView(QWidget):
 
         self._build_toolbar()
 
+        self._toolbar_divider = QFrame(self)
+        self._toolbar_divider.setObjectName("DrawToolbarDivider")
+        self._toolbar_divider.setFrameShape(QFrame.Shape.NoFrame)
+        self._toolbar_divider.setFixedHeight(1)
+
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
         root_layout.addWidget(self._toolbar)
+        root_layout.addWidget(self._toolbar_divider)
 
         body_layout = QHBoxLayout()
         body_layout.setContentsMargins(0, 0, 0, 0)

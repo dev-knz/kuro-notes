@@ -294,6 +294,8 @@ QFrame#SidebarActionsDivider {{
     border: none;
     min-height: 1px;
     max-height: 1px;
+    margin-top: 4px;
+    margin-bottom: 6px;
 }}
 
 /* ---------- Busca na barra lateral ---------- */
@@ -330,8 +332,9 @@ QListWidget#NoteList::item:hover, QTreeWidget#NoteTree::item:hover {{
     background: {p.hover};
 }}
 QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {{
-    background: {p.selected};
+    background: {'#384050' if is_dark else '#DCD8CE'};
     color: {p.text_strong};
+    font-weight: 600;
 }}
 QTreeWidget#NoteTree::branch {{
     background: transparent;
@@ -356,10 +359,21 @@ QLabel#TitleLabel {{
     color: {p.muted};
     font-size: 13px;
 }}
+QFrame#StatusDot {{
+    border: none;
+    border-radius: 3px;
+    background: {'#68B284' if is_dark else '#5E9E75'};
+}}
+QFrame#StatusDot[state="saving"] {{
+    background: {'#DBA04E' if is_dark else '#C98A3A'};
+}}
+QFrame#StatusDot[state="readonly"] {{
+    background: {p.muted};
+}}
 QLabel#StatsLabel {{
     color: {p.muted};
     font-size: 11.5px;
-    padding: 0 4px;
+    padding: 0 2px;
 }}
 QToolButton:checked {{
     background: {p.selected};
@@ -1574,8 +1588,13 @@ QGraphicsView#DrawCanvas {{
 QFrame#DrawToolbar {{
     background: {p.sidebar_bg if p.name == DARK else '#F4F2EC'};
     border: none;
-    border-bottom: 1px solid {'#2E3340' if p.name == DARK else '#DCD9D0'};
     border-radius: 0px;
+}}
+QFrame#DrawToolbarDivider {{
+    background: {'#2E3340' if is_dark else '#DCD9D0'};
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
 }}
 QFrame#SelectionActionBar {{
     background: {p.input_bg};

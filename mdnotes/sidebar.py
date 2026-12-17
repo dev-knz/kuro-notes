@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, storage
-from .theme import Palette, create_mono_font
+from .theme import DARK, Palette, create_mono_font
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -244,7 +244,7 @@ class Sidebar(QFrame):
         self.delete_btn.clicked.connect(self._delete_selected)
 
         actions_row = QHBoxLayout()
-        actions_row.setContentsMargins(10, 0, 10, 8)
+        actions_row.setContentsMargins(10, 0, 10, 2)
         actions_row.setSpacing(2)
         actions_row.addWidget(self.new_btn)
         actions_row.addStretch(1)
@@ -255,7 +255,6 @@ class Sidebar(QFrame):
         self.actions_divider = QFrame()
         self.actions_divider.setObjectName("SidebarActionsDivider")
         self.actions_divider.setFrameShape(QFrame.Shape.NoFrame)
-        self.actions_divider.setFixedHeight(1)
 
         # Árvore de pastas e notas com Drag & Drop
         self.tree = _NoteTreeWidget(self)
@@ -374,14 +373,7 @@ class Sidebar(QFrame):
 
     def _create_note_item(self, path: Path, is_pinned: bool, show_rel_folder: bool = False) -> QTreeWidgetItem:
         pin_icon = self._icon("pin")
-        if storage.is_paged_document(path):
-            file_icon = self._icon("file_pdf" if storage.is_pdf(path) else "file_book")
-        elif storage.is_infinite_drawing(path):
-            file_icon = self._icon("infinity")
-        elif storage.is_drawing(path):
-            file_icon = self._icon("pen")
-        else:
-            file_icon = self._icon("file")
+        file_icon = self._file_icon(path)
         item = QTreeWidgetItem()
         label = path.stem
         try:
@@ -627,16 +619,37 @@ class Sidebar(QFrame):
         pos = self.new_btn.mapToGlobal(QPoint(0, self.new_btn.height() + 4))
         self.new_menu.popup(pos)
 
+    def _semantic_icon_colors(self) -> tuple[str, str, str]:
+        """Retorna cores discretas e dessaturadas: (drawing_slate, doc_terracotta, md_neutral)."""
+        is_dark = bool(self._palette and self._palette.name == DARK)
+        draw_color = "#7E9BBB" if is_dark else "#5A7491"
+        doc_color = "#C48377" if is_dark else "#A36358"
+        md_color = self._palette.muted if self._palette else "#8f8e8a"
+        return draw_color, doc_color, md_color
+
+    def _file_icon(self, path: Path, *, is_infinite: bool | None = None):
+        draw_color, doc_color, md_color = self._semantic_icon_colors()
+        if storage.is_paged_document(path):
+            name = "file_pdf" if storage.is_pdf(path) else "file_book"
+            return icons.icon(name, doc_color)
+        if is_infinite if is_infinite is not None else storage.is_infinite_drawing(path):
+            return icons.icon("infinity", draw_color)
+        if storage.is_drawing(path):
+            return icons.icon("pen", draw_color)
+        return icons.icon("file", md_color)
+
     def apply_theme(self, p: Palette, is_dark: bool) -> None:
         self._palette = p
+        draw_color, _doc_color, md_color = self._semantic_icon_colors()
+        action_icon_color = "#C0C7D4" if is_dark else "#57544D"
         self.folder_btn.setIcon(icons.icon("folder", p.muted))
         self.new_btn.setIcon(icons.icon("plus", p.text_strong, size=14))
-        self.new_note_action.setIcon(icons.icon("file", p.muted))
-        self.new_drawing_action.setIcon(icons.icon("pen", p.muted))
-        self.new_infinite_action.setIcon(icons.icon("infinity", p.muted))
-        self.new_folder_btn.setIcon(icons.icon("folder_plus", p.muted))
-        self.rename_btn.setIcon(icons.icon("pencil", p.muted))
-        self.delete_btn.setIcon(icons.icon("trash", p.muted))
+        self.new_note_action.setIcon(icons.icon("file", md_color))
+        self.new_drawing_action.setIcon(icons.icon("pen", draw_color))
+        self.new_infinite_action.setIcon(icons.icon("infinity", draw_color))
+        self.new_folder_btn.setIcon(icons.icon("folder_plus", action_icon_color))
+        self.rename_btn.setIcon(icons.icon("pencil", action_icon_color))
+        self.delete_btn.setIcon(icons.icon("trash", action_icon_color))
         self.settings_btn.setIcon(icons.icon("settings", p.muted))
         self._update_sort_icon()
         if is_dark:
@@ -655,14 +668,7 @@ class Sidebar(QFrame):
         if path in self._pinned:
             item.setIcon(0, self._icon("pin"))
             return
-        if storage.is_paged_document(path):
-            item.setIcon(0, self._icon("file_pdf" if storage.is_pdf(path) else "file_book"))
-        elif is_infinite if is_infinite is not None else storage.is_infinite_drawing(path):
-            item.setIcon(0, self._icon("infinity"))
-        elif storage.is_drawing(path):
-            item.setIcon(0, self._icon("pen"))
-        else:
-            item.setIcon(0, self._icon("file"))
+        item.setIcon(0, self._file_icon(path, is_infinite=is_infinite))
 
     # ------------------------------------------------------------------ #
     # Internos                                                           #
@@ -685,12 +691,13 @@ class Sidebar(QFrame):
 
     def _refresh_tree_icons(self, parent: QTreeWidgetItem) -> None:
         folder_icon = self._icon("folder")
-        file_icon = self._icon("file")
         pin_icon = self._icon("pin")
-        draw_icon = self._icon("pen")
-        inf_icon = self._icon("infinity")
-        pdf_icon = self._icon("file_pdf")
-        book_icon = self._icon("file_book")
+        draw_color, doc_color, md_color = self._semantic_icon_colors()
+        file_icon = icons.icon("file", md_color)
+        draw_icon = icons.icon("pen", draw_color)
+        inf_icon = icons.icon("infinity", draw_color)
+        pdf_icon = icons.icon("file_pdf", doc_color)
+        book_icon = icons.icon("file_book", doc_color)
         for i in range(parent.childCount()):
             child = parent.child(i)
             path = Path(child.data(0, PATH_ROLE))
