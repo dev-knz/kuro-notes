@@ -98,14 +98,16 @@ class AppAndUiTests(unittest.TestCase):
             self.assertIn("QListWidget#TaskList", qss)
             self.assertIn("QFrame#ViewTabBar", qss)
             expected_accent = "#7B98BA" if name == theme.DARK else "#2B5B84"
-            view_tab_base = qss.split("QPushButton#ViewTabBtn {", 1)[1].split("}", 1)[0]
             view_tab_checked = qss.split("QPushButton#ViewTabBtn:checked {", 1)[1].split("}", 1)[0]
             doc_tab_base = qss.split("QFrame#DocumentTab {", 1)[1].split("}", 1)[0]
             doc_tab_active = qss.split('QFrame#DocumentTab[active="true"] {', 1)[1].split("}", 1)[0]
-            self.assertIn("border-radius: 0px;", view_tab_base)
+            tree_selected = qss.split(
+                "QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {", 1
+            )[1].split("}", 1)[0]
+            self.assertNotIn("border-top:", view_tab_checked)
             self.assertIn("border-radius: 0px;", doc_tab_base)
-            self.assertIn(f"border-top: 2px solid {expected_accent};", view_tab_checked)
             self.assertIn(f"border-top: 2px solid {expected_accent};", doc_tab_active)
+            self.assertNotIn("border-left:", tree_selected)
             self.assertIn("QWidget#CalendarView", qss)
             self.assertIn("QFrame#CalendarGridCard", qss)
             self.assertIn("QFrame#CalendarDayPanel", qss)

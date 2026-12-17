@@ -318,18 +318,17 @@ QListWidget#NoteList, QTreeWidget#NoteTree {{
 }}
 QListWidget#NoteList::item, QTreeWidget#NoteTree::item {{
     padding: 5px 8px;
-    margin: 0px 6px 0px 2px;
-    border-radius: 3px;
+    margin: 1px 6px;
+    border-radius: 5px;
     border: none;
 }}
 QListWidget#NoteList::item:hover, QTreeWidget#NoteTree::item:hover {{
     background: {p.hover};
 }}
 QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {{
-    background: {'#2D3444' if is_dark else '#E2E9F0'};
+    background: {'#2C313C' if is_dark else '#E6E2D8'};
     color: {p.text_strong};
     font-weight: 600;
-    border-left: 2px solid {settings_accent};
 }}
 QTreeWidget#NoteTree::branch {{
     background: transparent;
@@ -387,21 +386,18 @@ QLineEdit#FindInput {{
     font-size: 12.5px;
 }}
 QFrame#ViewTabBar {{
-    background: transparent;
+    background: {'#1B1E26' if is_dark else '#E8E5DC'};
     border: none;
-    border-radius: 0px;
+    border-radius: 7px;
     padding: 0px;
 }}
 QPushButton#ViewTabBtn {{
     background: transparent;
     color: {p.muted};
     border: none;
-    border-top: 2px solid transparent;
-    border-left: 1px solid transparent;
-    border-right: 1px solid transparent;
-    border-radius: 0px;
-    padding: 0px 13px;
-    font-size: 12.5px;
+    border-radius: 5px;
+    padding: 0px 10px;
+    font-size: 12px;
     font-weight: 500;
 }}
 QPushButton#ViewTabBtn:hover {{
@@ -409,12 +405,9 @@ QPushButton#ViewTabBtn:hover {{
     background: {'rgba(255, 255, 255, 0.04)' if is_dark else 'rgba(24, 26, 31, 0.04)'};
 }}
 QPushButton#ViewTabBtn:checked {{
-    background: {'#252932' if is_dark else '#FAF9F6'};
+    background: {'#2B303C' if is_dark else '#FFFFFF'};
     color: {p.text_strong};
     border: none;
-    border-top: 2px solid {settings_accent};
-    border-left: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
-    border-right: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
     font-weight: 600;
 }}
 
@@ -451,8 +444,9 @@ QFrame#DocumentPane[splitOpen="true"][active="false"] {{
     border-top: 2px solid transparent;
 }}
 QFrame#TopBarDivider {{
-    background: {'#2E3340' if is_dark else '#DCD9D0'};
+    background: {'#353B4B' if is_dark else '#CFCAC0'};
     border: none;
+    margin: 0px 8px;
 }}
 QWidget#InlineTabHost {{
     background: transparent;

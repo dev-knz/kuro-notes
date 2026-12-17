@@ -255,17 +255,17 @@ class MainWindow(QMainWindow):
         self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_btn.clicked.connect(self.toggle_sidebar)
 
-        # Seletor de abas principais (Notas | Calendário | Flashcards) com geometria arquitetural
+        # Seletor de navegação global (Notas | Calendário | Flashcards) como segmented control compacto
         self.view_tab_bar = QFrame()
         self.view_tab_bar.setObjectName("ViewTabBar")
-        self.view_tab_bar.setFixedHeight(34)
+        self.view_tab_bar.setFixedHeight(28)
 
         self.notes_tab_btn = QPushButton("Notas")
         self.notes_tab_btn.setObjectName("ViewTabBtn")
         self.notes_tab_btn.setCheckable(True)
         self.notes_tab_btn.setChecked(True)
-        self.notes_tab_btn.setFixedHeight(34)
-        self.notes_tab_btn.setIconSize(QSize(14, 14))
+        self.notes_tab_btn.setFixedHeight(24)
+        self.notes_tab_btn.setIconSize(QSize(13, 13))
         self.notes_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.notes_tab_btn.setToolTip("Aba de Notas  (Ctrl+1)")
         self.notes_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_NOTES))
@@ -273,8 +273,8 @@ class MainWindow(QMainWindow):
         self.calendar_tab_btn = QPushButton("Calendário")
         self.calendar_tab_btn.setObjectName("ViewTabBtn")
         self.calendar_tab_btn.setCheckable(True)
-        self.calendar_tab_btn.setFixedHeight(34)
-        self.calendar_tab_btn.setIconSize(QSize(14, 14))
+        self.calendar_tab_btn.setFixedHeight(24)
+        self.calendar_tab_btn.setIconSize(QSize(13, 13))
         self.calendar_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.calendar_tab_btn.setToolTip("Aba de Calendário  (Ctrl+2 ou Ctrl+Shift+C)")
         self.calendar_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_CALENDAR))
@@ -282,15 +282,15 @@ class MainWindow(QMainWindow):
         self.flashcards_tab_btn = QPushButton("Flashcards")
         self.flashcards_tab_btn.setObjectName("ViewTabBtn")
         self.flashcards_tab_btn.setCheckable(True)
-        self.flashcards_tab_btn.setFixedHeight(34)
-        self.flashcards_tab_btn.setIconSize(QSize(14, 14))
+        self.flashcards_tab_btn.setFixedHeight(24)
+        self.flashcards_tab_btn.setIconSize(QSize(13, 13))
         self.flashcards_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.flashcards_tab_btn.setToolTip("Aba de Flashcards  (Ctrl+3)")
         self.flashcards_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_FLASHCARDS))
 
         tab_bar_layout = QHBoxLayout(self.view_tab_bar)
-        tab_bar_layout.setContentsMargins(0, 0, 0, 0)
-        tab_bar_layout.setSpacing(0)
+        tab_bar_layout.setContentsMargins(2, 2, 2, 2)
+        tab_bar_layout.setSpacing(2)
         tab_bar_layout.addWidget(self.notes_tab_btn)
         tab_bar_layout.addWidget(self.calendar_tab_btn)
         tab_bar_layout.addWidget(self.flashcards_tab_btn)
@@ -419,7 +419,7 @@ class MainWindow(QMainWindow):
 
         self.topbar_tabs_divider = QFrame()
         self.topbar_tabs_divider.setObjectName("TopBarDivider")
-        self.topbar_tabs_divider.setFixedSize(1, 20)
+        self.topbar_tabs_divider.setFixedSize(17, 20)
 
         self.inline_tab_host = QWidget()
         self.inline_tab_host.setObjectName("InlineTabHost")
@@ -2902,12 +2902,12 @@ class MainWindow(QMainWindow):
         is_calendar = self._active_tab == TAB_CALENDAR
         is_flashcards = self._active_tab == TAB_FLASHCARDS
         self.toggle_btn.setIcon(icons.icon("sidebar", action_color))
-        self.notes_tab_btn.setIcon(icons.icon("file", active_accent if is_notes else p.muted))
+        self.notes_tab_btn.setIcon(icons.icon("file", p.text_strong if is_notes else p.muted))
         self.calendar_tab_btn.setIcon(
-            icons.icon("calendar", active_accent if is_calendar else p.muted)
+            icons.icon("calendar", p.text_strong if is_calendar else p.muted)
         )
         self.flashcards_tab_btn.setIcon(
-            icons.icon("flashcards", active_accent if is_flashcards else p.muted)
+            icons.icon("flashcards", p.text_strong if is_flashcards else p.muted)
         )
         self.right_toggle_btn.setIcon(icons.icon("sidebar_right", action_color))
         self.toc_btn.setIcon(icons.icon("toc", action_color))
