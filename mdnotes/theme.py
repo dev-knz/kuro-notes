@@ -205,12 +205,15 @@ QFrame#Sidebar {{
     border: none;
     border-right: 1px solid {p.border};
 }}
+QLabel#BrandIcon {{
+    background: transparent;
+}}
 QLabel#FolderLabel {{
     color: {p.text_strong};
-    font-size: 12px;
+    font-size: 13.5px;
     font-weight: 600;
-    letter-spacing: 0.2px;
-    padding: 0 2px;
+    letter-spacing: -0.1px;
+    padding: 0 2px 0 0;
 }}
 QLabel#SectionLabel {{
     color: {p.muted};

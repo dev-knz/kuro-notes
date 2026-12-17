@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QModelIndex, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDropEvent, QMouseEvent
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QDropEvent, QMouseEvent, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -26,6 +26,40 @@ from .theme import DARK, Palette, create_mono_font
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+def _brand_mark_pixmap(is_dark: bool) -> QPixmap:
+    """Renderiza o monograma minimalista 18x18px do Tae Notes em HiDPI 2x."""
+    size = 18
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    bg_color = QColor("#5C7B9C" if is_dark else "#4F6D8A")
+    border_color = QColor("#7392B3" if is_dark else "#415C76")
+    fg_color = QColor("#F8F6F1")
+
+    badge = QRectF(0.6, 0.6, size - 1.2, size - 1.2)
+    painter.setPen(QPen(border_color, 0.8))
+    painter.setBrush(bg_color)
+    painter.drawRoundedRect(badge, 4.5, 4.5)
+
+    # Monograma "T" limpo + ponto de assinatura (remetendo ao tae-notes.svg)
+    pen = QPen(fg_color, 1.75, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.drawLine(QPointF(5.0, 5.8), QPointF(13.0, 5.8))
+    painter.drawLine(QPointF(9.0, 5.8), QPointF(9.0, 12.8))
+
+    painter.setPen(Qt.PenStyle.NoPen)
+    dot_color = QColor("#E5DDD0" if is_dark else "#EFECE4")
+    painter.setBrush(dot_color)
+    painter.drawEllipse(QPointF(12.6, 12.5), 1.15, 1.15)
+
+    painter.end()
+    return pm
 
 
 class _RenameDelegate(QStyledItemDelegate):
@@ -151,10 +185,26 @@ class Sidebar(QFrame):
         self._search_timer = QTimer(self, singleShot=True, interval=130)
         self._search_timer.timeout.connect(self._rebuild_tree)
 
-        # Cabeçalho: nome da pasta + criar (+) + nova pasta + ordenar + trocar pasta
-        self.folder_label = QLabel("Sem pasta")
+        # Cabeçalho: marca Tae Notes (ícone 18x18 + rótulo) + criar (+) + nova pasta + ordenar + trocar pasta
+        self.brand_icon_label = QLabel()
+        self.brand_icon_label.setObjectName("BrandIcon")
+        self.brand_icon_label.setFixedSize(18, 18)
+        self.brand_icon_label.setPixmap(_brand_mark_pixmap(is_dark=False))
+        self.brand_icon_label.setToolTip("Tae Notes")
+        self.brand_icon_label.setAccessibleName("Tae Notes")
+
+        self.folder_label = QLabel("Tae Notes")
         self.folder_label.setObjectName("FolderLabel")
+        self.folder_label.setToolTip("Tae Notes")
+        self.folder_label.setAccessibleName("Tae Notes")
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.brand_label = self.folder_label
+
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(0, 0, 0, 0)
+        brand_row.setSpacing(6)
+        brand_row.addWidget(self.brand_icon_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        brand_row.addWidget(self.folder_label, 1, Qt.AlignmentFlag.AlignVCenter)
 
         self.new_menu = QMenu(self)
         self.new_menu.setObjectName("SidebarNewMenu")
@@ -205,13 +255,13 @@ class Sidebar(QFrame):
         self.folder_btn.clicked.connect(self.chooseFolderRequested)
 
         header = QHBoxLayout()
-        header.setContentsMargins(14, 12, 8, 6)
+        header.setContentsMargins(12, 12, 8, 6)
         header.setSpacing(2)
-        header.addWidget(self.folder_label, 1)
-        header.addWidget(self.new_btn)
-        header.addWidget(self.new_folder_btn)
-        header.addWidget(self.sort_btn)
-        header.addWidget(self.folder_btn)
+        header.addLayout(brand_row, 1)
+        header.addWidget(self.new_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(self.new_folder_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(self.sort_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(self.folder_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
         # Campo de busca rápida (Ctrl+P) com debounce e badge de atalho monoespaçado
         self.search_input = QLineEdit()
@@ -306,9 +356,9 @@ class Sidebar(QFrame):
         self._root_folder = folder
         self._expanded_dirs.clear()
         self._last_tree_signature = None
-        name = folder.name if folder else "Sem pasta"
-        self.folder_label.setText(name or str(folder))
-        self.folder_label.setToolTip(str(folder) if folder else "")
+        tip = f"Tae Notes — {folder}" if folder else "Tae Notes"
+        self.folder_label.setToolTip(tip)
+        self.brand_icon_label.setToolTip(tip)
         self._update_new_folder_tooltip()
 
     def set_sort_order(self, sort_by: str) -> None:
@@ -614,6 +664,7 @@ class Sidebar(QFrame):
 
     def apply_theme(self, p: Palette, is_dark: bool) -> None:
         self._palette = p
+        self.brand_icon_label.setPixmap(_brand_mark_pixmap(is_dark=is_dark))
         draw_color, _doc_color, md_color = self._semantic_icon_colors()
         action_icon_color = "#C0C7D4" if is_dark else "#57544D"
         self.folder_btn.setIcon(icons.icon("folder", p.muted))

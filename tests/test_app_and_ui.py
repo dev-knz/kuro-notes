@@ -949,8 +949,21 @@ class AppAndUiTests(unittest.TestCase):
         self.assertEqual(sidebar.new_btn.text(), "")
         self.assertFalse(sidebar.new_btn.icon().isNull())
 
-        # Botão "+" no canto superior direito do cabeçalho, alinhado com nova pasta/ordenação/pasta
+        # Branding Tae Notes no cabeçalho com monograma 18x18px e tooltip da pasta
+        self.assertEqual(sidebar.folder_label.text(), "Tae Notes")
+        self.assertEqual(sidebar.folder_label.accessibleName(), "Tae Notes")
+        self.assertIn("Tae Notes", sidebar.folder_label.toolTip())
+        self.assertIn(str(self.root), sidebar.folder_label.toolTip())
+        self.assertEqual(sidebar.brand_icon_label.width(), 18)
+        self.assertEqual(sidebar.brand_icon_label.height(), 18)
+        self.assertFalse(sidebar.brand_icon_label.pixmap().isNull())
+
+        # Botão "+" no canto superior direito do cabeçalho, alinhado com marca e ícones
         header_center_y = sidebar.folder_label.geometry().center().y()
+        self.assertLessEqual(
+            abs(sidebar.brand_icon_label.geometry().center().y() - header_center_y),
+            2,
+        )
         for tool_btn in (sidebar.new_btn, sidebar.new_folder_btn, sidebar.sort_btn, sidebar.folder_btn):
             self.assertLessEqual(abs(tool_btn.geometry().center().y() - header_center_y), 3)
             self.assertLess(tool_btn.geometry().bottom(), sidebar.search_input.geometry().top())
