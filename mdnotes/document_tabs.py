@@ -88,7 +88,7 @@ class DocumentTabItem(QFrame):
         self.setProperty("readOnly", False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(30)
+        self.setFixedHeight(34)
         self.setMinimumWidth(96)
         self.setMaximumWidth(185)
 
@@ -282,8 +282,8 @@ class DocumentTabBar(QWidget):
         self._container = QWidget(self._scroll)
         self._container.setObjectName("DocumentTabContainer")
         self._container_layout = QHBoxLayout(self._container)
-        self._container_layout.setContentsMargins(6, 4, 6, 0)
-        self._container_layout.setSpacing(4)
+        self._container_layout.setContentsMargins(0, 0, 0, 0)
+        self._container_layout.setSpacing(0)
         self._container_layout.addStretch(1)
 
         self._scroll.setWidget(self._container)
@@ -301,10 +301,7 @@ class DocumentTabBar(QWidget):
         if bool(self.property("inline")) == is_inline:
             return
         self.setProperty("inline", is_inline)
-        if is_inline:
-            self._container_layout.setContentsMargins(2, 2, 2, 2)
-        else:
-            self._container_layout.setContentsMargins(6, 4, 6, 0)
+        self._container_layout.setContentsMargins(0, 0, 0, 0)
         _repolish(self)
         for tab in self._tabs:
             _repolish(tab)

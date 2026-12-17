@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QDropEvent, QMouseEvent, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -101,15 +101,67 @@ class _RenameDelegate(QStyledItemDelegate):
 
 
 class _NoteTreeWidget(QTreeWidget):
-    """QTreeWidget com suporte a Drag & Drop seguro sincronizado com o sistema de arquivos."""
+    """QTreeWidget com suporte a Drag & Drop seguro e guias verticais de indentação."""
 
     def __init__(self, sidebar: "Sidebar") -> None:
         super().__init__(sidebar)
         self._sidebar = sidebar
+        self._guide_color = QColor("#D5D1C8")
+        self._chevron_color = QColor("#686762")
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+
+    def set_theme_colors(self, guide_color: str, chevron_color: str) -> None:
+        self._guide_color = QColor(guide_color)
+        self._chevron_color = QColor(chevron_color)
+        self.viewport().update()
+
+    def drawBranches(self, painter: QPainter, rect: QRect, index: QModelIndex) -> None:
+        if not index.isValid() or rect.width() <= 0:
+            return
+        indent = max(1, self.indentation())
+
+        depth = 0
+        parent = index.parent()
+        while parent.isValid():
+            depth += 1
+            parent = parent.parent()
+
+        painter.save()
+        # Linhas verticais finas (1px) conectando pastas expandidas aos filhos
+        if depth > 0:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            guide_pen = QPen(self._guide_color, 1.0)
+            painter.setPen(guide_pen)
+            for level in range(depth):
+                gx = rect.left() + level * indent + indent // 2
+                painter.drawLine(gx, rect.top(), gx, rect.bottom())
+
+        # Chevron discreto (› recolhido / ⌄ expandido) para pastas
+        is_dir = bool(index.data(IS_DIR_ROLE))
+        has_children = self.model().hasChildren(index) if self.model() is not None else False
+        if is_dir or has_children:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            chevron_pen = QPen(
+                self._chevron_color,
+                1.35,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
+            painter.setPen(chevron_pen)
+            cx = rect.right() - indent / 2.0 + 0.5
+            cy = rect.top() + rect.height() / 2.0
+            if self.isExpanded(index):
+                painter.drawLine(QPointF(cx - 3.2, cy - 1.4), QPointF(cx, cy + 1.8))
+                painter.drawLine(QPointF(cx, cy + 1.8), QPointF(cx + 3.2, cy - 1.4))
+            else:
+                painter.drawLine(QPointF(cx - 1.4, cy - 3.2), QPointF(cx + 1.8, cy))
+                painter.drawLine(QPointF(cx + 1.8, cy), QPointF(cx - 1.4, cy + 3.2))
+
+        painter.restore()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -293,7 +345,7 @@ class Sidebar(QFrame):
         self.tree.setObjectName("NoteTree")
         self.tree.setHeaderHidden(True)
         self.tree.setColumnCount(1)
-        self.tree.setIndentation(14)
+        self.tree.setIndentation(18)
         self.tree.setIconSize(QSize(15, 15))
         self.tree.setUniformRowHeights(True)
         self.tree.setAnimated(True)
@@ -713,6 +765,10 @@ class Sidebar(QFrame):
         else:
             self.theme_btn.setIcon(icons.icon("moon", p.muted))
             self.theme_btn.setText(i18n.tr("sidebar.theme_dark"))
+        self.tree.set_theme_colors(
+            "#2E3340" if is_dark else "#D5D1C8",
+            p.muted,
+        )
         self._refresh_tree_icons(self.tree.invisibleRootItem())
 
     def refresh_item_icon(self, path: Path, *, is_infinite: bool | None = None) -> None:

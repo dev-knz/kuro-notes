@@ -255,15 +255,16 @@ class MainWindow(QMainWindow):
         self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_btn.clicked.connect(self.toggle_sidebar)
 
-        # Seletor de abas principais (Notas | Calendário | Flashcards) como segmented control
+        # Seletor de abas principais (Notas | Calendário | Flashcards) com geometria arquitetural
         self.view_tab_bar = QFrame()
         self.view_tab_bar.setObjectName("ViewTabBar")
-        self.view_tab_bar.setFixedHeight(32)
+        self.view_tab_bar.setFixedHeight(34)
 
         self.notes_tab_btn = QPushButton("Notas")
         self.notes_tab_btn.setObjectName("ViewTabBtn")
         self.notes_tab_btn.setCheckable(True)
         self.notes_tab_btn.setChecked(True)
+        self.notes_tab_btn.setFixedHeight(34)
         self.notes_tab_btn.setIconSize(QSize(14, 14))
         self.notes_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.notes_tab_btn.setToolTip("Aba de Notas  (Ctrl+1)")
@@ -272,6 +273,7 @@ class MainWindow(QMainWindow):
         self.calendar_tab_btn = QPushButton("Calendário")
         self.calendar_tab_btn.setObjectName("ViewTabBtn")
         self.calendar_tab_btn.setCheckable(True)
+        self.calendar_tab_btn.setFixedHeight(34)
         self.calendar_tab_btn.setIconSize(QSize(14, 14))
         self.calendar_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.calendar_tab_btn.setToolTip("Aba de Calendário  (Ctrl+2 ou Ctrl+Shift+C)")
@@ -280,6 +282,7 @@ class MainWindow(QMainWindow):
         self.flashcards_tab_btn = QPushButton("Flashcards")
         self.flashcards_tab_btn.setObjectName("ViewTabBtn")
         self.flashcards_tab_btn.setCheckable(True)
+        self.flashcards_tab_btn.setFixedHeight(34)
         self.flashcards_tab_btn.setIconSize(QSize(14, 14))
         self.flashcards_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.flashcards_tab_btn.setToolTip("Aba de Flashcards  (Ctrl+3)")
@@ -287,7 +290,7 @@ class MainWindow(QMainWindow):
 
         tab_bar_layout = QHBoxLayout(self.view_tab_bar)
         tab_bar_layout.setContentsMargins(0, 0, 0, 0)
-        tab_bar_layout.setSpacing(3)
+        tab_bar_layout.setSpacing(0)
         tab_bar_layout.addWidget(self.notes_tab_btn)
         tab_bar_layout.addWidget(self.calendar_tab_btn)
         tab_bar_layout.addWidget(self.flashcards_tab_btn)
@@ -433,9 +436,10 @@ class MainWindow(QMainWindow):
 
         self.topbar = QFrame()
         self.topbar.setObjectName("TopBar")
+        self.topbar.setFixedHeight(34)
         top_layout = QHBoxLayout(self.topbar)
-        top_layout.setContentsMargins(10, 5, 12, 5)
-        top_layout.setSpacing(8)
+        top_layout.setContentsMargins(8, 0, 10, 0)
+        top_layout.setSpacing(6)
         top_layout.addWidget(self.toggle_btn)
         top_layout.addWidget(self.view_tab_bar)
         top_layout.addWidget(self.topbar_tabs_divider)
