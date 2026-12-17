@@ -29,8 +29,8 @@ IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 def _brand_mark_pixmap(is_dark: bool) -> QPixmap:
-    """Renderiza o monograma minimalista 18x18px do Tae Notes em HiDPI 2x."""
-    size = 18
+    """Renderiza a logo minimalista 20x20px do Tae Notes em HiDPI 2x com contraste monocromático."""
+    size = 20
     pm = QPixmap(size * 2, size * 2)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
@@ -38,25 +38,31 @@ def _brand_mark_pixmap(is_dark: bool) -> QPixmap:
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-    bg_color = QColor("#5C7B9C" if is_dark else "#4F6D8A")
-    border_color = QColor("#7392B3" if is_dark else "#415C76")
-    fg_color = QColor("#F8F6F1")
+    if is_dark:
+        bg_color = QColor("#EAE7DF")
+        border_color = QColor("#D5D1C6")
+        fg_color = QColor("#1F232A")
+        dot_color = QColor("#4A5160")
+    else:
+        bg_color = QColor("#1F232A")
+        border_color = QColor("#16191F")
+        fg_color = QColor("#F8F6F1")
+        dot_color = QColor("#CFCAC0")
 
-    badge = QRectF(0.6, 0.6, size - 1.2, size - 1.2)
+    badge = QRectF(0.5, 0.5, size - 1.0, size - 1.0)
     painter.setPen(QPen(border_color, 0.8))
     painter.setBrush(bg_color)
-    painter.drawRoundedRect(badge, 4.5, 4.5)
+    painter.drawRoundedRect(badge, 5.0, 5.0)
 
-    # Monograma "T" limpo + ponto de assinatura (remetendo ao tae-notes.svg)
-    pen = QPen(fg_color, 1.75, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+    # Monograma "T" limpo e centralizado com bom respiro interno + ponto de assinatura
+    pen = QPen(fg_color, 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
     painter.setPen(pen)
-    painter.drawLine(QPointF(5.0, 5.8), QPointF(13.0, 5.8))
-    painter.drawLine(QPointF(9.0, 5.8), QPointF(9.0, 12.8))
+    painter.drawLine(QPointF(5.5, 6.4), QPointF(14.5, 6.4))
+    painter.drawLine(QPointF(10.0, 6.4), QPointF(10.0, 14.0))
 
     painter.setPen(Qt.PenStyle.NoPen)
-    dot_color = QColor("#E5DDD0" if is_dark else "#EFECE4")
     painter.setBrush(dot_color)
-    painter.drawEllipse(QPointF(12.6, 12.5), 1.15, 1.15)
+    painter.drawEllipse(QPointF(14.0, 13.8), 1.1, 1.1)
 
     painter.end()
     return pm
@@ -185,10 +191,10 @@ class Sidebar(QFrame):
         self._search_timer = QTimer(self, singleShot=True, interval=130)
         self._search_timer.timeout.connect(self._rebuild_tree)
 
-        # Cabeçalho: marca Tae Notes (ícone 18x18 + rótulo) + criar (+) + nova pasta + ordenar + trocar pasta
+        # Cabeçalho: marca Tae Notes (ícone 20x20 + rótulo) + criar (+) + nova pasta + ordenar + trocar pasta
         self.brand_icon_label = QLabel()
         self.brand_icon_label.setObjectName("BrandIcon")
-        self.brand_icon_label.setFixedSize(18, 18)
+        self.brand_icon_label.setFixedSize(20, 20)
         self.brand_icon_label.setPixmap(_brand_mark_pixmap(is_dark=False))
         self.brand_icon_label.setToolTip("Tae Notes")
         self.brand_icon_label.setAccessibleName("Tae Notes")

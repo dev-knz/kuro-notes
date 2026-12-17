@@ -949,14 +949,19 @@ class AppAndUiTests(unittest.TestCase):
         self.assertEqual(sidebar.new_btn.text(), "")
         self.assertFalse(sidebar.new_btn.icon().isNull())
 
-        # Branding Tae Notes no cabeçalho com monograma 18x18px e tooltip da pasta
+        # Branding Tae Notes no cabeçalho com monograma 20x20px e tooltip da pasta
         self.assertEqual(sidebar.folder_label.text(), "Tae Notes")
         self.assertEqual(sidebar.folder_label.accessibleName(), "Tae Notes")
         self.assertIn("Tae Notes", sidebar.folder_label.toolTip())
         self.assertIn(str(self.root), sidebar.folder_label.toolTip())
-        self.assertEqual(sidebar.brand_icon_label.width(), 18)
-        self.assertEqual(sidebar.brand_icon_label.height(), 18)
+        self.assertEqual(sidebar.brand_icon_label.width(), 20)
+        self.assertEqual(sidebar.brand_icon_label.height(), 20)
         self.assertFalse(sidebar.brand_icon_label.pixmap().isNull())
+        light_logo = sidebar.brand_icon_label.pixmap().toImage()
+        sidebar.apply_theme(theme.palette(theme.DARK), is_dark=True)
+        dark_logo = sidebar.brand_icon_label.pixmap().toImage()
+        self.assertNotEqual(light_logo, dark_logo)
+        sidebar.apply_theme(theme.palette(theme.LIGHT), is_dark=False)
 
         # Botão "+" no canto superior direito do cabeçalho, alinhado com marca e ícones
         header_center_y = sidebar.folder_label.geometry().center().y()
