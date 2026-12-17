@@ -112,7 +112,23 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win.sidebar.new_infinite_action.text(), "Infinite canvas")
             self.assertEqual(win.right_sidebar.tasks_title.text(), "Tasks")
             self.assertEqual(win.calendar_view.today_btn.text(), "Today")
+            self.assertEqual(win.calendar_view.month_stats_badge.text(), "No tasks this month")
+            self.assertEqual(
+                [lbl.text() for lbl in win.calendar_view._weekday_labels],
+                ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"],
+            )
+            self.assertEqual(
+                win.calendar_view.day_task_input.placeholderText(), "Add task…  (Enter)"
+            )
+            self.assertTrue(win.calendar_view.day_subtitle_label.text().startswith("Today · "))
             self.assertEqual(win.flashcards_view.new_deck_btn.text(), "New deck")
+            self.assertEqual(
+                [
+                    win.flashcards_view.deck_table.horizontalHeaderItem(c).text()
+                    for c in range(6)
+                ],
+                ["Deck", "New", "Learning", "Review", "Total", "Actions"],
+            )
 
             # Abre SettingsDialog e confirma estado inicial em inglês
             win.open_settings()
@@ -161,7 +177,23 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win.sidebar.new_infinite_action.text(), "Quadro infinito")
             self.assertEqual(win.right_sidebar.tasks_title.text(), "Tarefas")
             self.assertEqual(win.calendar_view.today_btn.text(), "Hoje")
+            self.assertEqual(win.calendar_view.month_stats_badge.text(), "Sem tarefas no mês")
+            self.assertEqual(
+                [lbl.text() for lbl in win.calendar_view._weekday_labels],
+                ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"],
+            )
+            self.assertEqual(
+                win.calendar_view.day_task_input.placeholderText(), "Marcar tarefa…  (Enter)"
+            )
+            self.assertTrue(win.calendar_view.day_subtitle_label.text().startswith("Hoje · "))
             self.assertEqual(win.flashcards_view.new_deck_btn.text(), "Novo baralho")
+            self.assertEqual(
+                [
+                    win.flashcards_view.deck_table.horizontalHeaderItem(c).text()
+                    for c in range(6)
+                ],
+                ["Baralho", "Novos", "Aprender", "Revisar", "Total", "Ações"],
+            )
             self.assertEqual(dv.page_popover._title_label.text(), "Página")
             self.assertEqual(dv.page_popover.pattern_btns["plain"].text(), "Lisa")
             self.assertIn("Caneta", dv.pen_btn.toolTip())

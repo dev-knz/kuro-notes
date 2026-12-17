@@ -1911,7 +1911,7 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.widget.study_due_btn.click()
         self.assertTrue(self.widget.is_studying)
         self.assertTrue(self.widget.is_unified_study)
-        self.assertEqual(self.widget.study_deck_label.text(), "Estudar pendentes")
+        self.assertEqual(self.widget.study_deck_label.text(), "Study due")
 
         seen_order: list[int] = []
         seen_badges: list[str] = []

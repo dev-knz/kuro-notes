@@ -284,7 +284,14 @@ class FlashcardsWidget(QWidget):
         self.deck_table = QTableWidget(0, 6, self.deck_card)
         self.deck_table.setObjectName("FlashcardsDeckTable")
         self.deck_table.setHorizontalHeaderLabels(
-            ["Baralho", "Novos", "Aprender", "Revisar", "Total", "Ações"]
+            [
+                i18n.tr("flashcards.col.deck"),
+                i18n.tr("flashcards.col.new"),
+                i18n.tr("flashcards.col.learning"),
+                i18n.tr("flashcards.col.review"),
+                i18n.tr("flashcards.col.total"),
+                i18n.tr("flashcards.col.actions"),
+            ]
         )
         self.deck_table.verticalHeader().setVisible(False)
         self.deck_table.verticalHeader().setDefaultSectionSize(44)
@@ -714,9 +721,9 @@ class FlashcardsWidget(QWidget):
             Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor
         )
         self.study_due_btn.setToolTip(
-            "Estudar todos os cards pendentes de hoje em ordem embaralhada"
+            i18n.tr("flashcards.study_due_tooltip")
             if enabled
-            else "Nenhum card pendente para estudar hoje"
+            else i18n.tr("flashcards.study_due_empty_tooltip")
         )
         is_dark = self._palette is not None and self._palette.name == DARK
         if enabled:
@@ -785,7 +792,7 @@ class FlashcardsWidget(QWidget):
             act_layout.setSpacing(6)
             act_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
 
-            study_btn = QPushButton("Estudar", actions_widget)
+            study_btn = QPushButton(i18n.tr("flashcards.study_row_btn"), actions_widget)
             study_btn.setObjectName("FlashcardsStudyRowBtn")
             study_btn.setFixedHeight(28)
             study_btn.setMinimumWidth(78)
@@ -795,7 +802,9 @@ class FlashcardsWidget(QWidget):
                 Qt.CursorShape.PointingHandCursor if has_due else Qt.CursorShape.ArrowCursor
             )
             study_btn.setToolTip(
-                "Iniciar sessão de estudo" if has_due else "Nenhum card pendente neste baralho"
+                i18n.tr("flashcards.study_row_tooltip")
+                if has_due
+                else i18n.tr("flashcards.study_row_empty_tooltip")
             )
             study_btn.clicked.connect(lambda _=False, did=deck.id: self.start_study(did))
 
@@ -804,7 +813,7 @@ class FlashcardsWidget(QWidget):
             browse_btn.setIconSize(QSize(14, 14))
             browse_btn.setFixedSize(28, 28)
             browse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            browse_btn.setToolTip("Gerenciar cards deste baralho")
+            browse_btn.setToolTip(i18n.tr("flashcards.row.manage_tooltip"))
             browse_btn.clicked.connect(lambda _=False, did=deck.id: self.show_browser(did))
 
             export_row_btn = QToolButton(actions_widget)
@@ -812,7 +821,7 @@ class FlashcardsWidget(QWidget):
             export_row_btn.setIconSize(QSize(14, 14))
             export_row_btn.setFixedSize(28, 28)
             export_row_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            export_row_btn.setToolTip("Exportar este baralho")
+            export_row_btn.setToolTip(i18n.tr("flashcards.row.export_tooltip"))
             export_row_btn.clicked.connect(
                 lambda _=False, did=deck.id: self.prompt_export_decks(deck_id=did)
             )
@@ -822,7 +831,7 @@ class FlashcardsWidget(QWidget):
             rename_btn.setIconSize(QSize(14, 14))
             rename_btn.setFixedSize(28, 28)
             rename_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            rename_btn.setToolTip("Renomear baralho")
+            rename_btn.setToolTip(i18n.tr("flashcards.row.rename_tooltip"))
             rename_btn.clicked.connect(lambda _=False, did=deck.id: self.prompt_rename_deck(did))
 
             del_btn = QToolButton(actions_widget)
@@ -830,7 +839,7 @@ class FlashcardsWidget(QWidget):
             del_btn.setIconSize(QSize(14, 14))
             del_btn.setFixedSize(28, 28)
             del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            del_btn.setToolTip("Excluir baralho")
+            del_btn.setToolTip(i18n.tr("flashcards.row.delete_tooltip"))
             del_btn.clicked.connect(lambda _=False, did=deck.id: self.confirm_delete_deck(did))
 
             act_layout.addWidget(study_btn)
@@ -1259,9 +1268,9 @@ class FlashcardsWidget(QWidget):
         rem_review = len(remaining) - rem_new - rem_learn
 
         self.study_deck_label.setText("Treinar difíceis")
-        self.study_new_label.setText(f"Novos: {rem_new}")
-        self.study_learn_label.setText(f"Aprender: {rem_learn}")
-        self.study_review_label.setText(f"Revisar: {rem_review}")
+        self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=rem_new))
+        self.study_learn_label.setText(i18n.tr("flashcards.study_counter.learning", count=rem_learn))
+        self.study_review_label.setText(i18n.tr("flashcards.study_counter.review", count=rem_review))
 
         self._answer_revealed = False
         if next_card is None:
@@ -1288,10 +1297,10 @@ class FlashcardsWidget(QWidget):
         total_learn = sum(d.learning_count for d in decks)
         total_review = sum(d.review_count for d in decks)
 
-        self.study_deck_label.setText("Estudar pendentes")
-        self.study_new_label.setText(f"Novos: {total_new}")
-        self.study_learn_label.setText(f"Aprender: {total_learn}")
-        self.study_review_label.setText(f"Revisar: {total_review}")
+        self.study_deck_label.setText(i18n.tr("flashcards.study_due_title"))
+        self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=total_new))
+        self.study_learn_label.setText(i18n.tr("flashcards.study_counter.learning", count=total_learn))
+        self.study_review_label.setText(i18n.tr("flashcards.study_counter.review", count=total_review))
 
         # Prioriza cartões vencidos agora; se não houver, usa a janela learn-ahead
         due_pool = self.store.get_all_due_cards(now=ref, learn_ahead_minutes=0)
@@ -1351,9 +1360,13 @@ class FlashcardsWidget(QWidget):
             return
 
         self.study_deck_label.setText(deck.name)
-        self.study_new_label.setText(f"Novos: {deck.new_count}")
-        self.study_learn_label.setText(f"Aprender: {deck.learning_count}")
-        self.study_review_label.setText(f"Revisar: {deck.review_count}")
+        self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=deck.new_count))
+        self.study_learn_label.setText(
+            i18n.tr("flashcards.study_counter.learning", count=deck.learning_count)
+        )
+        self.study_review_label.setText(
+            i18n.tr("flashcards.study_counter.review", count=deck.review_count)
+        )
 
         # Busca cartões vencidos agora; se não houver, inclui aprendendo dentro da janela learn-ahead
         due = self.store.get_due_cards(self._active_deck_id, now=ref, learn_ahead_minutes=0)
@@ -1674,11 +1687,25 @@ class FlashcardsWidget(QWidget):
         self.title_label.setText(i18n.tr("flashcards.title"))
         self.subtitle_label.setText(i18n.tr("flashcards.subtitle"))
         self.stats_btn.setText(i18n.tr("flashcards.stats"))
+        self.stats_btn.setToolTip(i18n.tr("flashcards.stats_tooltip"))
         self.import_btn.setText(i18n.tr("flashcards.import"))
+        self.import_btn.setToolTip(i18n.tr("flashcards.import_tooltip"))
         self.export_btn.setText(i18n.tr("flashcards.export"))
+        self.export_btn.setToolTip(i18n.tr("flashcards.export_tooltip"))
         self.browse_cards_btn.setText(i18n.tr("flashcards.manage_cards"))
+        self.browse_cards_btn.setToolTip(i18n.tr("flashcards.manage_cards_tooltip"))
         self.new_deck_btn.setText(i18n.tr("flashcards.new_deck"))
         self.new_card_btn.setText(i18n.tr("flashcards.new_card"))
+        self.deck_table.setHorizontalHeaderLabels(
+            [
+                i18n.tr("flashcards.col.deck"),
+                i18n.tr("flashcards.col.new"),
+                i18n.tr("flashcards.col.learning"),
+                i18n.tr("flashcards.col.review"),
+                i18n.tr("flashcards.col.total"),
+                i18n.tr("flashcards.col.actions"),
+            ]
+        )
         self.back_btn.setText(i18n.tr("flashcards.decks"))
         self.edit_card_btn.setText(i18n.tr("flashcards.edit"))
         self.front_face_label.setText(i18n.tr("flashcards.front"))
@@ -1687,3 +1714,4 @@ class FlashcardsWidget(QWidget):
         self.done_back_btn.setText(i18n.tr("flashcards.back_to_decks"))
         self.done_add_card_btn.setText(i18n.tr("flashcards.new_card_in_deck"))
         self._update_study_due_button()
+        self._populate_deck_table()

@@ -204,11 +204,15 @@ class AppAndUiTests(unittest.TestCase):
         self.assertIsNone(normalize_iso_date(""))
 
         ref = QDate(2026, 12, 1)
-        self.assertEqual(format_short_date_badge("2026-12-01", today=ref), "Hoje")
-        self.assertEqual(format_short_date_badge("2026-12-02", today=ref), "Amanhã")
-        self.assertEqual(format_short_date_badge("2026-11-30", today=ref), "Ontem")
-        self.assertEqual(format_short_date_badge("2026-12-15", today=ref), "15 dez")
-        self.assertEqual(format_day_heading(QDate(2026, 12, 1)), "Terça, 1 de dezembro")
+        self.assertEqual(format_short_date_badge("2026-12-01", today=ref), "Today")
+        self.assertEqual(format_short_date_badge("2026-12-02", today=ref), "Tomorrow")
+        self.assertEqual(format_short_date_badge("2026-11-30", today=ref), "Yesterday")
+        self.assertEqual(format_short_date_badge("2026-12-15", today=ref), "15 Dec")
+        self.assertEqual(format_day_heading(QDate(2026, 12, 1)), "Tuesday, December 1")
+        self.assertEqual(
+            format_day_heading(QDate(2026, 12, 1), language="pt_BR"),
+            "Terça, 1 de dezembro",
+        )
 
         store = TaskStore(settings=settings)
         t_undated = store.add_task("Tarefa solta")
@@ -245,12 +249,12 @@ class AppAndUiTests(unittest.TestCase):
         cal.select_date(QDate(2026, 12, 15))
         self.assertEqual(cal.displayed_year, 2026)
         self.assertEqual(cal.displayed_month, 12)
-        self.assertEqual(cal.month_label.text(), "Dezembro 2026")
+        self.assertEqual(cal.month_label.text(), "December 2026")
         self.assertEqual(cal.selected_iso_date, "2026-12-15")
 
         cal.next_month()
         self.assertEqual((cal.displayed_year, cal.displayed_month), (2027, 1))
-        self.assertEqual(cal.month_label.text(), "Janeiro 2027")
+        self.assertEqual(cal.month_label.text(), "January 2027")
         cal.prev_month()
         self.assertEqual((cal.displayed_year, cal.displayed_month), (2026, 12))
 
@@ -261,13 +265,13 @@ class AppAndUiTests(unittest.TestCase):
         t4 = cal.add_task_for_selected_date("Publicar release")
         self.assertEqual(cal.day_badge.text(), "0/4")
         self.assertEqual(cal.day_task_list.count(), 4)
-        self.assertEqual(cal.month_stats_badge.text(), "0/4 tarefas")
+        self.assertEqual(cal.month_stats_badge.text(), "0/4 tasks")
 
         # Concluir e renomear tarefa no dia
         cal.toggle_task(t1["id"])
         cal.rename_task(t2["id"], "Atualizar README")
         self.assertEqual(cal.day_badge.text(), "1/4")
-        self.assertEqual(cal.month_stats_badge.text(), "1/4 tarefas")
+        self.assertEqual(cal.month_stats_badge.text(), "1/4 tasks")
 
         # Reagendar tarefa para outro dia
         cal.reschedule_task(t4["id"], QDate(2026, 12, 20))

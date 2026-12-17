@@ -31,7 +31,6 @@ from . import i18n, icons
 from .flashcards.store import DeckReviewSummary, FlashcardStore
 from .right_sidebar import TASK_ID_ROLE, TaskRowWidget
 from .tasks import (
-    WEEKDAY_SHORT_PT,
     TaskStore,
     format_day_heading,
     format_month_year,
@@ -537,7 +536,7 @@ class _ReviewDeckRowWidget(QWidget):
         else:
             self.label.setToolTip(format_deck_review_row(summary))
 
-        self.review_btn = QPushButton("Revisar", self)
+        self.review_btn = QPushButton(i18n.tr("calendar.review_btn"), self)
         self.review_btn.setObjectName("CalendarReviewBtn")
         self.review_btn.setIconSize(QSize(11, 11))
         self.review_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -656,10 +655,12 @@ class CalendarView(QWidget):
         weekday_layout = QHBoxLayout(weekday_bar)
         weekday_layout.setContentsMargins(0, 8, 0, 8)
         weekday_layout.setSpacing(0)
-        for day_name in WEEKDAY_SHORT_PT:
-            lbl = QLabel(day_name.upper())
+        self._weekday_labels: list[QLabel] = []
+        for idx in range(7):
+            lbl = QLabel(i18n.tr(f"calendar.weekday.{idx}"))
             lbl.setObjectName("CalendarWeekday")
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._weekday_labels.append(lbl)
             weekday_layout.addWidget(lbl, 1)
 
         days_container = QWidget()
@@ -727,13 +728,13 @@ class CalendarView(QWidget):
 
         self.day_task_input = QLineEdit()
         self.day_task_input.setObjectName("TaskInput")
-        self.day_task_input.setPlaceholderText("Marcar tarefa…  (Enter)")
+        self.day_task_input.setPlaceholderText(i18n.tr("calendar.add_task_placeholder"))
         self.day_task_input.returnPressed.connect(self._on_add_day_task_submitted)
 
         self.day_add_btn = QToolButton()
         self.day_add_btn.setIconSize(QSize(15, 15))
         self.day_add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.day_add_btn.setToolTip("Marcar tarefa neste dia")
+        self.day_add_btn.setToolTip(i18n.tr("calendar.add_task_tooltip"))
         self.day_add_btn.clicked.connect(self._on_add_day_task_submitted)
 
         input_row = QHBoxLayout()
@@ -994,9 +995,13 @@ class CalendarView(QWidget):
                 month_done += sum(1 for t in items if t["done"])
 
         if month_total == 0:
-            self.month_stats_badge.setText("Sem tarefas no mês")
+            self.month_stats_badge.setText(i18n.tr("calendar.no_month_tasks"))
         else:
-            unit = "tarefa" if month_total == 1 else "tarefas"
+            unit = (
+                i18n.tr("calendar.month_task_one")
+                if month_total == 1
+                else i18n.tr("calendar.month_task_many")
+            )
             self.month_stats_badge.setText(f"{month_done}/{month_total} {unit}")
 
         for idx, cell in enumerate(self._cells):
@@ -1028,11 +1033,11 @@ class CalendarView(QWidget):
         self.day_title_label.setText(format_day_heading(self._selected_date))
         delta = today.daysTo(self._selected_date)
         if delta == 0:
-            subtitle = f"Hoje · {self._selected_date.year()}"
+            subtitle = f"{i18n.tr('calendar.today')} · {self._selected_date.year()}"
         elif delta == 1:
-            subtitle = f"Amanhã · {self._selected_date.year()}"
+            subtitle = f"{i18n.tr('calendar.tomorrow')} · {self._selected_date.year()}"
         elif delta == -1:
-            subtitle = f"Ontem · {self._selected_date.year()}"
+            subtitle = f"{i18n.tr('calendar.yesterday')} · {self._selected_date.year()}"
         else:
             subtitle = str(self._selected_date.year())
         self.day_subtitle_label.setText(subtitle)
@@ -1114,11 +1119,11 @@ class CalendarView(QWidget):
 
     def _show_cell_context_menu(self, date: QDate, global_pos: QPoint) -> None:
         menu = QMenu(self)
-        add_act = menu.addAction(self._icon("plus"), "Marcar tarefa neste dia")
+        add_act = menu.addAction(self._icon("plus"), i18n.tr("calendar.add_task_tooltip"))
         add_act.triggered.connect(lambda: (self.select_date(date), self.focus_task_input()))
 
         if date != QDate.currentDate():
-            today_act = menu.addAction(self._icon("calendar"), "Ir para hoje")
+            today_act = menu.addAction(self._icon("calendar"), i18n.tr("calendar.today_tooltip"))
             today_act.triggered.connect(self.go_to_today)
 
         day_tasks = self._task_store.tasks_for_date(date)
@@ -1257,7 +1262,16 @@ class CalendarView(QWidget):
 
     def retranslate_ui(self) -> None:
         self.today_btn.setText(i18n.tr("calendar.today"))
+        self.today_btn.setToolTip(i18n.tr("calendar.today_tooltip"))
+        self.prev_month_btn.setToolTip(i18n.tr("calendar.prev_month_tooltip"))
+        self.next_month_btn.setToolTip(i18n.tr("calendar.next_month_tooltip"))
+        for idx, lbl in enumerate(self._weekday_labels):
+            lbl.setText(i18n.tr(f"calendar.weekday.{idx}"))
+        self.day_task_input.setPlaceholderText(i18n.tr("calendar.add_task_placeholder"))
+        self.day_add_btn.setToolTip(i18n.tr("calendar.add_task_tooltip"))
         self.empty_day_label.setText(i18n.tr("calendar.empty_day"))
         self.schedule_existing_btn.setText(i18n.tr("calendar.schedule_existing"))
         self.reviews_title_label.setText(i18n.tr("calendar.reviews_title"))
         self.empty_reviews_label.setText(i18n.tr("calendar.empty_reviews"))
+        self._refresh_grid()
+        self._refresh_day_panel()

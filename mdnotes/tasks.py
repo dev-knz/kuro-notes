@@ -9,6 +9,8 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QDate, QSettings, Qt
 
+from . import i18n
+
 MONTH_NAMES_PT: tuple[str, ...] = (
     "Janeiro",
     "Fevereiro",
@@ -22,6 +24,21 @@ MONTH_NAMES_PT: tuple[str, ...] = (
     "Outubro",
     "Novembro",
     "Dezembro",
+)
+
+MONTH_NAMES_EN: tuple[str, ...] = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 )
 
 MONTH_SHORT_PT: tuple[str, ...] = (
@@ -39,8 +56,24 @@ MONTH_SHORT_PT: tuple[str, ...] = (
     "dez",
 )
 
+MONTH_SHORT_EN: tuple[str, ...] = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
 # Domingo = 0 .. Sábado = 6
 WEEKDAY_SHORT_PT: tuple[str, ...] = ("Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb")
+WEEKDAY_SHORT_EN: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 WEEKDAY_FULL_PT: tuple[str, ...] = (
     "Domingo",
     "Segunda",
@@ -49,6 +82,15 @@ WEEKDAY_FULL_PT: tuple[str, ...] = (
     "Quinta",
     "Sexta",
     "Sábado",
+)
+WEEKDAY_FULL_EN: tuple[str, ...] = (
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
 )
 
 
@@ -81,33 +123,45 @@ def parse_iso_date(value: str | None) -> QDate | None:
     return parsed if parsed.isValid() else None
 
 
-def format_month_year(year: int, month: int) -> str:
-    """Ex.: 'Dezembro 2026'."""
-    name = MONTH_NAMES_PT[max(1, min(12, month)) - 1]
+def format_month_year(year: int, month: int, language: str | None = None) -> str:
+    """Ex.: 'December 2026' (en) ou 'Dezembro 2026' (pt_BR)."""
+    lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
+    names = MONTH_NAMES_PT if lang == i18n.LANG_PT_BR else MONTH_NAMES_EN
+    name = names[max(1, min(12, month)) - 1]
     return f"{name} {year}"
 
 
-def format_day_heading(qdate: QDate) -> str:
-    """Ex.: 'Terça, 1 de dezembro'."""
-    weekday = WEEKDAY_FULL_PT[qdate_weekday_sunday_zero(qdate)]
-    month = MONTH_NAMES_PT[qdate.month() - 1].lower()
-    return f"{weekday}, {qdate.day()} de {month}"
+def format_day_heading(qdate: QDate, language: str | None = None) -> str:
+    """Ex.: 'Wednesday, December 16' (en) ou 'Quarta, 16 de dezembro' (pt_BR)."""
+    lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
+    idx = qdate_weekday_sunday_zero(qdate)
+    if lang == i18n.LANG_PT_BR:
+        weekday = WEEKDAY_FULL_PT[idx]
+        month = MONTH_NAMES_PT[qdate.month() - 1].lower()
+        return f"{weekday}, {qdate.day()} de {month}"
+    weekday = WEEKDAY_FULL_EN[idx]
+    month = MONTH_NAMES_EN[qdate.month() - 1]
+    return f"{weekday}, {month} {qdate.day()}"
 
 
-def format_short_date_badge(iso_date: str, today: QDate | None = None) -> str:
-    """Formata uma data ISO para etiqueta compacta ('Hoje', 'Amanhã', 'Ontem' ou '05 dez')."""
+def format_short_date_badge(
+    iso_date: str, today: QDate | None = None, language: str | None = None
+) -> str:
+    """Formata uma data ISO para etiqueta compacta ('Today'/'Hoje', 'Tomorrow'/'Amanhã', etc.)."""
     qdate = parse_iso_date(iso_date)
     if qdate is None:
         return ""
+    lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
     ref = today if (today is not None and today.isValid()) else QDate.currentDate()
     delta = ref.daysTo(qdate)
     if delta == 0:
-        return "Hoje"
+        return i18n.tr("calendar.today", language=lang)
     if delta == 1:
-        return "Amanhã"
+        return i18n.tr("calendar.tomorrow", language=lang)
     if delta == -1:
-        return "Ontem"
-    month_short = MONTH_SHORT_PT[qdate.month() - 1]
+        return i18n.tr("calendar.yesterday", language=lang)
+    shorts = MONTH_SHORT_PT if lang == i18n.LANG_PT_BR else MONTH_SHORT_EN
+    month_short = shorts[qdate.month() - 1]
     if qdate.year() != ref.year():
         return f"{qdate.day():02d} {month_short} {qdate.year()}"
     return f"{qdate.day():02d} {month_short}"
