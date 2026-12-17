@@ -1125,8 +1125,8 @@ class DrawingViewTests(unittest.TestCase):
         qss_light = theme.stylesheet(theme.palette(theme.LIGHT))
         self.assertIn("QFrame#DrawToolbar", qss_dark)
         self.assertIn("border-radius: 0px;", qss_dark)
-        self.assertIn("background: #F4F2EC;", qss_light)
-        self.assertIn("background: #EFECE6;", qss_light)
+        self.assertIn("background: #FAF9F6;", qss_light)
+        self.assertIn("background: #F0EEE8;", qss_light)
         self.assertIn("QToolButton#DrawZoomBtn", qss_dark)
 
     def test_switching_from_highlighter_to_pen_and_other_tools(self) -> None:

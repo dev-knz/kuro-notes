@@ -1678,8 +1678,45 @@ class DrawingView(QWidget):
         for k in ("thin", "medium", "thick"):
             self.width_btns[k].setChecked(k == size_key)
         self._size_group.setExclusive(True)
+        self._refresh_tool_icons()
         self._sync_pen_preset_dock_state()
         self._apply_read_only_toolbar_state()
+
+    def _refresh_tool_icons(self) -> None:
+        p = self._palette
+        if p is None:
+            return
+        dark = p.name == DARK
+        strong = p.text_strong
+        accent = "#7B98BA" if dark else p.accent
+        is_pen = self.pen_btn.isChecked()
+        is_hl = self.width_btns["highlighter"].isChecked()
+        self.pen_btn.setIcon(_pen_dropdown_icon(accent if is_pen else strong, p.muted))
+        self.width_btns["highlighter"].setIcon(
+            icons.icon("highlighter", accent if is_hl else strong, size=18)
+        )
+        self.eraser_btn.setIcon(
+            icons.icon("eraser", accent if self.eraser_btn.isChecked() else strong, size=18)
+        )
+        self.lasso_btn.setIcon(
+            icons.icon("lasso", accent if self.lasso_btn.isChecked() else strong, size=18)
+        )
+        self.insert_space_btn.setIcon(
+            icons.icon(
+                "vertical_space",
+                accent if self.insert_space_btn.isChecked() else strong,
+                size=18,
+            )
+        )
+        self.select_btn.setIcon(
+            icons.icon("pointer", accent if self.select_btn.isChecked() else strong, size=18)
+        )
+        self.hand_btn.setIcon(
+            icons.icon("hand", accent if self.hand_btn.isChecked() else strong, size=18)
+        )
+        self.laser_btn.setIcon(
+            icons.icon("laser", accent if self.laser_btn.isChecked() else strong, size=18)
+        )
 
     # ------------------------------------------------------------------ #
     # Dock lateral de presets rápidos de caneta / marca-texto            #
@@ -3326,13 +3363,7 @@ class DrawingView(QWidget):
         self.canvas.set_theme(p)
         dark = p.name == DARK
         strong = p.text_strong
-        self.pen_btn.setIcon(_pen_dropdown_icon(strong, p.muted))
-        self.eraser_btn.setIcon(icons.icon("eraser", strong, size=18))
-        self.lasso_btn.setIcon(icons.icon("lasso", strong, size=18))
-        self.insert_space_btn.setIcon(icons.icon("vertical_space", strong, size=18))
-        self.select_btn.setIcon(icons.icon("pointer", strong, size=18))
-        self.hand_btn.setIcon(icons.icon("hand", strong, size=18))
-        self.laser_btn.setIcon(icons.icon("laser", strong, size=18))
+        self._refresh_tool_icons()
         self.image_btn.setIcon(icons.icon("image_plus", strong, size=18))
         self.undo_btn.setIcon(icons.icon("undo", strong, size=18))
         self.redo_btn.setIcon(icons.icon("redo", strong, size=18))
@@ -3355,7 +3386,6 @@ class DrawingView(QWidget):
         self.width_btns["thin"].setIcon(_size_dot_icon(strong, 2.0, p.border))
         self.width_btns["medium"].setIcon(_size_dot_icon(strong, 3.3, p.border))
         self.width_btns["thick"].setIcon(_size_dot_icon(strong, 4.8, p.border))
-        self.width_btns["highlighter"].setIcon(icons.icon("highlighter", strong, size=18))
         self.pen_preset_dock.apply_theme(p)
         self._sync_pen_preset_dock_state()
         self.pen_popover.apply_theme(p)

@@ -31,17 +31,17 @@ class Palette:
 PALETTES: dict[str, Palette] = {
     LIGHT: Palette(
         name=LIGHT,
-        sidebar_bg="#f1efe9",
+        sidebar_bg="#F0EEE8",
         editor_bg="#f7f6f2",
-        text="#37352f",
-        text_strong="#262521",
-        muted="#85837c",
-        hover="#eae8e1",
-        selected="#e2dfd7",
-        border="#e2e0d8",
+        text="#26282E",
+        text_strong="#181A1F",
+        muted="#686762",
+        hover="#E6E3DA",
+        selected="#DDD9CE",
+        border="#DCD9D0",
         input_bg="#ffffff",
-        accent="#8c9aa8",
-        danger="#b5483a",
+        accent="#2B5B84",
+        danger="#B85A3A",
     ),
     DARK: Palette(
         name=DARK,
@@ -185,7 +185,9 @@ def stylesheet(p: Palette) -> str:
     settings_seg_active = "#2B303D" if is_dark else "#FFFFFF"
     settings_card_bg = "#272C37" if is_dark else "#FFFFFF"
     settings_card_hover = "#2D3340" if is_dark else "#F3F1EB"
-    settings_accent = "#7B98BA" if is_dark else "#4F6D8A"
+    settings_accent = "#7B98BA" if is_dark else "#2B5B84"
+    accent_tint = "rgba(123, 152, 186, 0.16)" if is_dark else "rgba(43, 91, 132, 0.11)"
+    accent_tint_border = "rgba(123, 152, 186, 0.34)" if is_dark else "rgba(43, 91, 132, 0.28)"
     settings_row_bg = "#1D212A" if is_dark else "#F1EFE8"
     settings_kbd_bg = "#2A2F3B" if is_dark else "#FFFFFF"
     settings_kbd_border = "#3A4152" if is_dark else "#D6D3C9"
@@ -229,10 +231,10 @@ QLabel#EmptyListLabel {{
 }}
 QLabel#ShortcutBadge {{
     color: {p.muted};
-    background: {p.hover};
-    border: 1px solid {p.border};
+    background: {'#262A34' if is_dark else '#E6E3DA'};
+    border: {'1px solid ' + p.border if is_dark else 'none'};
     border-radius: 4px;
-    padding: 1px 5px;
+    padding: 1px 6px;
     font-family: {MONO_FONT};
     font-size: 11px;
     font-weight: 500;
@@ -324,9 +326,10 @@ QListWidget#NoteList::item:hover, QTreeWidget#NoteTree::item:hover {{
     background: {p.hover};
 }}
 QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {{
-    background: {'#384050' if is_dark else '#DCD8CE'};
+    background: {'#384050' if is_dark else '#E2E9F0'};
     color: {p.text_strong};
     font-weight: 600;
+    border-left: 2px solid {settings_accent};
 }}
 QTreeWidget#NoteTree::branch {{
     background: transparent;
@@ -343,9 +346,9 @@ QListWidget#NoteList QLineEdit, QTreeWidget#NoteTree QLineEdit {{
 
 /* ---------- Barra superior do editor e busca local (Ctrl+F) ---------- */
 QFrame#TopBar {{
-    background: {p.editor_bg if p.name == DARK else '#EFECE6'};
+    background: {p.editor_bg if is_dark else '#F0EEE8'};
     border: none;
-    border-bottom: 1px solid {p.border if p.name == DARK else '#DCD9D0'};
+    border-bottom: 1px solid {p.border if is_dark else '#D8D4CA'};
 }}
 QLabel#TitleLabel {{
     color: {p.muted};
@@ -354,10 +357,10 @@ QLabel#TitleLabel {{
 QFrame#StatusDot {{
     border: none;
     border-radius: 3px;
-    background: {'#68B284' if is_dark else '#5E9E75'};
+    background: {'#68B284' if is_dark else '#4E8F67'};
 }}
 QFrame#StatusDot[state="saving"] {{
-    background: {'#DBA04E' if is_dark else '#C98A3A'};
+    background: {'#DBA04E' if is_dark else '#B85A3A'};
 }}
 QFrame#StatusDot[state="readonly"] {{
     background: {p.muted};
@@ -384,8 +387,8 @@ QLineEdit#FindInput {{
     font-size: 12.5px;
 }}
 QFrame#ViewTabBar {{
-    background: {'#1A1D24' if is_dark else '#EAE7DF'};
-    border: 1px solid {'#2A2E3A' if is_dark else '#DCD9D0'};
+    background: {'#1A1D24' if is_dark else '#E5E2D9'};
+    border: {'1px solid #2A2E3A' if is_dark else 'none'};
     border-radius: 9px;
     padding: 3px;
 }}
@@ -399,13 +402,14 @@ QPushButton#ViewTabBtn {{
     font-weight: 500;
 }}
 QPushButton#ViewTabBtn:hover {{
-    color: {p.text};
-    background: {'rgba(255, 255, 255, 0.04)' if is_dark else 'rgba(0, 0, 0, 0.03)'};
+    color: {p.text_strong};
+    background: {'rgba(255, 255, 255, 0.04)' if is_dark else 'rgba(24, 26, 31, 0.04)'};
 }}
 QPushButton#ViewTabBtn:checked {{
     background: {'#2B303C' if is_dark else '#FFFFFF'};
     color: {p.text_strong};
-    border: 1px solid {'#3A4050' if is_dark else '#D8D4CA'};
+    border: {'1px solid #3A4050' if is_dark else 'none'};
+    border-bottom: 2px solid {settings_accent};
     font-weight: 600;
 }}
 
@@ -450,9 +454,9 @@ QWidget#InlineTabHost {{
     border: none;
 }}
 QFrame#PaneHeader {{
-    background: {'#1B1E25' if is_dark else '#EFECE6'};
+    background: {'#1B1E25' if is_dark else '#F0EEE8'};
     border: none;
-    border-bottom: 1px solid {'#2C313E' if is_dark else '#DCD9D0'};
+    border-bottom: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
 }}
 QWidget#DocumentTabBar, QScrollArea#DocumentTabScroll, QWidget#DocumentTabContainer {{
     background: transparent;
@@ -578,18 +582,18 @@ QToolButton#PaneCreateCardBtn:pressed {{
     background: {p.selected};
 }}
 QToolButton#CreateCardTopBtn {{
-    background: transparent;
-    color: {p.muted};
-    border: 1px solid {p.border};
-    border-radius: 5px;
-    padding: 2px 8px;
+    background: {'transparent' if is_dark else '#EAE7DF'};
+    color: {p.muted if is_dark else p.text};
+    border: {'1px solid ' + p.border if is_dark else '1px solid transparent'};
+    border-radius: 6px;
+    padding: 3px 9px;
     font-size: 11.5px;
     font-weight: 500;
 }}
 QToolButton#CreateCardTopBtn:hover {{
-    background: {p.hover};
+    background: {p.hover if is_dark else '#E1DDD3'};
     color: {p.text_strong};
-    border-color: {p.accent};
+    border-color: {p.accent if is_dark else '#CFCAC0'};
 }}
 QToolButton#CreateCardTopBtn:pressed {{
     background: {p.selected};
@@ -1578,12 +1582,12 @@ QGraphicsView#DrawCanvas {{
     background: {'#13151A' if p.name == DARK else '#E5E4DF'};
 }}
 QFrame#DrawToolbar {{
-    background: {p.sidebar_bg if p.name == DARK else '#F4F2EC'};
+    background: {p.sidebar_bg if is_dark else '#FAF9F6'};
     border: none;
     border-radius: 0px;
 }}
 QFrame#DrawToolbarDivider {{
-    background: {'#2E3340' if is_dark else '#DCD9D0'};
+    background: {'#2E3340' if is_dark else '#D5D1C8'};
     border: none;
     min-height: 1px;
     max-height: 1px;
@@ -1599,17 +1603,17 @@ QFrame#DrawToolbarGroup {{
     border-radius: 0px;
 }}
 QFrame#DrawToolbarSep {{
-    background: {'#2E3340' if p.name == DARK else '#D8D6CE'};
+    background: {'#2E3340' if is_dark else '#E2DFD7'};
     border: none;
 }}
 QFrame#PenPresetDock {{
-    background: {'#1E222B' if p.name == DARK else '#F4F2EC'};
-    border: 1px solid {'#2E3340' if p.name == DARK else '#DCD9D0'};
+    background: {'#1E222B' if is_dark else '#FAF9F6'};
+    border: 1px solid {'#2E3340' if is_dark else '#DCD9D0'};
     border-radius: 22px;
 }}
 QFrame#PenPresetDock[collapsed="true"] {{
-    background: {'#262A33' if p.name == DARK else '#F4F2EC'};
-    border: 1px solid {'#2E3340' if p.name == DARK else '#DCD9D0'};
+    background: {'#262A33' if is_dark else '#FAF9F6'};
+    border: 1px solid {'#2E3340' if is_dark else '#DCD9D0'};
     border-left: none;
     border-top-left-radius: 0px;
     border-bottom-left-radius: 0px;
@@ -1623,12 +1627,12 @@ QToolButton#PenPresetSlotBtn {{
     padding: 2px 5px 2px 1px;
 }}
 QToolButton#PenPresetSlotBtn:hover {{
-    background: {'rgba(255, 255, 255, 0.08)' if p.name == DARK else '#EAE8E1'};
+    background: {'rgba(255, 255, 255, 0.08)' if is_dark else '#EAE7DF'};
     padding: 2px 3px 2px 3px;
 }}
 QToolButton#PenPresetSlotBtn:checked {{
-    background: {'rgba(255, 255, 255, 0.14)' if p.name == DARK else '#E7E4DC'};
-    border: 1px solid {'rgba(255, 255, 255, 0.24)' if p.name == DARK else p.accent};
+    background: {'rgba(255, 255, 255, 0.14)' if is_dark else accent_tint};
+    border: 1px solid {'rgba(255, 255, 255, 0.24)' if is_dark else accent_tint_border};
     padding: 2px 1px 2px 5px;
 }}
 QToolButton#PenPresetCollapseBtn {{
@@ -1638,7 +1642,7 @@ QToolButton#PenPresetCollapseBtn {{
     padding: 0px;
 }}
 QToolButton#PenPresetCollapseBtn:hover {{
-    background: {'rgba(255, 255, 255, 0.10)' if p.name == DARK else '#EAE8E1'};
+    background: {'rgba(255, 255, 255, 0.10)' if is_dark else '#EAE7DF'};
 }}
 QToolButton#DrawColorSwatchBtn {{
     background: transparent;
@@ -1663,8 +1667,8 @@ QToolButton#DrawSizeBtn:hover {{
     background: {p.hover};
 }}
 QToolButton#DrawSizeBtn:checked {{
-    background: {p.selected};
-    border: 1.5px solid {p.text_strong};
+    background: {accent_tint};
+    border: 1.5px solid {settings_accent};
 }}
 QToolButton#DrawToolBtn {{
     background: transparent;
@@ -1676,8 +1680,8 @@ QToolButton#DrawToolBtn:hover {{
     background: {p.hover};
 }}
 QToolButton#DrawToolBtn:checked {{
-    background: {p.selected};
-    border: 1px solid {p.border};
+    background: {accent_tint};
+    border: 1px solid {accent_tint_border};
 }}
 QToolButton#DrawToolBtn:disabled {{
     background: transparent;

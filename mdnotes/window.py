@@ -2891,26 +2891,36 @@ class MainWindow(QMainWindow):
 
     def _update_toggle_icon(self) -> None:
         p = theme.palette(self.theme_name)
+        is_dark = self.theme_name == theme.DARK
+        active_accent = "#7B98BA" if is_dark else p.accent
+        action_color = p.muted if is_dark else p.text
         is_notes = self._active_tab == TAB_NOTES
         is_calendar = self._active_tab == TAB_CALENDAR
         is_flashcards = self._active_tab == TAB_FLASHCARDS
-        self.toggle_btn.setIcon(icons.icon("sidebar", p.muted))
-        self.notes_tab_btn.setIcon(icons.icon("file", p.text_strong if is_notes else p.muted))
+        self.toggle_btn.setIcon(icons.icon("sidebar", action_color))
+        self.notes_tab_btn.setIcon(icons.icon("file", active_accent if is_notes else p.muted))
         self.calendar_tab_btn.setIcon(
-            icons.icon("calendar", p.text_strong if is_calendar else p.muted)
+            icons.icon("calendar", active_accent if is_calendar else p.muted)
         )
         self.flashcards_tab_btn.setIcon(
-            icons.icon("flashcards", p.text_strong if is_flashcards else p.muted)
+            icons.icon("flashcards", active_accent if is_flashcards else p.muted)
         )
-        self.right_toggle_btn.setIcon(icons.icon("sidebar_right", p.muted))
-        self.toc_btn.setIcon(icons.icon("toc", p.muted))
-        self.source_btn.setIcon(icons.icon("code", p.muted))
-        self.export_btn.setIcon(icons.icon("download", p.muted))
-        self.create_card_btn.setIcon(icons.icon("flashcards", p.muted, size=14))
-        self.split_btn.setIcon(icons.icon("split_horizontal", p.muted))
-        self.find_prev_btn.setIcon(icons.icon("chevron_up", p.muted))
-        self.find_next_btn.setIcon(icons.icon("chevron_down", p.muted))
-        self.find_close_btn.setIcon(icons.icon("close", p.muted))
+        self.right_toggle_btn.setIcon(icons.icon("sidebar_right", action_color))
+        self.toc_btn.setIcon(icons.icon("toc", action_color))
+        self.source_btn.setIcon(
+            icons.icon("code", active_accent if self.source_btn.isChecked() else action_color)
+        )
+        self.export_btn.setIcon(icons.icon("download", action_color))
+        self.create_card_btn.setIcon(icons.icon("flashcards", action_color, size=14))
+        self.split_btn.setIcon(
+            icons.icon(
+                "split_horizontal",
+                active_accent if self.split_btn.isChecked() else action_color,
+            )
+        )
+        self.find_prev_btn.setIcon(icons.icon("chevron_up", action_color))
+        self.find_next_btn.setIcon(icons.icon("chevron_down", action_color))
+        self.find_close_btn.setIcon(icons.icon("close", action_color))
 
     # ------------------------------------------------------------------ #
     # Tema e zoom                                                        #

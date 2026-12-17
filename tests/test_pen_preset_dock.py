@@ -250,9 +250,9 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             self.assertEqual(len(groups), 3)
             light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
             self.assertIn("QFrame#PenPresetDock", light_qss)
-            self.assertIn("background: #F4F2EC;", light_qss)
+            self.assertIn("background: #FAF9F6;", light_qss)
             self.assertIn("border: 1px solid #DCD9D0;", light_qss)
-            self.assertIn("background: #E7E4DC;", light_qss)
+            self.assertIn("rgba(43, 91, 132, 0.11)", light_qss)
             self.assertNotIn("background: #1E222B;", light_qss)
 
             dark_qss = theme.stylesheet(theme.palette(theme.DARK))
