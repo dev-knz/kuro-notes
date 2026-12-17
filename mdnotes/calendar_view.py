@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons
+from . import i18n, icons
 from .flashcards.store import DeckReviewSummary, FlashcardStore
 from .right_sidebar import TASK_ID_ROLE, TaskRowWidget
 from .tasks import (
@@ -594,6 +594,7 @@ class CalendarView(QWidget):
         self._build_ui()
         self._task_store.subscribe(self._on_tasks_changed)
         self._refresh_all()
+        self.retranslate_ui()
 
     # ------------------------------------------------------------------ #
     # Construção da interface                                            #
@@ -1253,3 +1254,10 @@ class CalendarView(QWidget):
             row = self.day_reviews_list.itemWidget(item)
             if isinstance(row, _ReviewDeckRowWidget):
                 row.apply_theme(p)
+
+    def retranslate_ui(self) -> None:
+        self.today_btn.setText(i18n.tr("calendar.today"))
+        self.empty_day_label.setText(i18n.tr("calendar.empty_day"))
+        self.schedule_existing_btn.setText(i18n.tr("calendar.schedule_existing"))
+        self.reviews_title_label.setText(i18n.tr("calendar.reviews_title"))
+        self.empty_reviews_label.setText(i18n.tr("calendar.empty_reviews"))

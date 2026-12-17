@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons, storage
+from .. import i18n, icons, storage
 from ..color_popover import ColorPickerPopover
 from ..drawing_model import (
     BACKGROUNDS,
@@ -3366,5 +3366,11 @@ class DrawingView(QWidget):
             elif 0 <= self._editing_color_slot < len(self._color_slots):
                 resolved = self.resolve_palette_color(self._color_slots[self._editing_color_slot])
                 self.color_popover.set_color(resolved, emit=False)
+        self._update_bg_tooltip()
+        self._reposition_toolbar()
+
+    def retranslate_ui(self) -> None:
+        self.add_page_btn.setText(i18n.tr("page.title"))
+        self.page_popover.retranslate_ui()
         self._update_bg_tooltip()
         self._reposition_toolbar()

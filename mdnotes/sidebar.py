@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import icons, storage
+from . import i18n, icons, storage
 from .theme import DARK, Palette, create_mono_font
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -345,8 +345,10 @@ class Sidebar(QFrame):
         layout.addWidget(self.tree, 1)
         layout.addLayout(footer)
 
+        self._is_dark: bool = False
         self._current_note: Path | None = None
         self._last_tree_signature: tuple | None = None
+        self.retranslate_ui()
 
     # ------------------------------------------------------------------ #
     # Estado                                                             #
@@ -519,7 +521,7 @@ class Sidebar(QFrame):
         self.tree.blockSignals(False)
         self.tree.verticalScrollBar().setValue(scroll)
         self.empty_label.setText(
-            "Nenhum resultado para a busca" if query else "Nenhuma nota nesta pasta"
+            i18n.tr("sidebar.empty_search") if query else i18n.tr("sidebar.empty_folder")
         )
         self.empty_label.setVisible(total_items == 0)
         self._update_item_actions()
@@ -662,8 +664,32 @@ class Sidebar(QFrame):
             return icons.icon("pen", draw_color)
         return icons.icon("file", md_color)
 
+    def retranslate_ui(self) -> None:
+        self.search_input.setPlaceholderText(i18n.tr("sidebar.search_placeholder"))
+        self.search_shortcut_badge.setToolTip(i18n.tr("sidebar.search_shortcut_tooltip"))
+        self.new_btn.setToolTip(i18n.tr("sidebar.new_tooltip"))
+        self.new_note_action.setText(i18n.tr("sidebar.new_note"))
+        self.new_note_action.setToolTip(i18n.tr("sidebar.new_note_tooltip"))
+        self.new_drawing_action.setText(i18n.tr("sidebar.new_drawing"))
+        self.new_drawing_action.setToolTip(i18n.tr("sidebar.new_drawing_tooltip"))
+        self.new_infinite_action.setText(i18n.tr("sidebar.new_infinite"))
+        self.new_infinite_action.setToolTip(i18n.tr("sidebar.new_infinite_tooltip"))
+        self.folder_btn.setToolTip(i18n.tr("sidebar.open_folder_tooltip"))
+        self.theme_btn.setToolTip(i18n.tr("sidebar.theme_toggle_tooltip"))
+        self.theme_btn.setText(
+            i18n.tr("sidebar.theme_light") if self._is_dark else i18n.tr("sidebar.theme_dark")
+        )
+        self.settings_btn.setToolTip(i18n.tr("sidebar.settings_tooltip"))
+        query = self.search_input.text().strip()
+        self.empty_label.setText(
+            i18n.tr("sidebar.empty_search") if query else i18n.tr("sidebar.empty_folder")
+        )
+        self._update_sort_icon()
+        self._update_new_folder_tooltip()
+
     def apply_theme(self, p: Palette, is_dark: bool) -> None:
         self._palette = p
+        self._is_dark = bool(is_dark)
         self.brand_icon_label.setPixmap(_brand_mark_pixmap(is_dark=is_dark))
         draw_color, _doc_color, md_color = self._semantic_icon_colors()
         action_icon_color = "#C0C7D4" if is_dark else "#57544D"
@@ -677,10 +703,10 @@ class Sidebar(QFrame):
         self._update_sort_icon()
         if is_dark:
             self.theme_btn.setIcon(icons.icon("sun", p.muted))
-            self.theme_btn.setText("Tema claro")
+            self.theme_btn.setText(i18n.tr("sidebar.theme_light"))
         else:
             self.theme_btn.setIcon(icons.icon("moon", p.muted))
-            self.theme_btn.setText("Tema escuro")
+            self.theme_btn.setText(i18n.tr("sidebar.theme_dark"))
         self._refresh_tree_icons(self.tree.invisibleRootItem())
 
     def refresh_item_icon(self, path: Path, *, is_infinite: bool | None = None) -> None:
@@ -701,10 +727,10 @@ class Sidebar(QFrame):
         color = self._palette.muted if self._palette else "#8f8e8a"
         if self._sort_by == "recent":
             self.sort_btn.setIcon(icons.icon("clock", color))
-            self.sort_btn.setToolTip("Ordenado por modificadas recentemente (clique para A–Z)")
+            self.sort_btn.setToolTip(i18n.tr("sidebar.sort_recent_tooltip"))
         else:
             self.sort_btn.setIcon(icons.icon("sort_az", color))
-            self.sort_btn.setToolTip("Ordenado de A–Z (clique para ordenar por recentes)")
+            self.sort_btn.setToolTip(i18n.tr("sidebar.sort_az_tooltip"))
 
     def _toggle_sort(self) -> None:
         self._sort_by = "recent" if self._sort_by == "name" else "name"
@@ -760,9 +786,11 @@ class Sidebar(QFrame):
     def _update_new_folder_tooltip(self) -> None:
         target = self.target_directory()
         if self._root_folder is None or target == self._root_folder:
-            self.new_folder_btn.setToolTip("Nova pasta na raiz  (Ctrl+Shift+N)")
+            self.new_folder_btn.setToolTip(i18n.tr("sidebar.new_folder_root_tooltip"))
         else:
-            self.new_folder_btn.setToolTip(f'Nova pasta em "{target.name}"  (Ctrl+Shift+N)')
+            self.new_folder_btn.setToolTip(
+                i18n.tr("sidebar.new_folder_in_tooltip", name=target.name)
+            )
 
     def _update_item_actions(self) -> None:
         self._update_new_folder_tooltip()
@@ -834,16 +862,16 @@ class Sidebar(QFrame):
         root_dir = self._root_folder or Path.home()
 
         if item is None:
-            new_folder = menu.addAction(self._icon("folder_plus"), "Nova pasta")
+            new_folder = menu.addAction(self._icon("folder_plus"), i18n.tr("sidebar.ctx.new_folder"))
             new_folder.triggered.connect(lambda: self.newFolderRequested.emit(root_dir))
 
-            new_note = menu.addAction(self._icon("plus"), "Nova nota")
+            new_note = menu.addAction(self._icon("plus"), i18n.tr("sidebar.ctx.new_note"))
             new_note.triggered.connect(lambda: self.newNoteRequested.emit(root_dir))
 
-            new_draw = menu.addAction(self._icon("pen"), "Novo desenho")
+            new_draw = menu.addAction(self._icon("pen"), i18n.tr("sidebar.ctx.new_drawing"))
             new_draw.triggered.connect(lambda: self.newDrawingRequested.emit(root_dir))
 
-            new_inf = menu.addAction(self._icon("infinity"), "Quadro infinito")
+            new_inf = menu.addAction(self._icon("infinity"), i18n.tr("sidebar.ctx.new_infinite"))
             new_inf.triggered.connect(lambda: self.newInfiniteDrawingRequested.emit(root_dir))
         else:
             path = Path(item.data(0, PATH_ROLE))
@@ -851,57 +879,69 @@ class Sidebar(QFrame):
             target_dir = path if is_dir else path.parent
 
             if not is_dir:
-                open_side = menu.addAction(self._icon("split_horizontal"), "Abrir ao lado")
+                open_side = menu.addAction(
+                    self._icon("split_horizontal"), i18n.tr("sidebar.ctx.open_to_side")
+                )
                 open_side.triggered.connect(lambda: self.openToSideRequested.emit(path))
 
                 is_pinned = path in self._pinned
-                pin_label = "Desafixar do topo" if is_pinned else "Fixar no topo"
+                pin_label = (
+                    i18n.tr("sidebar.ctx.unpin") if is_pinned else i18n.tr("sidebar.ctx.pin")
+                )
                 pin_act = menu.addAction(self._icon("pin"), pin_label)
                 pin_act.triggered.connect(lambda: self.pinToggleRequested.emit(path))
                 menu.addSeparator()
 
-            rename = menu.addAction(self._icon("pencil"), "Renomear")
+            rename = menu.addAction(self._icon("pencil"), i18n.tr("sidebar.ctx.rename"))
             rename.setShortcut("F2")
             rename.triggered.connect(lambda: self.start_rename(path))
 
             if self._root_folder and path.parent != self._root_folder:
-                move_root = menu.addAction(self._icon("folder"), "Mover para a pasta raiz")
+                move_root = menu.addAction(
+                    self._icon("folder"), i18n.tr("sidebar.ctx.move_to_root")
+                )
                 move_root.triggered.connect(
                     lambda: self.moveRequested.emit(path, self._root_folder)
                 )
 
-            delete = menu.addAction(self._icon("trash"), "Excluir")
+            delete = menu.addAction(self._icon("trash"), i18n.tr("sidebar.ctx.delete"))
             delete.setShortcut("Del")
             delete.triggered.connect(lambda: self.deleteRequested.emit(path))
             menu.addSeparator()
 
-            new_note = menu.addAction(self._icon("plus"), "Nova nota aqui")
+            new_note = menu.addAction(self._icon("plus"), i18n.tr("sidebar.ctx.new_note_here"))
             new_note.triggered.connect(lambda: self.newNoteRequested.emit(target_dir))
 
-            new_draw = menu.addAction(self._icon("pen"), "Novo desenho aqui")
+            new_draw = menu.addAction(self._icon("pen"), i18n.tr("sidebar.ctx.new_drawing_here"))
             new_draw.triggered.connect(lambda: self.newDrawingRequested.emit(target_dir))
 
-            new_inf = menu.addAction(self._icon("infinity"), "Novo quadro infinito aqui")
+            new_inf = menu.addAction(
+                self._icon("infinity"), i18n.tr("sidebar.ctx.new_infinite_here")
+            )
             new_inf.triggered.connect(lambda: self.newInfiniteDrawingRequested.emit(target_dir))
 
-            new_sub = menu.addAction(self._icon("folder_plus"), "Nova subpasta")
+            new_sub = menu.addAction(
+                self._icon("folder_plus"), i18n.tr("sidebar.ctx.new_subfolder")
+            )
             new_sub.triggered.connect(lambda: self.newFolderRequested.emit(target_dir))
 
-            new_root_folder = menu.addAction(self._icon("folder_plus"), "Nova pasta na raiz")
+            new_root_folder = menu.addAction(
+                self._icon("folder_plus"), i18n.tr("sidebar.ctx.new_root_folder")
+            )
             new_root_folder.triggered.connect(lambda: self.newFolderRequested.emit(root_dir))
 
         if self._current_note is not None and not storage.is_drawing(self._current_note):
             menu.addSeparator()
-            exp_pdf = menu.addAction(self._icon("download"), "Exportar nota como PDF…")
+            exp_pdf = menu.addAction(self._icon("download"), i18n.tr("sidebar.ctx.export_pdf"))
             exp_pdf.triggered.connect(self.exportPdfRequested)
-            exp_html = menu.addAction(self._icon("code"), "Exportar nota como HTML…")
+            exp_html = menu.addAction(self._icon("code"), i18n.tr("sidebar.ctx.export_html"))
             exp_html.triggered.connect(self.exportHtmlRequested)
 
         if self._root_folder is not None:
             menu.addSeparator()
             clean_act = menu.addAction(
                 self._icon("image_clean"),
-                "Limpar imagens órfãs (assets/)…",
+                i18n.tr("sidebar.ctx.clean_assets"),
             )
             clean_act.triggered.connect(self.cleanAssetsRequested)
 

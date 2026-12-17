@@ -1834,14 +1834,14 @@ class UnifiedStudySessionTests(unittest.TestCase):
     def test_study_due_button_count_and_enabled_state(self) -> None:
         # Sem baralhos -> 0 pendentes e desabilitado
         self.widget.refresh(now=self.now)
-        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertEqual(self.widget.study_due_btn.text(), "Study due (0)")
         self.assertFalse(self.widget.study_due_btn.isEnabled())
 
         # Baralho vazio -> ainda 0 pendentes e desabilitado
         d1 = self.store.create_deck("Redes", now=self.now)
         d2 = self.store.create_deck("Lei 8112", now=self.now)
         self.widget.refresh(now=self.now)
-        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertEqual(self.widget.study_due_btn.text(), "Study due (0)")
         self.assertFalse(self.widget.study_due_btn.isEnabled())
 
         # Card apenas no futuro -> continua 0 e desabilitado
@@ -1853,7 +1853,7 @@ class UnifiedStudySessionTests(unittest.TestCase):
             now=self.now,
         )
         self.widget.refresh(now=self.now)
-        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertEqual(self.widget.study_due_btn.text(), "Study due (0)")
         self.assertFalse(self.widget.study_due_btn.isEnabled())
 
         # Adiciona 2 novos + 1 aprendendo + 1 revisão vencida entre os dois baralhos -> total 4
@@ -1874,14 +1874,14 @@ class UnifiedStudySessionTests(unittest.TestCase):
             now=self.now,
         )
         self.widget.refresh(now=self.now)
-        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (4)")
+        self.assertEqual(self.widget.study_due_btn.text(), "Study due (4)")
         self.assertTrue(self.widget.study_due_btn.isEnabled())
 
         # Após revisar todos como Fácil, volta para 0 e desabilita
         for cid in (c1.id, c2.id, c3.id, c4.id):
             self.store.review_card(cid, Rating.EASY, now=self.now)
         self.widget.refresh(now=self.now)
-        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertEqual(self.widget.study_due_btn.text(), "Study due (0)")
         self.assertFalse(self.widget.study_due_btn.isEnabled())
 
     def test_unified_study_session_deck_badge_shuffling_and_sm2_updates(self) -> None:
@@ -1905,7 +1905,7 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.widget.studyFinished.connect(finished_events.append)
         self.widget._study_rng = random.Random(123)
         self.widget.refresh(now=self.now)
-        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (6)")
+        self.assertEqual(self.widget.study_due_btn.text(), "Study due (6)")
 
         # Inicia sessão clicando no botão do cabeçalho
         self.widget.study_due_btn.click()
@@ -1945,7 +1945,7 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.assertIsNone(self.widget.current_card)
         self.assertTrue(self.widget.card_deck_badge.isHidden())
         self.assertEqual(finished_events, [0])
-        self.assertEqual(self.widget.study_due_btn.text(), "Estudar pendentes (0)")
+        self.assertEqual(self.widget.study_due_btn.text(), "Study due (0)")
         self.assertFalse(self.widget.study_due_btn.isEnabled())
 
         # Cada card foi atualizado pelo SM-2 dentro do seu baralho original
@@ -2033,7 +2033,7 @@ class UnifiedStudySessionTests(unittest.TestCase):
 
         # Botão discreto "Estatísticas" no cabeçalho abre o modal
         self.assertTrue(self.widget.stats_btn.isEnabled())
-        self.assertEqual(self.widget.stats_btn.text(), "Estatísticas")
+        self.assertEqual(self.widget.stats_btn.text(), "Statistics")
         self.widget.stats_btn.click()
 
         self.assertTrue(self.widget.overlay.is_open)

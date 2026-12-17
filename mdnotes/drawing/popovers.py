@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import i18n, icons
 from ..drawing_model import (
     DEFAULT_GRID_SPACING,
     GRID_SPACING_PRESETS,
@@ -336,6 +336,7 @@ class PageStylePopover(QFrame):
         self.setObjectName("PagePopover")
         self.setFixedWidth(248)
         self._is_dark = False
+        self._is_infinite = False
         self._border_hex = "#C8C4BA"
         self._accent_hex = "#4F6D8A"
         self._current_pattern = "dots"
@@ -346,7 +347,7 @@ class PageStylePopover(QFrame):
         layout.setContentsMargins(14, 12, 14, 14)
         layout.setSpacing(10)
 
-        self._title_label = QLabel("Página", self)
+        self._title_label = QLabel(self)
         self._title_label.setObjectName("PagePopoverTitle")
         layout.addWidget(self._title_label)
 
@@ -354,25 +355,19 @@ class PageStylePopover(QFrame):
         self.header_divider.setObjectName("PagePopoverDivider")
         layout.addWidget(self.header_divider)
 
-        pat_label = QLabel("Estilo da folha", self)
-        pat_label.setObjectName("PagePopoverSection")
-        layout.addWidget(pat_label)
+        self._pat_section_label = QLabel(self)
+        self._pat_section_label.setObjectName("PagePopoverSection")
+        layout.addWidget(self._pat_section_label)
 
         pat_grid = QGridLayout()
         pat_grid.setContentsMargins(0, 0, 0, 0)
         pat_grid.setHorizontalSpacing(8)
         pat_grid.setVerticalSpacing(8)
         self.pattern_btns: dict[str, QToolButton] = {}
-        pat_items = (
-            ("plain", "Lisa"),
-            ("dots", "Pontilhada"),
-            ("lines", "Pautada"),
-            ("grid", "Quadriculada"),
-        )
-        for idx, (key, text) in enumerate(pat_items):
+        pat_keys = ("plain", "dots", "lines", "grid")
+        for idx, key in enumerate(pat_keys):
             btn = QToolButton(self)
             btn.setObjectName("PagePatternCard")
-            btn.setText(text)
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             btn.setIconSize(QSize(76, 34))
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -391,13 +386,13 @@ class PageStylePopover(QFrame):
         spacing_hdr = QHBoxLayout()
         spacing_hdr.setContentsMargins(0, 0, 0, 0)
         spacing_hdr.setSpacing(6)
-        spacing_lbl = QLabel("Espaçamento", self)
-        spacing_lbl.setObjectName("PagePopoverSection")
+        self._spacing_section_label = QLabel(self)
+        self._spacing_section_label.setObjectName("PagePopoverSection")
         self.spacing_value_label = QLabel(f"{DEFAULT_GRID_SPACING} px", self)
         self.spacing_value_label.setObjectName("PagePopoverMonoValue")
         self.spacing_value_label.setFont(create_mono_font(pixel_size=11))
         self.spacing_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        spacing_hdr.addWidget(spacing_lbl)
+        spacing_hdr.addWidget(self._spacing_section_label)
         spacing_hdr.addStretch(1)
         spacing_hdr.addWidget(self.spacing_value_label)
         layout.addLayout(spacing_hdr)
@@ -408,10 +403,9 @@ class PageStylePopover(QFrame):
         seg_layout.setContentsMargins(3, 3, 3, 3)
         seg_layout.setSpacing(2)
         self.spacing_btns: dict[int, QPushButton] = {}
-        for label, spacing_val in GRID_SPACING_PRESETS:
-            btn = QPushButton(label, self.spacing_seg_bar)
+        for _label, spacing_val in GRID_SPACING_PRESETS:
+            btn = QPushButton("", self.spacing_seg_bar)
             btn.setObjectName("PageSegmentBtn")
-            btn.setToolTip(f"{label} ({spacing_val} px)")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -427,13 +421,13 @@ class PageStylePopover(QFrame):
         color_hdr = QHBoxLayout()
         color_hdr.setContentsMargins(0, 0, 0, 0)
         color_hdr.setSpacing(6)
-        color_lbl = QLabel("Cor do papel", self)
-        color_lbl.setObjectName("PagePopoverSection")
-        self.paper_color_value_label = QLabel("Tema", self)
+        self._color_section_label = QLabel(self)
+        self._color_section_label.setObjectName("PagePopoverSection")
+        self.paper_color_value_label = QLabel(self)
         self.paper_color_value_label.setObjectName("PagePopoverMonoValue")
         self.paper_color_value_label.setFont(create_mono_font(pixel_size=11))
         self.paper_color_value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        color_hdr.addWidget(color_lbl)
+        color_hdr.addWidget(self._color_section_label)
         color_hdr.addStretch(1)
         color_hdr.addWidget(self.paper_color_value_label)
         layout.addLayout(color_hdr)
@@ -442,19 +436,12 @@ class PageStylePopover(QFrame):
         swatch_row.setContentsMargins(0, 0, 0, 0)
         swatch_row.setSpacing(8)
         self.paper_preset_btns: dict[str, QToolButton] = {}
-        preset_tips = {
-            "Tema": "Padrão do tema (acompanha claro / escuro)",
-            "Creme": f"Papel creme ({PAPER_CREAM_GOODNOTES.upper()})",
-            "Branco": f"Branco puro ({PAPER_LIGHT_DEFAULT.upper()})",
-            "Escuro": f"Papel escuro ({PAPER_DARK_DEFAULT.upper()})",
-        }
         for label, color_val in PAPER_COLOR_PRESETS:
             btn = QToolButton(self)
             btn.setObjectName("PageSwatchBtn")
             btn.setCheckable(True)
             btn.setFixedSize(30, 30)
             btn.setIconSize(QSize(30, 30))
-            btn.setToolTip(preset_tips[label])
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.clicked.connect(lambda _=False, c=color_val: self.paperColorSelected.emit(c))
@@ -466,7 +453,6 @@ class PageStylePopover(QFrame):
         self.custom_color_btn.setCheckable(True)
         self.custom_color_btn.setFixedSize(30, 30)
         self.custom_color_btn.setIconSize(QSize(30, 30))
-        self.custom_color_btn.setToolTip("Cor personalizada (#HEX / seletor)")
         self.custom_color_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.custom_color_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.custom_color_btn.clicked.connect(self.customColorRequested.emit)
@@ -474,11 +460,42 @@ class PageStylePopover(QFrame):
         swatch_row.addStretch(1)
         layout.addLayout(swatch_row)
 
+        self.retranslate_ui()
         self.sync_state(
             self._current_pattern,
             self._current_paper_color,
             grid_spacing=self._current_grid_spacing,
         )
+
+    def retranslate_ui(self) -> None:
+        self._title_label.setText(
+            i18n.tr("page.title_infinite") if self._is_infinite else i18n.tr("page.title")
+        )
+        self._pat_section_label.setText(i18n.tr("page.section.style"))
+        for key, btn in self.pattern_btns.items():
+            btn.setText(i18n.tr(f"page.pattern.{key}"))
+
+        self._spacing_section_label.setText(i18n.tr("page.section.spacing"))
+        spacing_key_map = {32: "narrow", 48: "default", 64: "wide"}
+        for spacing_val, btn in self.spacing_btns.items():
+            lbl = i18n.tr(f"page.spacing.{spacing_key_map.get(spacing_val, 'default')}")
+            btn.setText(lbl)
+            btn.setToolTip(f"{lbl} ({spacing_val} px)")
+
+        self._color_section_label.setText(i18n.tr("page.section.paper_color"))
+        preset_tips = {
+            "Tema": i18n.tr("page.color.theme_tooltip"),
+            "Creme": i18n.tr("page.color.cream_tooltip", hex=PAPER_CREAM_GOODNOTES.upper()),
+            "Branco": i18n.tr("page.color.white_tooltip", hex=PAPER_LIGHT_DEFAULT.upper()),
+            "Escuro": i18n.tr("page.color.dark_tooltip", hex=PAPER_DARK_DEFAULT.upper()),
+        }
+        for label, btn in self.paper_preset_btns.items():
+            if label in preset_tips:
+                btn.setToolTip(preset_tips[label])
+        self.custom_color_btn.setToolTip(i18n.tr("page.color.custom_tooltip"))
+        if self._current_paper_color is None:
+            self.paper_color_value_label.setText(i18n.tr("page.color.theme"))
+        self.adjustSize()
 
     def _effective_preview_paper(self) -> str:
         if self._current_paper_color is not None:
@@ -526,9 +543,12 @@ class PageStylePopover(QFrame):
         is_infinite: bool = False,
     ) -> None:
         self._current_pattern = pattern
+        self._is_infinite = bool(is_infinite)
         self._current_grid_spacing = normalize_grid_spacing(grid_spacing)
         self._current_paper_color = normalize_background_color(paper_color)
-        self._title_label.setText("Quadro Infinito" if is_infinite else "Página")
+        self._title_label.setText(
+            i18n.tr("page.title_infinite") if self._is_infinite else i18n.tr("page.title")
+        )
 
         for key, btn in self.pattern_btns.items():
             btn.setChecked(key == pattern)
@@ -549,7 +569,7 @@ class PageStylePopover(QFrame):
         if self._current_paper_color is not None:
             self.paper_color_value_label.setText(self._current_paper_color.upper())
         else:
-            self.paper_color_value_label.setText("Tema")
+            self.paper_color_value_label.setText(i18n.tr("page.color.theme"))
         self._refresh_icons()
         self.adjustSize()
 

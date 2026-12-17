@@ -282,7 +282,7 @@ class SidebarDrawingTests(unittest.TestCase):
             sidebar.new_btn.click()
             self._app.processEvents()
             self.assertTrue(sidebar.new_menu.isVisible())
-            self.assertEqual(sidebar.new_drawing_action.text(), "Novo desenho")
+            self.assertEqual(sidebar.new_drawing_action.text(), "New drawing")
             sidebar.new_drawing_action.trigger()
             sidebar.new_menu.close()
             self.assertEqual(emitted, [root])

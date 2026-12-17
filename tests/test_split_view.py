@@ -297,15 +297,15 @@ class SplitViewTests(unittest.TestCase):
         self.assertIsNotNone(sub_item)
         sub_rect = win.sidebar.tree.visualItemRect(sub_item)
         sub_menu = win.sidebar._build_context_menu(sub_rect.center())
-        self.assertNotIn("Abrir ao lado", [a.text() for a in sub_menu.actions()])
+        self.assertNotIn("Open to the side", [a.text() for a in sub_menu.actions()])
 
-        # Menu de contexto em arquivo oferece "Abrir ao lado" e abre NotaB no painel direito
+        # Menu de contexto em arquivo oferece "Open to the side" e abre NotaB no painel direito
         item_b = win.sidebar._item_for(nota_b.resolve())
         self.assertIsNotNone(item_b)
         rect_b = win.sidebar.tree.visualItemRect(item_b)
         menu_b = win.sidebar._build_context_menu(rect_b.center())
         open_side_action = next(
-            (a for a in menu_b.actions() if a.text() == "Abrir ao lado"),
+            (a for a in menu_b.actions() if a.text() == "Open to the side"),
             None,
         )
         self.assertIsNotNone(open_side_action)

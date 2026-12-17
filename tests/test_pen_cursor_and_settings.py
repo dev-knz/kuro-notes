@@ -265,9 +265,9 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
         overlay.penCursorSelected.connect(view.set_pen_cursor_style)
 
         # Rótulos curtos e claros
-        self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_DOT].text(), "Ponto")
-        self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_CROSS].text(), "Cruz")
-        self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_RING].text(), "Círculo")
+        self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_DOT].text(), "Dot")
+        self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_CROSS].text(), "Crosshair")
+        self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_RING].text(), "Circle")
         self.assertGreaterEqual(overlay.panel.minimumWidth(), 380)
 
         overlay.open_settings(theme_name=theme.LIGHT, pen_cursor=view.pen_cursor_style)
@@ -337,7 +337,7 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
 
         # Largura fixa moderna (480px) e paleta claro/escuro no QSS
         self.assertEqual(overlay.panel.width(), 480)
-        self.assertEqual(overlay.subtitle_label.text(), "Aparência e comportamento do caderno")
+        self.assertEqual(overlay.subtitle_label.text(), "Appearance and notebook behavior")
         light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
         dark_qss = theme.stylesheet(theme.palette(theme.DARK))
         self.assertIn("#F8F6F1", light_qss)

@@ -258,7 +258,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
             pop = view.page_popover
             self.assertEqual(pop.objectName(), "PagePopover")
             self.assertEqual(pop.width(), 248)
-            self.assertEqual(pop._title_label.text(), "Página")
+            self.assertEqual(pop._title_label.text(), "Page")
             self.assertEqual(pop.header_divider.objectName(), "PagePopoverDivider")
 
             # Abre o popover Página pelo botão da barra de ferramentas
@@ -268,10 +268,10 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
 
             # Grade 2x2 de cards visuais para os 4 estilos
             expected_patterns = (
-                ("plain", "Lisa"),
-                ("dots", "Pontilhada"),
-                ("lines", "Pautada"),
-                ("grid", "Quadriculada"),
+                ("plain", "Blank"),
+                ("dots", "Dotted"),
+                ("lines", "Ruled"),
+                ("grid", "Grid"),
             )
             preview_images = []
             for key, label in expected_patterns:
@@ -295,9 +295,9 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
                 for j in range(i + 1, len(preview_images)):
                     self.assertNotEqual(preview_images[i], preview_images[j])
 
-            # Segmented control de espaçamento (Estreita, Padrão, Larga)
+            # Segmented control de espaçamento (Narrow, Default, Wide)
             self.assertEqual(pop.spacing_seg_bar.objectName(), "PageSegmentBar")
-            for spacing_val, label in ((32, "Estreita"), (48, "Padrão"), (64, "Larga")):
+            for spacing_val, label in ((32, "Narrow"), (48, "Default"), (64, "Wide")):
                 btn = pop.spacing_btns[spacing_val]
                 self.assertIs(btn.parent(), pop.spacing_seg_bar)
                 self.assertEqual(btn.objectName(), "PageSegmentBtn")
@@ -313,7 +313,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
                 ("Creme", PAPER_CREAM_GOODNOTES.upper()),
                 ("Branco", PAPER_LIGHT_DEFAULT.upper()),
                 ("Escuro", PAPER_DARK_DEFAULT.upper()),
-                ("Tema", "Tema"),
+                ("Tema", "Theme"),
             ):
                 btn = pop.paper_preset_btns[label]
                 self.assertEqual(btn.objectName(), "PageSwatchBtn")

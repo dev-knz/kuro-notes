@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import i18n, icons
 from ..theme import DARK, Palette, create_mono_font
 from .browser import CardBrowserWidget
 from .formatting import has_card_formatting, render_card_html
@@ -209,54 +209,54 @@ class FlashcardsWidget(QWidget):
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
 
-        self.title_label = QLabel("Flashcards", page)
+        self.title_label = QLabel(i18n.tr("flashcards.title"), page)
         self.title_label.setObjectName("FlashcardsTitle")
-        self.subtitle_label = QLabel("Repetição espaçada SM-2 · 100% offline", page)
+        self.subtitle_label = QLabel(i18n.tr("flashcards.subtitle"), page)
         self.subtitle_label.setObjectName("FlashcardsSubtitle")
         title_col.addWidget(self.title_label)
         title_col.addWidget(self.subtitle_label)
 
-        self.stats_btn = QPushButton("Estatísticas", page)
+        self.stats_btn = QPushButton(i18n.tr("flashcards.stats"), page)
         self.stats_btn.setObjectName("FlashcardsSecondaryBtn")
         self.stats_btn.setIconSize(QSize(14, 14))
         self.stats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stats_btn.setToolTip("Estatísticas de estudo e cards mais difíceis")
         self.stats_btn.clicked.connect(self.open_statistics)
 
-        self.import_btn = QPushButton("Importar", page)
+        self.import_btn = QPushButton(i18n.tr("flashcards.import"), page)
         self.import_btn.setObjectName("FlashcardsSecondaryBtn")
         self.import_btn.setIconSize(QSize(14, 14))
         self.import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.import_btn.setToolTip("Importar baralho (.apkg, .json, .csv, .txt)")
         self.import_btn.clicked.connect(self.prompt_import_decks)
 
-        self.export_btn = QPushButton("Exportar", page)
+        self.export_btn = QPushButton(i18n.tr("flashcards.export"), page)
         self.export_btn.setObjectName("FlashcardsSecondaryBtn")
         self.export_btn.setIconSize(QSize(14, 14))
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_btn.setToolTip("Exportar baralhos (.json ou .csv Anki)")
         self.export_btn.clicked.connect(lambda: self.prompt_export_decks())
 
-        self.browse_cards_btn = QPushButton("Gerenciar cards", page)
+        self.browse_cards_btn = QPushButton(i18n.tr("flashcards.manage_cards"), page)
         self.browse_cards_btn.setObjectName("FlashcardsSecondaryBtn")
         self.browse_cards_btn.setIconSize(QSize(14, 14))
         self.browse_cards_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.browse_cards_btn.setToolTip("Explorar e editar todos os cards  (B)")
         self.browse_cards_btn.clicked.connect(lambda: self.show_browser())
 
-        self.new_deck_btn = QPushButton("Novo baralho", page)
+        self.new_deck_btn = QPushButton(i18n.tr("flashcards.new_deck"), page)
         self.new_deck_btn.setObjectName("FlashcardsSecondaryBtn")
         self.new_deck_btn.setIconSize(QSize(14, 14))
         self.new_deck_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_deck_btn.clicked.connect(self.prompt_new_deck)
 
-        self.new_card_btn = QPushButton("Novo card", page)
+        self.new_card_btn = QPushButton(i18n.tr("flashcards.new_card"), page)
         self.new_card_btn.setObjectName("FlashcardsPrimaryBtn")
         self.new_card_btn.setIconSize(QSize(14, 14))
         self.new_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_card_btn.clicked.connect(lambda: self.prompt_new_card())
 
-        self.study_due_btn = QPushButton("Estudar pendentes (0)", page)
+        self.study_due_btn = QPushButton(i18n.tr("flashcards.study_due", count=0), page)
         self.study_due_btn.setObjectName("FlashcardsStudyDueBtn")
         self.study_due_btn.setIconSize(QSize(13, 13))
         self.study_due_btn.setEnabled(False)
@@ -708,7 +708,7 @@ class FlashcardsWidget(QWidget):
         has_workspace = self.store.workspace is not None
         total_due = sum(deck.due_total for deck in self._decks) if has_workspace else 0
         enabled = has_workspace and total_due > 0
-        self.study_due_btn.setText(f"Estudar pendentes ({total_due})")
+        self.study_due_btn.setText(i18n.tr("flashcards.study_due", count=total_due))
         self.study_due_btn.setEnabled(enabled)
         self.study_due_btn.setCursor(
             Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor
@@ -1669,3 +1669,21 @@ class FlashcardsWidget(QWidget):
                     event.accept()
                     return
         super().keyPressEvent(event)
+
+    def retranslate_ui(self) -> None:
+        self.title_label.setText(i18n.tr("flashcards.title"))
+        self.subtitle_label.setText(i18n.tr("flashcards.subtitle"))
+        self.stats_btn.setText(i18n.tr("flashcards.stats"))
+        self.import_btn.setText(i18n.tr("flashcards.import"))
+        self.export_btn.setText(i18n.tr("flashcards.export"))
+        self.browse_cards_btn.setText(i18n.tr("flashcards.manage_cards"))
+        self.new_deck_btn.setText(i18n.tr("flashcards.new_deck"))
+        self.new_card_btn.setText(i18n.tr("flashcards.new_card"))
+        self.back_btn.setText(i18n.tr("flashcards.decks"))
+        self.edit_card_btn.setText(i18n.tr("flashcards.edit"))
+        self.front_face_label.setText(i18n.tr("flashcards.front"))
+        self.back_face_label.setText(i18n.tr("flashcards.back"))
+        self.show_answer_btn.setText(i18n.tr("flashcards.show_answer"))
+        self.done_back_btn.setText(i18n.tr("flashcards.back_to_decks"))
+        self.done_add_card_btn.setText(i18n.tr("flashcards.new_card_in_deck"))
+        self._update_study_due_button()

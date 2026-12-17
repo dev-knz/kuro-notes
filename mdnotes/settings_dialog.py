@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, theme
+from . import i18n, icons, theme
 from .drawing.canvas import (
     DEFAULT_PEN_CURSOR,
     ERASER_DOT_COLOR,
@@ -40,34 +40,34 @@ SETTINGS_TAB_GENERAL = "general"
 SETTINGS_TAB_SHORTCUTS = "shortcuts"
 
 THEME_OPTIONS: tuple[tuple[str, str], ...] = (
-    (theme.LIGHT, "Claro"),
-    (theme.DARK, "Escuro"),
+    (theme.LIGHT, "settings.theme.light"),
+    (theme.DARK, "settings.theme.dark"),
 )
 
 PEN_CURSOR_OPTIONS: tuple[tuple[str, str], ...] = (
-    (PEN_CURSOR_DOT, "Ponto"),
-    (PEN_CURSOR_CROSS, "Cruz"),
-    (PEN_CURSOR_RING, "Círculo"),
+    (PEN_CURSOR_DOT, "settings.cursor.dot"),
+    (PEN_CURSOR_CROSS, "settings.cursor.cross"),
+    (PEN_CURSOR_RING, "settings.cursor.ring"),
 )
 
 PAPER_COLOR_OPTIONS: tuple[tuple[str, str], ...] = (
-    (PAPER_CREAM_GOODNOTES, "Creme"),
-    (PAPER_LIGHT_DEFAULT, "Branco puro"),
+    (PAPER_CREAM_GOODNOTES, "settings.paper.cream"),
+    (PAPER_LIGHT_DEFAULT, "settings.paper.white"),
 )
 
 SHORTCUT_ITEMS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Busca rápida na barra lateral", ("Ctrl+P",)),
-    ("Alternar Split View (tela dividida)", ("Ctrl+\\",)),
-    ("Fechar aba ativa", ("Ctrl+W",)),
-    ("Alternar entre abas abertas", ("Ctrl+Tab", "Ctrl+Shift+Tab")),
-    ("Nova nota Markdown", ("Ctrl+N",)),
-    ("Novo caderno de desenho", ("Ctrl+Shift+D",)),
-    ("Desfazer / Refazer no desenho", ("Ctrl+Z", "Ctrl+Shift+Z")),
-    ("Buscar no documento", ("Ctrl+F",)),
-    ("Criar flashcard rápido", ("Ctrl+Shift+F",)),
-    ("Mostrar/ocultar barra lateral", ("Ctrl+Shift+B",)),
-    ("Alternar tema claro/escuro", ("Ctrl+Shift+L",)),
-    ("Abrir Configurações", ("Ctrl+,",)),
+    ("settings.shortcut.quick_search", ("Ctrl+P",)),
+    ("settings.shortcut.split_view", ("Ctrl+\\",)),
+    ("settings.shortcut.close_tab", ("Ctrl+W",)),
+    ("settings.shortcut.switch_tabs", ("Ctrl+Tab", "Ctrl+Shift+Tab")),
+    ("settings.shortcut.new_note", ("Ctrl+N",)),
+    ("settings.shortcut.new_drawing", ("Ctrl+Shift+D",)),
+    ("settings.shortcut.undo_redo", ("Ctrl+Z", "Ctrl+Shift+Z")),
+    ("settings.shortcut.find", ("Ctrl+F",)),
+    ("settings.shortcut.quick_card", ("Ctrl+Shift+F",)),
+    ("settings.shortcut.toggle_sidebar", ("Ctrl+Shift+B",)),
+    ("settings.shortcut.toggle_theme", ("Ctrl+Shift+L",)),
+    ("settings.shortcut.open_settings", ("Ctrl+,",)),
 )
 
 
@@ -327,6 +327,7 @@ class SettingsOverlay(QWidget):
     """Card modal de Configurações embutido na janela principal."""
 
     themeSelected = Signal(str)
+    languageSelected = Signal(str)
     penCursorSelected = Signal(str)
     defaultPaperColorSelected = Signal(str)
     minimapVisibilityToggled = Signal(bool)
@@ -339,6 +340,7 @@ class SettingsOverlay(QWidget):
         parent: QWidget | None = None,
         *,
         theme_name: str = theme.LIGHT,
+        language: str | None = None,
         pen_cursor: str = DEFAULT_PEN_CURSOR,
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
@@ -353,9 +355,13 @@ class SettingsOverlay(QWidget):
         self._palette: Palette | None = None
         self._previous_focus: QWidget | None = None
         self._active_tab: str = SETTINGS_TAB_GENERAL
+        self._language: str = (
+            i18n.normalize_language(language) if language is not None else i18n.get_language()
+        )
 
         self._build_ui(
             theme_name=theme_name,
+            language=self._language,
             pen_cursor=pen_cursor,
             default_paper_color=default_paper_color,
             minimap_visible=minimap_visible,
@@ -374,6 +380,7 @@ class SettingsOverlay(QWidget):
         self,
         *,
         theme_name: str,
+        language: str,
         pen_cursor: str,
         default_paper_color: str | None,
         minimap_visible: bool,
@@ -404,9 +411,9 @@ class SettingsOverlay(QWidget):
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
-        self.title_label = QLabel("Configurações", header_wrap)
+        self.title_label = QLabel(header_wrap)
         self.title_label.setObjectName("SettingsModalTitle")
-        self.subtitle_label = QLabel("Aparência e comportamento do caderno", header_wrap)
+        self.subtitle_label = QLabel(header_wrap)
         self.subtitle_label.setObjectName("SettingsModalSubtitle")
         title_col.addWidget(self.title_label)
         title_col.addWidget(self.subtitle_label)
@@ -414,7 +421,6 @@ class SettingsOverlay(QWidget):
 
         self.close_btn = QToolButton(header_wrap)
         self.close_btn.setObjectName("SettingsCloseBtn")
-        self.close_btn.setToolTip("Fechar  (Esc)")
         self.close_btn.setFixedSize(28, 28)
         self.close_btn.setIconSize(QSize(14, 14))
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -427,7 +433,7 @@ class SettingsOverlay(QWidget):
         divider.setFixedHeight(1)
         card_layout.addWidget(divider)
 
-        # Corpo com navegação segmentada (Geral | Atalhos) + páginas
+        # Corpo com navegação segmentada (General | Shortcuts) + páginas
         body = QWidget(self.panel)
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(22, 14, 22, 20)
@@ -442,11 +448,8 @@ class SettingsOverlay(QWidget):
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self.tab_buttons: dict[str, QPushButton] = {}
-        for tab_key, tab_label in (
-            (SETTINGS_TAB_GENERAL, "Geral"),
-            (SETTINGS_TAB_SHORTCUTS, "Atalhos"),
-        ):
-            btn = QPushButton(tab_label, nav_bar)
+        for tab_key in (SETTINGS_TAB_GENERAL, SETTINGS_TAB_SHORTCUTS):
+            btn = QPushButton("", nav_bar)
             btn.setObjectName("SettingsNavBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -472,8 +475,10 @@ class SettingsOverlay(QWidget):
         outer.addStretch(1)
 
         self.set_tab(SETTINGS_TAB_GENERAL)
+        self.retranslate_ui(language)
         self.sync_state(
             theme_name=theme_name,
+            language=language,
             pen_cursor=pen_cursor,
             default_paper_color=default_paper_color,
             minimap_visible=minimap_visible,
@@ -484,22 +489,22 @@ class SettingsOverlay(QWidget):
         page = QWidget(self.panel)
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 2, 0, 0)
-        layout.setSpacing(16)
+        layout.setSpacing(14)
 
         # 1. Seção Aparência (Tema) — 2 cards visuais
         theme_section = QVBoxLayout()
         theme_section.setSpacing(8)
-        theme_lbl = QLabel("APARÊNCIA", page)
-        theme_lbl.setObjectName("SettingsSectionLabel")
-        theme_section.addWidget(theme_lbl)
+        self._theme_section_lbl = QLabel(page)
+        self._theme_section_lbl.setObjectName("SettingsSectionLabel")
+        theme_section.addWidget(self._theme_section_lbl)
 
         theme_row = QHBoxLayout()
         theme_row.setSpacing(10)
         self._theme_group = QButtonGroup(self)
         self._theme_group.setExclusive(True)
         self.theme_buttons: dict[str, QPushButton] = {}
-        for key, label in THEME_OPTIONS:
-            card = _ThemeOptionCard(key, label, page)
+        for key, label_key in THEME_OPTIONS:
+            card = _ThemeOptionCard(key, i18n.tr(label_key), page)
             card.clicked.connect(lambda _checked=False, k=key: self.themeSelected.emit(k))
             self._theme_group.addButton(card)
             self.theme_buttons[key] = card
@@ -507,12 +512,53 @@ class SettingsOverlay(QWidget):
         theme_section.addLayout(theme_row)
         layout.addLayout(theme_section)
 
-        # 2. Seção Cursor da Caneta e Borracha — segmented control + prévia ao vivo
+        # 2. Seção Idioma — segmented control (English | Português)
+        lang_section = QVBoxLayout()
+        lang_section.setSpacing(8)
+        self._language_section_lbl = QLabel(page)
+        self._language_section_lbl.setObjectName("SettingsSectionLabel")
+        lang_section.addWidget(self._language_section_lbl)
+
+        lang_row = QHBoxLayout()
+        lang_row.setContentsMargins(0, 0, 0, 0)
+        lang_row.setSpacing(10)
+        lang_text_col = QVBoxLayout()
+        lang_text_col.setSpacing(1)
+        self._language_title_lbl = QLabel(page)
+        self._language_title_lbl.setObjectName("SettingsRowTitle")
+        self._language_desc_lbl = QLabel(page)
+        self._language_desc_lbl.setObjectName("SettingsHintLabel")
+        lang_text_col.addWidget(self._language_title_lbl)
+        lang_text_col.addWidget(self._language_desc_lbl)
+        lang_row.addLayout(lang_text_col, 1)
+
+        self.language_seg_bar = QFrame(page)
+        self.language_seg_bar.setObjectName("SettingsSegmentBar")
+        lang_seg_layout = QHBoxLayout(self.language_seg_bar)
+        lang_seg_layout.setContentsMargins(3, 3, 3, 3)
+        lang_seg_layout.setSpacing(3)
+        self._language_group = QButtonGroup(self)
+        self._language_group.setExclusive(True)
+        self.language_buttons: dict[str, QPushButton] = {}
+        for lang_code, lang_label in i18n.LANGUAGE_OPTIONS:
+            btn = QPushButton(lang_label, self.language_seg_bar)
+            btn.setObjectName("SettingsSegmentBtn")
+            btn.setCheckable(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _checked=False, code=lang_code: self._on_language_clicked(code))
+            self._language_group.addButton(btn)
+            self.language_buttons[lang_code] = btn
+            lang_seg_layout.addWidget(btn)
+        lang_row.addWidget(self.language_seg_bar)
+        lang_section.addLayout(lang_row)
+        layout.addLayout(lang_section)
+
+        # 3. Seção Cursor da Caneta e Borracha — segmented control + prévia ao vivo
         cursor_section = QVBoxLayout()
         cursor_section.setSpacing(8)
-        cursor_lbl = QLabel("CURSOR DA CANETA E BORRACHA", page)
-        cursor_lbl.setObjectName("SettingsSectionLabel")
-        cursor_section.addWidget(cursor_lbl)
+        self._cursor_section_lbl = QLabel(page)
+        self._cursor_section_lbl.setObjectName("SettingsSectionLabel")
+        cursor_section.addWidget(self._cursor_section_lbl)
 
         seg_bar = QFrame(page)
         seg_bar.setObjectName("SettingsSegmentBar")
@@ -523,8 +569,8 @@ class SettingsOverlay(QWidget):
         self._cursor_group = QButtonGroup(self)
         self._cursor_group.setExclusive(True)
         self.cursor_buttons: dict[str, QPushButton] = {}
-        for key, label in PEN_CURSOR_OPTIONS:
-            btn = QPushButton(label, seg_bar)
+        for key, label_key in PEN_CURSOR_OPTIONS:
+            btn = QPushButton(i18n.tr(label_key), seg_bar)
             btn.setObjectName("SettingsSegmentBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -537,34 +583,31 @@ class SettingsOverlay(QWidget):
         self.cursor_preview = CursorPreviewWidget(page)
         cursor_section.addWidget(self.cursor_preview)
 
-        hint_lbl = QLabel(
-            "Aplicado às ferramentas Caneta e Borracha no modo de desenho.",
-            page,
-        )
-        hint_lbl.setObjectName("SettingsHintLabel")
-        hint_lbl.setWordWrap(True)
-        cursor_section.addWidget(hint_lbl)
+        self._cursor_hint_lbl = QLabel(page)
+        self._cursor_hint_lbl.setObjectName("SettingsHintLabel")
+        self._cursor_hint_lbl.setWordWrap(True)
+        cursor_section.addWidget(self._cursor_hint_lbl)
         layout.addLayout(cursor_section)
 
-        # 3. Seção Caderno e Escrita — preferências reais persistidas
+        # 4. Seção Caderno e Escrita — preferências reais persistidas
         notebook_section = QVBoxLayout()
         notebook_section.setSpacing(10)
-        notebook_lbl = QLabel("CADERNO E ESCRITA", page)
-        notebook_lbl.setObjectName("SettingsSectionLabel")
-        notebook_section.addWidget(notebook_lbl)
+        self._notebook_section_lbl = QLabel(page)
+        self._notebook_section_lbl.setObjectName("SettingsSectionLabel")
+        notebook_section.addWidget(self._notebook_section_lbl)
 
-        # Cor padrão do papel (Creme / Branco puro)
+        # Cor padrão do papel (Cream / Pure white)
         paper_row = QHBoxLayout()
         paper_row.setContentsMargins(0, 0, 0, 0)
         paper_row.setSpacing(10)
         paper_text_col = QVBoxLayout()
         paper_text_col.setSpacing(1)
-        paper_title = QLabel("Cor padrão do papel", page)
-        paper_title.setObjectName("SettingsRowTitle")
-        paper_desc = QLabel("Usada ao criar novos cadernos de desenho", page)
-        paper_desc.setObjectName("SettingsHintLabel")
-        paper_text_col.addWidget(paper_title)
-        paper_text_col.addWidget(paper_desc)
+        self._paper_title_lbl = QLabel(page)
+        self._paper_title_lbl.setObjectName("SettingsRowTitle")
+        self._paper_desc_lbl = QLabel(page)
+        self._paper_desc_lbl.setObjectName("SettingsHintLabel")
+        paper_text_col.addWidget(self._paper_title_lbl)
+        paper_text_col.addWidget(self._paper_desc_lbl)
         paper_row.addLayout(paper_text_col, 1)
 
         paper_seg = QFrame(page)
@@ -575,8 +618,8 @@ class SettingsOverlay(QWidget):
         self._paper_group = QButtonGroup(self)
         self._paper_group.setExclusive(True)
         self.paper_buttons: dict[str, QPushButton] = {}
-        for hex_color, label in PAPER_COLOR_OPTIONS:
-            btn = QPushButton(label, paper_seg)
+        for hex_color, label_key in PAPER_COLOR_OPTIONS:
+            btn = QPushButton(i18n.tr(label_key), paper_seg)
             btn.setObjectName("SettingsSegmentBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -595,12 +638,12 @@ class SettingsOverlay(QWidget):
         minimap_row.setSpacing(10)
         minimap_text_col = QVBoxLayout()
         minimap_text_col.setSpacing(1)
-        minimap_title = QLabel("Mostrar minimapa em desenhos", page)
-        minimap_title.setObjectName("SettingsRowTitle")
-        minimap_desc = QLabel("Exibe a navegação rápida em cadernos de tela infinita", page)
-        minimap_desc.setObjectName("SettingsHintLabel")
-        minimap_text_col.addWidget(minimap_title)
-        minimap_text_col.addWidget(minimap_desc)
+        self._minimap_title_lbl = QLabel(page)
+        self._minimap_title_lbl.setObjectName("SettingsRowTitle")
+        self._minimap_desc_lbl = QLabel(page)
+        self._minimap_desc_lbl.setObjectName("SettingsHintLabel")
+        minimap_text_col.addWidget(self._minimap_title_lbl)
+        minimap_text_col.addWidget(self._minimap_desc_lbl)
         minimap_row.addLayout(minimap_text_col, 1)
 
         self.minimap_toggle = QCheckBox(page)
@@ -610,21 +653,21 @@ class SettingsOverlay(QWidget):
         minimap_row.addWidget(self.minimap_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
         notebook_section.addLayout(minimap_row)
 
-        # Som ao finalizar Pomodoro + botão discreto "Testar som"
+        # Som ao finalizar Pomodoro + botão discreto "Test sound"
         pomo_sound_row = QHBoxLayout()
         pomo_sound_row.setContentsMargins(0, 2, 0, 0)
         pomo_sound_row.setSpacing(8)
         pomo_text_col = QVBoxLayout()
         pomo_text_col.setSpacing(1)
-        pomo_title = QLabel("Som ao finalizar Pomodoro", page)
-        pomo_title.setObjectName("SettingsRowTitle")
-        pomo_desc = QLabel("Toca um chime suave ao concluir ciclos de foco ou pausa", page)
-        pomo_desc.setObjectName("SettingsHintLabel")
-        pomo_text_col.addWidget(pomo_title)
-        pomo_text_col.addWidget(pomo_desc)
+        self._pomo_title_lbl = QLabel(page)
+        self._pomo_title_lbl.setObjectName("SettingsRowTitle")
+        self._pomo_desc_lbl = QLabel(page)
+        self._pomo_desc_lbl.setObjectName("SettingsHintLabel")
+        pomo_text_col.addWidget(self._pomo_title_lbl)
+        pomo_text_col.addWidget(self._pomo_desc_lbl)
         pomo_sound_row.addLayout(pomo_text_col, 1)
 
-        self.test_pomodoro_sound_btn = QPushButton("Testar som", page)
+        self.test_pomodoro_sound_btn = QPushButton("", page)
         self.test_pomodoro_sound_btn.setObjectName("SettingsInlineBtn")
         self.test_pomodoro_sound_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.test_pomodoro_sound_btn.clicked.connect(self.pomodoroSoundTestRequested.emit)
@@ -659,15 +702,17 @@ class SettingsOverlay(QWidget):
         rows_layout.setContentsMargins(0, 0, 4, 0)
         rows_layout.setSpacing(6)
 
-        for action_desc, keys in SHORTCUT_ITEMS:
+        self._shortcut_desc_labels: list[tuple[str, QLabel]] = []
+        for desc_key, keys in SHORTCUT_ITEMS:
             row_frame = QFrame(container)
             row_frame.setObjectName("SettingsShortcutRow")
             row_layout = QHBoxLayout(row_frame)
             row_layout.setContentsMargins(10, 7, 10, 7)
             row_layout.setSpacing(8)
 
-            desc_lbl = QLabel(action_desc, row_frame)
+            desc_lbl = QLabel(i18n.tr(desc_key), row_frame)
             desc_lbl.setObjectName("SettingsShortcutDesc")
+            self._shortcut_desc_labels.append((desc_key, desc_lbl))
             row_layout.addWidget(desc_lbl, 1)
 
             for idx, key_combo in enumerate(keys):
@@ -713,11 +758,60 @@ class SettingsOverlay(QWidget):
         self.cursor_preview.set_cursor_style(key)
         self.penCursorSelected.emit(key)
 
+    def _on_language_clicked(self, lang_code: str) -> None:
+        norm = i18n.normalize_language(lang_code)
+        self._language = norm
+        i18n.set_language(norm)
+        self.retranslate_ui(norm)
+        self.languageSelected.emit(norm)
+
+    def retranslate_ui(self, language: str | None = None) -> None:
+        lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
+        self._language = lang
+        t = lambda key: i18n.tr(key, lang)  # noqa: E731
+
+        self.title_label.setText(t("settings.title"))
+        self.subtitle_label.setText(t("settings.subtitle"))
+        self.close_btn.setToolTip(t("settings.close_tooltip"))
+        self.tab_buttons[SETTINGS_TAB_GENERAL].setText(t("settings.tab.general"))
+        self.tab_buttons[SETTINGS_TAB_SHORTCUTS].setText(t("settings.tab.shortcuts"))
+
+        self._theme_section_lbl.setText(t("settings.section.appearance"))
+        for key, label_key in THEME_OPTIONS:
+            btn = self.theme_buttons[key]
+            if isinstance(btn, _ThemeOptionCard):
+                btn.name_label.setText(t(label_key))
+
+        self._language_section_lbl.setText(t("settings.section.language"))
+        self._language_title_lbl.setText(t("settings.language.title"))
+        self._language_desc_lbl.setText(t("settings.language.desc"))
+
+        self._cursor_section_lbl.setText(t("settings.section.cursor"))
+        for key, label_key in PEN_CURSOR_OPTIONS:
+            self.cursor_buttons[key].setText(t(label_key))
+        self._cursor_hint_lbl.setText(t("settings.cursor.hint"))
+
+        self._notebook_section_lbl.setText(t("settings.section.notebook"))
+        self._paper_title_lbl.setText(t("settings.paper.title"))
+        self._paper_desc_lbl.setText(t("settings.paper.desc"))
+        for hex_color, label_key in PAPER_COLOR_OPTIONS:
+            self.paper_buttons[hex_color].setText(t(label_key))
+
+        self._minimap_title_lbl.setText(t("settings.minimap.title"))
+        self._minimap_desc_lbl.setText(t("settings.minimap.desc"))
+        self._pomo_title_lbl.setText(t("settings.pomodoro_sound.title"))
+        self._pomo_desc_lbl.setText(t("settings.pomodoro_sound.desc"))
+        self.test_pomodoro_sound_btn.setText(t("settings.pomodoro_sound.test"))
+
+        for desc_key, lbl in self._shortcut_desc_labels:
+            lbl.setText(t(desc_key))
+
     def sync_state(
         self,
         *,
         theme_name: str,
         pen_cursor: str,
+        language: str | None = None,
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
         pomodoro_sound_enabled: bool = True,
@@ -729,6 +823,15 @@ class SettingsOverlay(QWidget):
             btn.blockSignals(False)
             if isinstance(btn, _ThemeOptionCard):
                 btn._sync_checked_visuals(key == current_theme)
+
+        current_lang = (
+            i18n.normalize_language(language) if language is not None else i18n.get_language()
+        )
+        self._language = current_lang
+        for code, btn in self.language_buttons.items():
+            btn.blockSignals(True)
+            btn.setChecked(code == current_lang)
+            btn.blockSignals(False)
 
         current_cursor = pen_cursor if pen_cursor in PEN_CURSOR_STYLES else DEFAULT_PEN_CURSOR
         for key, btn in self.cursor_buttons.items():
@@ -759,12 +862,15 @@ class SettingsOverlay(QWidget):
         *,
         theme_name: str,
         pen_cursor: str,
+        language: str | None = None,
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
         pomodoro_sound_enabled: bool = True,
     ) -> None:
+        self.retranslate_ui(language)
         self.sync_state(
             theme_name=theme_name,
+            language=language,
             pen_cursor=pen_cursor,
             default_paper_color=default_paper_color,
             minimap_visible=minimap_visible,
@@ -801,7 +907,9 @@ class SettingsOverlay(QWidget):
             self,
             self.panel,
             self.cursor_preview,
+            self.language_seg_bar,
             *self.tab_buttons.values(),
+            *self.language_buttons.values(),
             *self.cursor_buttons.values(),
             *self.paper_buttons.values(),
             self.minimap_toggle,

@@ -398,7 +398,7 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         self.assertEqual(cards[0].source_path, "lei8112/Lei nº 8.112-1990.md")
         self.assertIsNone(cards[0].source_page)
         self.assertTrue(cards[0].back_image)
-        self.assertEqual(win.flashcards_view.study_due_btn.text(), "Estudar pendentes (1)")
+        self.assertEqual(win.flashcards_view.study_due_btn.text(), "Study due (1)")
         self.assertEqual(win.calendar_view.day_reviews_badge.text(), "1")
 
         # Testa criação de baralho inline + desmarcar vínculo com a origem

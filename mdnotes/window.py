@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import __app_name__, icons, storage, theme
+from . import __app_name__, i18n, icons, storage, theme
 from .calendar_view import CalendarView
 from .drawing.view import VIEW_STATE_PREFIX, DrawingView
 from .drawing_model import DrawingFormatError, resolve_portable_path
@@ -92,6 +92,8 @@ class MainWindow(QMainWindow):
         self.folder: Path | None = None
         self._active_tab: str = TAB_NOTES
         self.theme_name = self.settings.value("theme", theme.LIGHT, str)
+        saved_lang = self.settings.value(i18n.SETTINGS_LANGUAGE_KEY, i18n.DEFAULT_LANGUAGE, str)
+        self.language = i18n.set_language(saved_lang)
         self.sort_by = self.settings.value("sortOrder", "name", str)
         self.pinned: set[Path] = self._load_pinned()
         self._closing = False
@@ -110,6 +112,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._build_shortcuts()
         self._apply_theme()
+        self.retranslate_ui()
 
         app = QApplication.instance()
         if app is not None:
@@ -526,8 +529,9 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(self.splitter)
         self._modal_overlay = FlashcardModalOverlay(self, store=self.flashcards_view.store)
-        self._settings_overlay = SettingsOverlay(self)
+        self._settings_overlay = SettingsOverlay(self, language=self.language)
         self._settings_overlay.themeSelected.connect(self.set_theme)
+        self._settings_overlay.languageSelected.connect(self.set_language)
         self._settings_overlay.penCursorSelected.connect(self._set_pen_cursor_style)
         self._settings_overlay.defaultPaperColorSelected.connect(self._set_default_paper_color)
         self._settings_overlay.minimapVisibilityToggled.connect(self._set_minimap_visible)
@@ -1038,13 +1042,16 @@ class MainWindow(QMainWindow):
             )
         elif pane.read_only and pane.stats_text:
             base = pane.stats_text.split(" · ", 1)[0]
-            text = f"{base} · Somente leitura"
+            text = f"{base} · {i18n.tr('topbar.status.readonly')}"
             pane.set_header_stats(text, pane.stats_tooltip)
             if pane is self.active_pane:
                 self._set_topbar_status(text, pane.stats_tooltip)
-        elif not pane.read_only and pane.stats_text.endswith("· Somente leitura"):
+        elif not pane.read_only and (
+            pane.stats_text.endswith("· Somente leitura")
+            or pane.stats_text.endswith("· Read-only")
+        ):
             base = pane.stats_text.split(" · ", 1)[0]
-            text = f"{base} · Salvo"
+            text = f"{base} · {i18n.tr('topbar.status.saved')}"
             pane.set_header_stats(text, pane.stats_tooltip)
             if pane is self.active_pane:
                 self._set_topbar_status(text, pane.stats_tooltip)
@@ -1155,9 +1162,9 @@ class MainWindow(QMainWindow):
             self.status_dot.hide()
             return
         lower = text.lower()
-        if "somente leitura" in lower:
+        if "somente leitura" in lower or "read-only" in lower:
             state = "readonly"
-        elif "salvando" in lower or "editando" in lower:
+        elif "salvando" in lower or "editando" in lower or "saving" in lower:
             state = "saving"
         else:
             state = "saved"
@@ -1445,11 +1452,17 @@ class MainWindow(QMainWindow):
         if not pane.is_drawing():
             return
         pane.tab_bar.set_dirty(pane.current, False if pane.read_only else bool(dirty))
-        unit = "traço" if strokes == 1 else "traços"
+        unit = (
+            i18n.tr("topbar.unit.stroke_one")
+            if strokes == 1
+            else i18n.tr("topbar.unit.stroke_many")
+        )
         if pane.read_only:
-            state_str = "Somente leitura"
+            state_str = i18n.tr("topbar.status.readonly")
         else:
-            state_str = "Editando…" if dirty else "Salvo"
+            state_str = (
+                i18n.tr("topbar.status.saving") if dirty else i18n.tr("topbar.status.saved")
+            )
         text = f"{strokes} {unit} · {state_str}"
         pane.set_header_stats(text, "")
         if pane is self.active_pane:
@@ -1557,14 +1570,20 @@ class MainWindow(QMainWindow):
         chars = int(meta.get("chars", 0))
         read_min = max(1, round(words / 200)) if words > 0 else 0
         if pane.read_only:
-            state_str = "Somente leitura"
+            state_str = i18n.tr("topbar.status.readonly")
         else:
-            state_str = "Editando…" if pane.editor_dirty else "Salvo"
-        word_unit = "palavra" if words == 1 else "palavras"
+            state_str = (
+                i18n.tr("topbar.status.saving")
+                if pane.editor_dirty
+                else i18n.tr("topbar.status.saved")
+            )
+        word_unit = (
+            i18n.tr("topbar.unit.word_one") if words == 1 else i18n.tr("topbar.unit.word_many")
+        )
         stats_text = f"{words} {word_unit} · {state_str}"
         stats_tip = (
-            f"{words} {word_unit} · {chars} caracteres"
-            + (f" · ~{read_min} min de leitura" if read_min else "")
+            f"{words} {word_unit} · {i18n.tr('topbar.chars_count', count=chars)}"
+            + (f" · {i18n.tr('topbar.read_time', minutes=read_min)}" if read_min else "")
         )
         pane.set_header_stats(stats_text, stats_tip)
         if pane is self.active_pane:
@@ -2920,12 +2939,50 @@ class MainWindow(QMainWindow):
         self.left_pane.set_minimap_visible(visible, persist=True)
         self.right_pane.set_minimap_visible(visible, persist=False)
 
+    def set_language(self, language: str) -> None:
+        self.language = i18n.set_language(language)
+        self.settings.setValue(i18n.SETTINGS_LANGUAGE_KEY, self.language)
+        self.retranslate_ui()
+
+    def retranslate_ui(self) -> None:
+        self.notes_tab_btn.setText(i18n.tr("nav.notes"))
+        self.notes_tab_btn.setToolTip(i18n.tr("nav.notes_tooltip"))
+        self.calendar_tab_btn.setText(i18n.tr("nav.calendar"))
+        self.calendar_tab_btn.setToolTip(i18n.tr("nav.calendar_tooltip"))
+        self.flashcards_tab_btn.setText(i18n.tr("nav.flashcards"))
+        self.flashcards_tab_btn.setToolTip(i18n.tr("nav.flashcards_tooltip"))
+
+        self.create_card_btn.setText(i18n.tr("topbar.create_card"))
+        self.create_card_btn.setToolTip(i18n.tr("topbar.create_card_tooltip"))
+        self.toc_btn.setToolTip(i18n.tr("topbar.toc_tooltip"))
+        self.source_btn.setToolTip(i18n.tr("topbar.source_tooltip"))
+        self.export_btn.setToolTip(i18n.tr("topbar.export_tooltip"))
+        self.split_btn.setToolTip(
+            i18n.tr("topbar.split_open_tooltip")
+            if self.is_split_open
+            else i18n.tr("topbar.split_closed_tooltip")
+        )
+        self.right_toggle_btn.setToolTip(i18n.tr("topbar.right_sidebar_tooltip"))
+        self.find_input.setPlaceholderText(i18n.tr("topbar.find_placeholder"))
+
+        self.sidebar.retranslate_ui()
+        self.right_sidebar.retranslate_ui()
+        self.calendar_view.retranslate_ui()
+        self.flashcards_view.retranslate_ui()
+        self._settings_overlay.retranslate_ui(self.language)
+        for pane in self._panes():
+            if pane.is_initialized:
+                pane.drawing_view.retranslate_ui()
+        if self.active_pane.current is not None and self.active_pane.is_drawing():
+            self._refresh_pane_status_after_mode_change(self.active_pane)
+
     def open_settings(self) -> None:
         if self._settings_overlay.is_open:
             self._settings_overlay.dismiss()
             return
         self._settings_overlay.open_settings(
             theme_name=self.theme_name,
+            language=self.language,
             pen_cursor=self.drawing_view.pen_cursor_style,
             default_paper_color=self.drawing_view.default_paper_color,
             minimap_visible=self.drawing_view.minimap_user_visible,

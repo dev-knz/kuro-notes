@@ -865,7 +865,7 @@ class AppAndUiTests(unittest.TestCase):
 
         # Sem seleção inicial -> aponta para a raiz
         self.assertEqual(sidebar.target_directory(), self.root)
-        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith("Nova pasta na raiz"))
+        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith("New folder in root"))
 
         # Seleciona a subpasta "Estudos"
         sub_item = sidebar._item_for(sub)
@@ -873,7 +873,7 @@ class AppAndUiTests(unittest.TestCase):
         sidebar.tree.setCurrentItem(sub_item)
         self._app.processEvents()
         self.assertEqual(sidebar.target_directory(), sub)
-        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith('Nova pasta em "Estudos"'))
+        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith('New folder in "Estudos"'))
 
         # Clica com botão esquerdo na área vazia abaixo dos itens da árvore
         vp = sidebar.tree.viewport()
@@ -893,7 +893,7 @@ class AppAndUiTests(unittest.TestCase):
         self.assertIsNone(sidebar.tree.currentItem())
         self.assertEqual(sidebar.tree.selectedItems(), [])
         self.assertEqual(sidebar.target_directory(), self.root)
-        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith("Nova pasta na raiz"))
+        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith("New folder in root"))
 
         # Todos os botões de criação voltam a apontar para a raiz
         created_folders: list[Path] = []
@@ -915,15 +915,15 @@ class AppAndUiTests(unittest.TestCase):
         self.assertEqual(created_drawings, [self.root])
         self.assertEqual(created_inf, [self.root])
 
-        # Arquivo na raiz -> tooltip "Nova pasta na raiz"
+        # Arquivo na raiz -> tooltip "New folder in root"
         sidebar.select(root_note)
         self.assertEqual(sidebar.target_directory(), self.root)
-        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith("Nova pasta na raiz"))
+        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith("New folder in root"))
 
-        # Arquivo dentro da subpasta -> tooltip 'Nova pasta em "Estudos"'
+        # Arquivo dentro da subpasta -> tooltip 'New folder in "Estudos"'
         sidebar.select(nested_note)
         self.assertEqual(sidebar.target_directory(), sub)
-        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith('Nova pasta em "Estudos"'))
+        self.assertTrue(sidebar.new_folder_btn.toolTip().startswith('New folder in "Estudos"'))
 
     def test_sidebar_compact_new_dropdown_menu_and_divider(self) -> None:
         sub = storage.create_subfolder(self.root, "Cadernos")
@@ -991,7 +991,7 @@ class AppAndUiTests(unittest.TestCase):
         self.assertTrue(sidebar.new_menu.isVisible())
         self.assertEqual(
             [act.text() for act in sidebar.new_menu.actions()],
-            ["Nova nota", "Novo desenho", "Quadro infinito"],
+            ["New note", "New drawing", "Infinite canvas"],
         )
         for act in sidebar.new_menu.actions():
             self.assertFalse(act.icon().isNull())
@@ -1061,43 +1061,43 @@ class AppAndUiTests(unittest.TestCase):
 
         empty_menu = sidebar._build_context_menu(empty_pos)
         empty_actions = {act.text(): act for act in empty_menu.actions() if act.text()}
-        for expected in ("Nova pasta", "Nova nota", "Novo desenho", "Quadro infinito"):
+        for expected in ("New folder", "New note", "New drawing", "Infinite canvas"):
             self.assertIn(expected, empty_actions)
 
-        empty_actions["Nova pasta"].trigger()
-        empty_actions["Nova nota"].trigger()
-        empty_actions["Novo desenho"].trigger()
-        empty_actions["Quadro infinito"].trigger()
+        empty_actions["New folder"].trigger()
+        empty_actions["New note"].trigger()
+        empty_actions["New drawing"].trigger()
+        empty_actions["Infinite canvas"].trigger()
 
         self.assertEqual(folders, [self.root])
         self.assertEqual(notes, [self.root])
         self.assertEqual(drawings, [self.root])
         self.assertEqual(infinites, [self.root])
 
-        # Menu de contexto na pasta "Projetos" oferece "Nova subpasta" e "Nova pasta na raiz"
+        # Menu de contexto na pasta "Projetos" oferece "New subfolder" e "New folder in root"
         sub_item = sidebar._item_for(sub)
         self.assertIsNotNone(sub_item)
         sub_pos = sidebar.tree.visualItemRect(sub_item).center()
         sub_menu = sidebar._build_context_menu(sub_pos)
         sub_actions = {act.text(): act for act in sub_menu.actions() if act.text()}
-        self.assertIn("Nova subpasta", sub_actions)
-        self.assertIn("Nova pasta na raiz", sub_actions)
+        self.assertIn("New subfolder", sub_actions)
+        self.assertIn("New folder in root", sub_actions)
 
         folders.clear()
-        sub_actions["Nova subpasta"].trigger()
-        sub_actions["Nova pasta na raiz"].trigger()
+        sub_actions["New subfolder"].trigger()
+        sub_actions["New folder in root"].trigger()
         self.assertEqual(folders, [sub, self.root])
 
-        # Menu de contexto em nota aninhada também oferece "Nova pasta na raiz"
+        # Menu de contexto em nota aninhada também oferece "New folder in root"
         note_item = sidebar._item_for(nested_note)
         self.assertIsNotNone(note_item)
         note_pos = sidebar.tree.visualItemRect(note_item).center()
         note_menu = sidebar._build_context_menu(note_pos)
         note_actions = {act.text(): act for act in note_menu.actions() if act.text()}
-        self.assertIn("Nova pasta na raiz", note_actions)
+        self.assertIn("New folder in root", note_actions)
 
         folders.clear()
-        note_actions["Nova pasta na raiz"].trigger()
+        note_actions["New folder in root"].trigger()
         self.assertEqual(folders, [self.root])
 
     def test_main_window_write_blocks_path_traversal_and_export_html_escapes(self) -> None:

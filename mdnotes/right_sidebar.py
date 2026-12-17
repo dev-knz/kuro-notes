@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons
+from . import i18n, icons
 from .calculator_widget import StudyCalculatorWidget
 from .pomodoro_sound import POMODORO_SOUND_ENABLED_KEY, PomodoroChimePlayer
 from .tasks import TaskStore, format_day_heading, format_short_date_badge, parse_iso_date
@@ -383,7 +383,7 @@ class RightSidebar(QFrame):
         self._build_ui()
         self._apply_pomodoro_collapsed_state(save=False)
         self._update_sound_button_ui()
-        self._update_pomodoro_ui()
+        self.retranslate_ui()
         self._rebuild_tasks_ui()
         self._apply_initial_splitter_sizes()
 
@@ -935,6 +935,16 @@ class RightSidebar(QFrame):
         self.pomodoroPhaseFinished.emit(finished_mode, self._completed_cycles)
         self.pomodoroTick.emit(self._mode, self._remaining_seconds, self._running)
 
+    def retranslate_ui(self) -> None:
+        self.pomo_title.setText(i18n.tr("pomodoro.title"))
+        self.focus_mode_btn.setText(i18n.tr("pomodoro.mode.focus"))
+        self.short_break_btn.setText(i18n.tr("pomodoro.mode.short_break"))
+        self.long_break_btn.setText(i18n.tr("pomodoro.mode.long_break"))
+        self.tasks_title.setText(i18n.tr("tasks.title"))
+        self.empty_tasks_label.setText(i18n.tr("tasks.empty"))
+        self.task_input.setPlaceholderText(i18n.tr("tasks.input_placeholder"))
+        self._update_pomodoro_ui()
+
     def _update_pomodoro_ui(self, just_finished: str | None = None) -> None:
         for mode_key, btn in self._mode_buttons.items():
             btn.blockSignals(True)
@@ -942,8 +952,8 @@ class RightSidebar(QFrame):
             btn.blockSignals(False)
 
         self.time_label.setText(self.format_remaining_time())
-        unit = "ciclo" if self._completed_cycles == 1 else "ciclos"
-        self.cycle_badge.setText(f"{self._completed_cycles} {unit}")
+        cycles_key = "pomodoro.cycles_one" if self._completed_cycles == 1 else "pomodoro.cycles_many"
+        self.cycle_badge.setText(i18n.tr(cycles_key, count=self._completed_cycles))
 
         total = max(1, self._total_seconds)
         elapsed = max(0, min(total, total - self._remaining_seconds))
@@ -962,28 +972,32 @@ class RightSidebar(QFrame):
         accent = mode_accent_color(self._mode, self._palette)
         color = self._palette.text_strong if self._palette else "#37352f"
         if self._running:
-            self.start_pause_btn.setText("Pausar")
+            self.start_pause_btn.setText(i18n.tr("pomodoro.btn.pause"))
             self.start_pause_btn.setIcon(icons.icon("pause", accent))
             if self._mode == MODE_FOCUS:
-                self.status_label.setText("Em foco")
+                self.status_label.setText(i18n.tr("pomodoro.status.focusing"))
             elif self._mode == MODE_SHORT_BREAK:
-                self.status_label.setText("Pausa curta")
+                self.status_label.setText(i18n.tr("pomodoro.status.short_break"))
             else:
-                self.status_label.setText("Pausa longa")
+                self.status_label.setText(i18n.tr("pomodoro.status.long_break"))
         else:
             is_paused_midway = 0 < self._remaining_seconds < self._total_seconds
-            self.start_pause_btn.setText("Retomar" if is_paused_midway else "Iniciar")
+            self.start_pause_btn.setText(
+                i18n.tr("pomodoro.btn.resume") if is_paused_midway else i18n.tr("pomodoro.btn.start")
+            )
             self.start_pause_btn.setIcon(icons.icon("play", accent if is_paused_midway else color))
             if just_finished == MODE_FOCUS:
-                self.status_label.setText("Foco concluído!")
+                self.status_label.setText(i18n.tr("pomodoro.status.focus_done"))
             elif just_finished in (MODE_SHORT_BREAK, MODE_LONG_BREAK):
-                self.status_label.setText("Pausa concluída!")
+                self.status_label.setText(i18n.tr("pomodoro.status.break_done"))
             elif is_paused_midway:
-                self.status_label.setText("Pausado")
+                self.status_label.setText(i18n.tr("pomodoro.status.paused"))
             elif self._mode == MODE_FOCUS:
-                self.status_label.setText("Pronto para focar")
+                self.status_label.setText(i18n.tr("pomodoro.status.ready"))
+            elif self._mode == MODE_SHORT_BREAK:
+                self.status_label.setText(i18n.tr("pomodoro.mode_label.short_break"))
             else:
-                self.status_label.setText(MODE_LABELS[self._mode])
+                self.status_label.setText(i18n.tr("pomodoro.mode_label.long_break"))
 
     # ------------------------------------------------------------------ #
     # Lógica da Lista de Tarefas                                         #

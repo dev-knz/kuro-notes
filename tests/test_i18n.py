@@ -1,0 +1,178 @@
+"""Testes de internacionalização (i18n): idioma padrão inglês, paridade de chaves e troca ao vivo."""
+
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
+
+from mdnotes import i18n
+from mdnotes.settings_dialog import SETTINGS_TAB_GENERAL, SETTINGS_TAB_SHORTCUTS
+from mdnotes.window import MainWindow
+
+_PLACEHOLDER_RE = re.compile(r"\{[a-zA-Z0-9_]+\}")
+
+
+class I18nModuleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        i18n.set_language(i18n.DEFAULT_LANGUAGE)
+
+    def tearDown(self) -> None:
+        i18n.set_language(i18n.DEFAULT_LANGUAGE)
+
+    def test_default_language_is_english(self) -> None:
+        self.assertEqual(i18n.DEFAULT_LANGUAGE, "en")
+        self.assertEqual(i18n.get_language(), "en")
+        self.assertEqual(i18n.tr("nav.notes"), "Notes")
+        self.assertEqual(i18n.tr("settings.title"), "Settings")
+        self.assertEqual(i18n.tr("page.section.style"), "Page style")
+
+    def test_full_key_and_placeholder_parity_between_en_and_pt_br(self) -> None:
+        en_keys = set(i18n.TRANSLATIONS[i18n.LANG_EN].keys())
+        pt_keys = set(i18n.TRANSLATIONS[i18n.LANG_PT_BR].keys())
+        self.assertTrue(en_keys, "Dicionário 'en' não pode estar vazio")
+        self.assertEqual(
+            en_keys,
+            pt_keys,
+            msg=(
+                f"Chaves divergentes entre 'en' e 'pt_BR': "
+                f"só em en={sorted(en_keys - pt_keys)}, só em pt_BR={sorted(pt_keys - en_keys)}"
+            ),
+        )
+
+        for key in sorted(en_keys):
+            en_val = i18n.TRANSLATIONS[i18n.LANG_EN][key]
+            pt_val = i18n.TRANSLATIONS[i18n.LANG_PT_BR][key]
+            self.assertTrue(en_val.strip(), msg=f"Valor vazio em 'en' para '{key}'")
+            self.assertTrue(pt_val.strip(), msg=f"Valor vazio em 'pt_BR' para '{key}'")
+            en_ph = set(_PLACEHOLDER_RE.findall(en_val))
+            pt_ph = set(_PLACEHOLDER_RE.findall(pt_val))
+            self.assertEqual(
+                en_ph,
+                pt_ph,
+                msg=f"Placeholders divergentes na chave '{key}': en={en_ph}, pt_BR={pt_ph}",
+            )
+
+    def test_normalize_language_and_formatting(self) -> None:
+        self.assertEqual(i18n.normalize_language(None), "en")
+        self.assertEqual(i18n.normalize_language(""), "en")
+        self.assertEqual(i18n.normalize_language("en-US"), "en")
+        self.assertEqual(i18n.normalize_language("fr"), "en")
+        self.assertEqual(i18n.normalize_language("pt"), "pt_BR")
+        self.assertEqual(i18n.normalize_language("pt-BR"), "pt_BR")
+        self.assertEqual(i18n.normalize_language("pt_BR"), "pt_BR")
+
+        self.assertEqual(
+            i18n.tr("sidebar.new_folder_in_tooltip", language="en", name="Math"),
+            'New folder in "Math"  (Ctrl+Shift+N)',
+        )
+        self.assertEqual(
+            i18n.tr("sidebar.new_folder_in_tooltip", language="pt_BR", name="Math"),
+            'Nova pasta em "Math"  (Ctrl+Shift+N)',
+        )
+
+
+class I18nSettingsIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        i18n.set_language(i18n.DEFAULT_LANGUAGE)
+
+    def tearDown(self) -> None:
+        i18n.set_language(i18n.DEFAULT_LANGUAGE)
+
+    def test_language_switcher_updates_ui_live_and_persists_in_qsettings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            settings_path = str(Path(tmp) / "i18n_prefs.ini")
+            settings = QSettings(settings_path, QSettings.Format.IniFormat)
+
+            win = MainWindow(settings=settings)
+            win.resize(1100, 720)
+            win.show()
+            self._app.processEvents()
+
+            # 1. Idioma padrão inicial é Inglês ("en")
+            self.assertEqual(win.language, "en")
+            self.assertEqual(win.notes_tab_btn.text(), "Notes")
+            self.assertEqual(win.calendar_tab_btn.text(), "Calendar")
+            self.assertEqual(win.flashcards_tab_btn.text(), "Flashcards")
+            self.assertEqual(win.create_card_btn.text(), "Create card")
+            self.assertEqual(win.sidebar.search_input.placeholderText(), "Search notes…")
+            self.assertEqual(win.sidebar.new_note_action.text(), "New note")
+            self.assertEqual(win.sidebar.new_drawing_action.text(), "New drawing")
+            self.assertEqual(win.sidebar.new_infinite_action.text(), "Infinite canvas")
+            self.assertEqual(win.right_sidebar.tasks_title.text(), "Tasks")
+            self.assertEqual(win.calendar_view.today_btn.text(), "Today")
+            self.assertEqual(win.flashcards_view.new_deck_btn.text(), "New deck")
+
+            # Abre SettingsDialog e confirma estado inicial em inglês
+            win.open_settings()
+            self._app.processEvents()
+            dlg = win._settings_overlay
+            self.assertTrue(dlg.is_open)
+            self.assertEqual(dlg.title_label.text(), "Settings")
+            self.assertEqual(dlg.tab_buttons[SETTINGS_TAB_GENERAL].text(), "General")
+            self.assertEqual(dlg.tab_buttons[SETTINGS_TAB_SHORTCUTS].text(), "Shortcuts")
+            self.assertTrue(dlg.language_buttons[i18n.LANG_EN].isChecked())
+            self.assertFalse(dlg.language_buttons[i18n.LANG_PT_BR].isChecked())
+
+            # 2. Alterna para Português no SettingsDialog -> atualização imediata em toda a UI
+            dlg.language_buttons[i18n.LANG_PT_BR].click()
+            self._app.processEvents()
+
+            self.assertEqual(win.language, "pt_BR")
+            self.assertEqual(settings.value(i18n.SETTINGS_LANGUAGE_KEY, "", str), "pt_BR")
+            self.assertEqual(dlg.title_label.text(), "Configurações")
+            self.assertEqual(dlg.tab_buttons[SETTINGS_TAB_GENERAL].text(), "Geral")
+            self.assertEqual(dlg.tab_buttons[SETTINGS_TAB_SHORTCUTS].text(), "Atalhos")
+            self.assertEqual(win.notes_tab_btn.text(), "Notas")
+            self.assertEqual(win.calendar_tab_btn.text(), "Calendário")
+            self.assertEqual(win.create_card_btn.text(), "Criar card")
+            self.assertEqual(win.sidebar.search_input.placeholderText(), "Buscar notas…")
+            self.assertEqual(win.sidebar.new_note_action.text(), "Nova nota")
+            self.assertEqual(win.sidebar.new_drawing_action.text(), "Novo desenho")
+            self.assertEqual(win.sidebar.new_infinite_action.text(), "Quadro infinito")
+            self.assertEqual(win.right_sidebar.tasks_title.text(), "Tarefas")
+            self.assertEqual(win.calendar_view.today_btn.text(), "Hoje")
+            self.assertEqual(win.flashcards_view.new_deck_btn.text(), "Novo baralho")
+            self.assertEqual(win.drawing_view.page_popover._title_label.text(), "Página")
+            self.assertEqual(win.drawing_view.page_popover.pattern_btns["plain"].text(), "Lisa")
+
+            # 3. Nova instância de MainWindow restaura "pt_BR" de QSettings
+            win.close()
+            win.deleteLater()
+            self._app.processEvents()
+
+            settings2 = QSettings(settings_path, QSettings.Format.IniFormat)
+            win2 = MainWindow(settings=settings2)
+            self.assertEqual(win2.language, "pt_BR")
+            self.assertEqual(win2.notes_tab_btn.text(), "Notas")
+            self.assertEqual(win2.sidebar.new_note_action.text(), "Nova nota")
+
+            # 4. Alterna de volta para English
+            win2.open_settings()
+            self._app.processEvents()
+            win2._settings_overlay.language_buttons[i18n.LANG_EN].click()
+            self._app.processEvents()
+            self.assertEqual(win2.language, "en")
+            self.assertEqual(settings2.value(i18n.SETTINGS_LANGUAGE_KEY, "", str), "en")
+            self.assertEqual(win2.notes_tab_btn.text(), "Notes")
+            self.assertEqual(win2.drawing_view.page_popover._title_label.text(), "Page")
+            self.assertEqual(win2.drawing_view.page_popover.pattern_btns["plain"].text(), "Blank")
+
+            win2.close()
+            win2.deleteLater()
+            self._app.processEvents()
+
+
+if __name__ == "__main__":
+    unittest.main()

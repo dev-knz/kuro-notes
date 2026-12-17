@@ -334,7 +334,7 @@ class CalendarFlashcardsUITests(unittest.TestCase):
         self.assertEqual(len(win.calendar_view.reviews_for_date(today_iso)), 2)
 
         win.set_active_tab(TAB_FLASHCARDS)
-        self.assertEqual(win.flashcards_view.study_due_btn.text(), "Estudar pendentes (2)")
+        self.assertEqual(win.flashcards_view.study_due_btn.text(), "Study due (2)")
         win.flashcards_view.study_due_btn.click()
         self.app.processEvents()
 
