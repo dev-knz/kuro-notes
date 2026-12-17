@@ -97,6 +97,11 @@ class AppAndUiTests(unittest.TestCase):
             self.assertIn("QFrame#RightSidebar", qss)
             self.assertIn("QListWidget#TaskList", qss)
             self.assertIn("QFrame#ViewTabBar", qss)
+            expected_accent = "#7B98BA" if name == theme.DARK else "#2B5B84"
+            view_tab_checked = qss.split("QPushButton#ViewTabBtn:checked {", 1)[1].split("}", 1)[0]
+            doc_tab_active = qss.split('QFrame#DocumentTab[active="true"] {', 1)[1].split("}", 1)[0]
+            self.assertIn(f"border-top: 2px solid {expected_accent};", view_tab_checked)
+            self.assertIn(f"border-top: 2px solid {expected_accent};", doc_tab_active)
             self.assertIn("QWidget#CalendarView", qss)
             self.assertIn("QFrame#CalendarGridCard", qss)
             self.assertIn("QFrame#CalendarDayPanel", qss)

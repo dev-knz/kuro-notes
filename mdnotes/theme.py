@@ -396,8 +396,9 @@ QPushButton#ViewTabBtn {{
     background: transparent;
     color: {p.muted};
     border: 1px solid transparent;
+    border-top: 2px solid transparent;
     border-radius: 6px;
-    padding: 5px 14px;
+    padding: 3px 14px 4px 14px;
     font-size: 12.5px;
     font-weight: 500;
 }}
@@ -409,7 +410,7 @@ QPushButton#ViewTabBtn:checked {{
     background: {'#2B303C' if is_dark else '#FFFFFF'};
     color: {p.text_strong};
     border: {'1px solid #3A4050' if is_dark else 'none'};
-    border-bottom: 2px solid {settings_accent};
+    border-top: 2px solid {settings_accent};
     font-weight: 600;
 }}
 
