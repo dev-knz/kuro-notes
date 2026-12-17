@@ -30,7 +30,7 @@ from mdnotes.drawing_model import (
     loads_document,
     resolve_color,
 )
-from mdnotes.pdf_engine import PdfDocumentCache
+from mdnotes.pdf_engine import PdfDocumentCache, export_annotated_pdf
 from mdnotes.sidebar import PATH_ROLE, Sidebar
 
 
@@ -166,6 +166,82 @@ class MultiPageModelAndStorageTests(unittest.TestCase):
         storage.delete_note(moved)
         self.assertFalse(moved.exists())
         self.assertFalse(moved_companion.exists())
+
+    def test_export_pdf_keeps_open_strokes_open(self) -> None:
+        # Traço aberto em "L" (caneta), traço aberto em "C" com pressão variável e marca-texto aberto em "L"
+        l_pen = Stroke(
+            "pen_l",
+            "ink",
+            4.0,
+            False,
+            [(100.0, 100.0, 0.7), (100.0, 300.0, 0.7), (300.0, 300.0, 0.7)],
+        )
+        c_pen_var = Stroke(
+            "pen_c",
+            "blue",
+            4.0,
+            False,
+            [
+                (500.0, 100.0, 0.2),
+                (400.0, 140.0, 0.2),
+                (400.0, 260.0, 0.9),
+                (500.0, 300.0, 0.9),
+            ],
+        )
+        l_hl = Stroke(
+            "hl_l",
+            "yellow",
+            16.0,
+            True,
+            [(100.0, 500.0, 1.0), (100.0, 700.0, 1.0), (300.0, 700.0, 1.0)],
+        )
+        page = DrawingPage(
+            page_id="p_open",
+            type=PAGE_TYPE_BLANK,
+            width=PAGE_WIDTH,
+            height=DEFAULT_BLANK_PAGE_HEIGHT,
+            background="blank",
+            strokes=[l_pen, c_pen_var, l_hl],
+        )
+
+        out_pdf = self.root / "open_strokes.pdf"
+        export_annotated_pdf([page], out_pdf, default_background="blank")
+
+        doc = fitz.open(str(out_pdf))
+        try:
+            pdf_page = doc[0]
+            raw_stream = pdf_page.read_contents().decode("latin1")
+            # Nenhum operador PDF `h` (closepath) deve ser emitido para traços abertos
+            self.assertNotIn("\nh\n", raw_stream)
+
+            drawings = pdf_page.get_drawings()
+            # 1 polyline do marca-texto + 1 polyline do L + runs do C com pressão variável
+            self.assertGreaterEqual(len(drawings), 3)
+
+            # Ordem no export: marca-texto primeiro, depois caneta
+            hl_drawing = drawings[0]
+            self.assertEqual(len(hl_drawing["items"]), 2)
+            self.assertFalse(hl_drawing["closePath"])
+            self.assertNotEqual(hl_drawing["items"][-1][2], hl_drawing["items"][0][1])
+
+            l_drawing = drawings[1]
+            self.assertEqual(len(l_drawing["items"]), 2)
+            self.assertFalse(l_drawing["closePath"])
+            self.assertEqual(l_drawing["lineCap"], (1, 1, 1))
+            self.assertEqual(l_drawing["lineJoin"], 1.0)
+            self.assertNotEqual(l_drawing["items"][-1][2], l_drawing["items"][0][1])
+
+            # Todos os runs do traço em C juntos devem ter exatamente 3 segmentos (4 pontos - 1), sem fechamento
+            c_drawings = drawings[2:]
+            c_segments = sum(len(d["items"]) for d in c_drawings)
+            self.assertEqual(c_segments, 3)
+            for d in c_drawings:
+                self.assertFalse(d["closePath"])
+                self.assertEqual(d["lineCap"], (1, 1, 1))
+                self.assertEqual(d["lineJoin"], 1.0)
+                self.assertNotEqual(d["items"][-1][2], d["items"][0][1])
+        finally:
+            doc.close()
 
 
 class PdfCanvasViewAndExportTests(unittest.TestCase):

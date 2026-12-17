@@ -449,7 +449,7 @@ def _draw_blank_pattern_pdf(
         while y < ph - 2.0:
             shape.draw_line((0.0, y), (pw, y))
             y += step_y
-        shape.finish(color=grid_rgb, width=0.45)
+        shape.finish(color=grid_rgb, width=0.45, closePath=False)
     elif bg == "grid":
         y = step_y
         while y < ph - 2.0:
@@ -459,7 +459,7 @@ def _draw_blank_pattern_pdf(
         while x < pw - 2.0:
             shape.draw_line((x, 0.0), (x, ph))
             x += step_x
-        shape.finish(color=grid_rgb, width=0.45)
+        shape.finish(color=grid_rgb, width=0.45, closePath=False)
     else:
         y = step_y
         while y < ph - 2.0:
@@ -494,6 +494,7 @@ def _draw_strokes_on_pdf_page(pdf_page, page: DrawingPage, sx: float, sy: float)
                 lineCap=0,
                 lineJoin=1,
                 stroke_opacity=HIGHLIGHTER_ALPHA,
+                closePath=False,
             )
         shape.commit()
 
@@ -523,12 +524,12 @@ def _draw_strokes_on_pdf_page(pdf_page, page: DrawingPage, sx: float, sy: float)
                 run_pts.append(p1_pt)
             else:
                 shape.draw_polyline(run_pts)
-                shape.finish(color=rgb, width=run_w, lineCap=1, lineJoin=1)
+                shape.finish(color=rgb, width=run_w, lineCap=1, lineJoin=1, closePath=False)
                 run_pts = [(x0 * sx, y0 * sy), p1_pt]
                 run_w = seg_w
         if run_w is not None and len(run_pts) >= 2:
             shape.draw_polyline(run_pts)
-            shape.finish(color=rgb, width=run_w, lineCap=1, lineJoin=1)
+            shape.finish(color=rgb, width=run_w, lineCap=1, lineJoin=1, closePath=False)
         shape.commit()
 
 
