@@ -124,6 +124,23 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(dlg.tab_buttons[SETTINGS_TAB_SHORTCUTS].text(), "Shortcuts")
             self.assertTrue(dlg.language_buttons[i18n.LANG_EN].isChecked())
             self.assertFalse(dlg.language_buttons[i18n.LANG_PT_BR].isChecked())
+            # Nenhum corte nos rótulos English | Português
+            for lang_code, btn in dlg.language_buttons.items():
+                self.assertGreaterEqual(
+                    btn.width(),
+                    btn.sizeHint().width(),
+                    msg=f"Botão de idioma '{lang_code}' cortado: width={btn.width()} < sizeHint={btn.sizeHint().width()}",
+                )
+            self.assertTrue(dlg.cursor_preview.preview_text().startswith("Preview · "))
+
+            # Tooltips e navegação da DrawingView em inglês
+            dv = win.drawing_view
+            self.assertIn("Pen", dv.pen_btn.toolTip())
+            self.assertIn("Stroke eraser", dv.eraser_btn.toolTip())
+            self.assertIn("Undo", dv.undo_btn.toolTip())
+            self.assertEqual(dv.page_label.text(), "Page 1 of 1")
+            self.assertIn("Export notebook", dv.export_pdf_btn.toolTip())
+            self.assertIn("Reset normal page view", dv.reset_zoom_btn.toolTip())
 
             # 2. Alterna para Português no SettingsDialog -> atualização imediata em toda a UI
             dlg.language_buttons[i18n.LANG_PT_BR].click()
@@ -134,6 +151,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(dlg.title_label.text(), "Configurações")
             self.assertEqual(dlg.tab_buttons[SETTINGS_TAB_GENERAL].text(), "Geral")
             self.assertEqual(dlg.tab_buttons[SETTINGS_TAB_SHORTCUTS].text(), "Atalhos")
+            self.assertTrue(dlg.cursor_preview.preview_text().startswith("Prévia · "))
             self.assertEqual(win.notes_tab_btn.text(), "Notas")
             self.assertEqual(win.calendar_tab_btn.text(), "Calendário")
             self.assertEqual(win.create_card_btn.text(), "Criar card")
@@ -144,8 +162,12 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win.right_sidebar.tasks_title.text(), "Tarefas")
             self.assertEqual(win.calendar_view.today_btn.text(), "Hoje")
             self.assertEqual(win.flashcards_view.new_deck_btn.text(), "Novo baralho")
-            self.assertEqual(win.drawing_view.page_popover._title_label.text(), "Página")
-            self.assertEqual(win.drawing_view.page_popover.pattern_btns["plain"].text(), "Lisa")
+            self.assertEqual(dv.page_popover._title_label.text(), "Página")
+            self.assertEqual(dv.page_popover.pattern_btns["plain"].text(), "Lisa")
+            self.assertIn("Caneta", dv.pen_btn.toolTip())
+            self.assertIn("Borracha", dv.eraser_btn.toolTip())
+            self.assertIn("Desfazer", dv.undo_btn.toolTip())
+            self.assertEqual(dv.page_label.text(), "Página 1 de 1")
 
             # 3. Nova instância de MainWindow restaura "pt_BR" de QSettings
             win.close()
@@ -168,6 +190,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win2.notes_tab_btn.text(), "Notes")
             self.assertEqual(win2.drawing_view.page_popover._title_label.text(), "Page")
             self.assertEqual(win2.drawing_view.page_popover.pattern_btns["plain"].text(), "Blank")
+            self.assertEqual(win2.drawing_view.page_label.text(), "Page 1 of 1")
 
             win2.close()
             win2.deleteLater()

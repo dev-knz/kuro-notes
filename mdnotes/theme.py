@@ -2246,8 +2246,7 @@ QPushButton#SettingsSegmentBtn {{
     color: {p.muted};
     border: 1px solid transparent;
     border-radius: 6px;
-    padding: 5px 12px;
-    min-width: 0px;
+    padding: 5px 14px;
     font-size: 12px;
     font-weight: 500;
 }}

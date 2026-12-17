@@ -110,7 +110,7 @@ class DrawingToolShortcutsTests(unittest.TestCase):
         self.assertEqual(self.view._active_color_slot, 0)
 
     def test_tooltips_document_shortcuts(self) -> None:
-        self.assertIn("(P ou B)", self.view.pen_btn.toolTip())
+        self.assertIn("(P or B)", self.view.pen_btn.toolTip())
         self.assertIn("(E)", self.view.eraser_btn.toolTip())
         self.assertIn("(L)", self.view.lasso_btn.toolTip())
         self.assertIn("(K)", self.view.laser_btn.toolTip())

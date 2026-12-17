@@ -113,7 +113,6 @@ from .commands import (
 )
 from .minimap import InfiniteMinimap
 from .popovers import (
-    BACKGROUND_LABELS,
     PageStylePopover,
     _color_wheel_icon,
     _ColorSlotButton,
@@ -468,7 +467,10 @@ class DrawingView(QWidget):
         self.pen_popover.set_color(self.canvas.color)
 
         self._refresh_all_color_slot_buttons()
+        self._current_page_1based = 1
+        self._total_pages = 1
         self._sync_toolbar_state()
+        self.retranslate_ui()
         self._sync_pdf_controls()
         self._on_current_page_changed(1, max(1, self.canvas.page_count))
 
@@ -971,7 +973,7 @@ class DrawingView(QWidget):
         self.minimap_toggle_btn.setChecked(target)
         self.minimap_toggle_btn.blockSignals(False)
         self.minimap_toggle_btn.setToolTip(
-            "Ocultar minimapa de navegação" if target else "Mostrar minimapa de navegação"
+            i18n.tr("draw.minimap.hide") if target else i18n.tr("draw.minimap.show")
         )
         show_map = self.canvas.is_infinite and self._minimap_user_visible
         self.minimap.setVisible(show_map)
@@ -1857,12 +1859,15 @@ class DrawingView(QWidget):
         btn = self.color_slot_buttons[slot_index]
         btn.setIcon(icon)
         key_num = slot_index + 1
+        color_key = f"draw.color.name.{slot_val}"
         if slot_val in COLOR_LABELS:
-            btn.setToolTip(f"Cor: {COLOR_LABELS[slot_val]}  ({key_num} · duplo clique para personalizar)")
-            sel_tip = f"Aplicar cor à seleção: {COLOR_LABELS[slot_val]}"
+            color_label = i18n.tr(color_key)
+            btn.setToolTip(i18n.tr("draw.color.slot", label=color_label, num=key_num))
+            sel_tip = i18n.tr("draw.color.apply_selection", label=color_label)
         else:
-            btn.setToolTip(f"Cor personalizada: {slot_val.upper()}  ({key_num} · duplo clique para editar)")
-            sel_tip = f"Aplicar cor à seleção: {slot_val.upper()}"
+            hex_upper = slot_val.upper()
+            btn.setToolTip(i18n.tr("draw.color.slot_custom", hex=hex_upper, num=key_num))
+            sel_tip = i18n.tr("draw.color.apply_selection", label=hex_upper)
         if hasattr(self, "selection_color_btns") and 0 <= slot_index < len(self.selection_color_btns):
             sel_btn = self.selection_color_btns[slot_index]
             sel_btn.setIcon(icon)
@@ -2073,19 +2078,20 @@ class DrawingView(QWidget):
         self.set_background(BACKGROUNDS[(idx + 1) % len(BACKGROUNDS)])
 
     def _update_bg_tooltip(self) -> None:
-        bg_label = BACKGROUND_LABELS.get(self.canvas.background, "Fundo")
+        bg_key = f"page.bg_label.{self.canvas.background}"
+        bg_label = i18n.tr(bg_key)
         paper = self.canvas.background_color
         if paper == PAPER_CREAM_GOODNOTES:
-            paper_label = "Creme GoodNotes"
+            paper_label = i18n.tr("draw.bg.paper_cream")
         elif paper == PAPER_LIGHT_DEFAULT:
-            paper_label = "Branco puro"
+            paper_label = i18n.tr("draw.bg.paper_white")
         elif paper == PAPER_DARK_DEFAULT:
-            paper_label = "Papel escuro"
+            paper_label = i18n.tr("draw.bg.paper_dark")
         elif paper is not None:
             paper_label = paper.upper()
         else:
-            paper_label = "Padrão do tema"
-        self.bg_btn.setToolTip(f"{bg_label} · Papel: {paper_label} — clique para personalizar")
+            paper_label = i18n.tr("draw.bg.paper_theme")
+        self.bg_btn.setToolTip(i18n.tr("draw.bg.tooltip", bg=bg_label, paper=paper_label))
 
     def undo(self) -> None:
         if self._read_only:
@@ -2451,7 +2457,9 @@ class DrawingView(QWidget):
     # ------------------------------------------------------------------ #
 
     def _on_current_page_changed(self, current: int, total: int) -> None:
-        self.page_label.setText(f"Página {current} de {total}")
+        self._current_page_1based = current
+        self._total_pages = total
+        self.page_label.setText(i18n.tr("draw.page.counter", current=current, total=total))
         if hasattr(self, "remove_page_btn"):
             self.remove_page_btn.setEnabled(not self._read_only and total > 1)
         if hasattr(self, "prev_page_btn"):
@@ -3370,7 +3378,53 @@ class DrawingView(QWidget):
         self._reposition_toolbar()
 
     def retranslate_ui(self) -> None:
+        self.pen_btn.setToolTip(i18n.tr("draw.tool.pen"))
+        self.width_btns["highlighter"].setToolTip(i18n.tr("draw.tool.highlighter"))
+        self.eraser_btn.setToolTip(i18n.tr("draw.tool.eraser"))
+        self.lasso_btn.setToolTip(i18n.tr("draw.tool.lasso"))
+        self.insert_space_btn.setToolTip(i18n.tr("draw.tool.insert_space"))
+        self.select_btn.setToolTip(i18n.tr("draw.tool.select"))
+        self.hand_btn.setToolTip(i18n.tr("draw.tool.hand"))
+        self.laser_btn.setToolTip(i18n.tr("draw.tool.laser"))
+
+        self.color_picker_btn.setToolTip(i18n.tr("draw.color.picker"))
+        self.width_btns["thin"].setToolTip(i18n.tr("draw.width.thin"))
+        self.width_btns["medium"].setToolTip(i18n.tr("draw.width.medium"))
+        self.width_btns["thick"].setToolTip(i18n.tr("draw.width.thick"))
+
+        self.image_btn.setToolTip(i18n.tr("draw.action.insert_image"))
+        self.undo_btn.setToolTip(i18n.tr("draw.action.undo"))
+        self.redo_btn.setToolTip(i18n.tr("draw.action.redo"))
+
+        self.nav_drawer_btn.setToolTip(i18n.tr("draw.action.nav_drawer"))
         self.add_page_btn.setText(i18n.tr("page.title"))
+        self.add_page_btn.setToolTip(i18n.tr("draw.action.add_page"))
+        self.remove_page_btn.setToolTip(i18n.tr("draw.action.remove_page"))
+        self.prev_page_btn.setToolTip(i18n.tr("draw.action.prev_page"))
+        self.next_page_btn.setToolTip(i18n.tr("draw.action.next_page"))
+        self.page_label.setText(
+            i18n.tr(
+                "draw.page.counter",
+                current=getattr(self, "_current_page_1based", 1),
+                total=getattr(self, "_total_pages", max(1, self.canvas.page_count)),
+            )
+        )
+        self.page_label.setToolTip(i18n.tr("draw.page.jump_tooltip"))
+        self.page_jump_input.setToolTip(i18n.tr("draw.page.jump_input_tooltip"))
+
+        self.invert_pdf_btn.setToolTip(i18n.tr("draw.action.invert_pdf"))
+        self.pdf_search_btn.setToolTip(i18n.tr("draw.action.pdf_search"))
+        self.export_pdf_btn.setToolTip(i18n.tr("draw.action.export_pdf"))
+        self.reset_zoom_btn.setToolTip(i18n.tr("draw.action.reset_zoom"))
+
+        if hasattr(self, "minimap_toggle_btn"):
+            self.minimap_toggle_btn.setToolTip(
+                i18n.tr("draw.minimap.hide")
+                if self._minimap_user_visible
+                else i18n.tr("draw.minimap.show")
+            )
+
+        self._refresh_all_color_slot_buttons()
         self.page_popover.retranslate_ui()
         self._update_bg_tooltip()
         self._reposition_toolbar()

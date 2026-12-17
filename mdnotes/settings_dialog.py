@@ -256,6 +256,15 @@ class CursorPreviewWidget(QFrame):
             self._cursor_style = norm
             self.update()
 
+    def preview_text(self, language: str | None = None) -> str:
+        key_map = {
+            PEN_CURSOR_DOT: "settings.cursor.dot",
+            PEN_CURSOR_CROSS: "settings.cursor.cross",
+            PEN_CURSOR_RING: "settings.cursor.ring",
+        }
+        cursor_key = key_map.get(self._cursor_style, "settings.cursor.cross")
+        return i18n.tr("settings.cursor.preview", language=language, label=i18n.tr(cursor_key, language=language))
+
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
         painter = QPainter(self)
@@ -306,11 +315,6 @@ class CursorPreviewWidget(QFrame):
             painter.drawLine(QPointF(center.x(), center.y() - arm), QPointF(center.x(), center.y() + arm))
 
         # Rótulo discreto no canto direito da amostra
-        label_map = {
-            PEN_CURSOR_DOT: "Ponto",
-            PEN_CURSOR_CROSS: "Cruz",
-            PEN_CURSOR_RING: "Círculo",
-        }
         painter.setPen(QColor("#85837C"))
         font = painter.font()
         font.setPointSizeF(8.5)
@@ -318,7 +322,7 @@ class CursorPreviewWidget(QFrame):
         painter.drawText(
             rect.adjusted(10.0, 4.0, -10.0, -4.0),
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
-            f"Prévia · {label_map.get(self._cursor_style, 'Cruz')}",
+            self.preview_text(),
         )
         painter.end()
 
@@ -528,12 +532,17 @@ class SettingsOverlay(QWidget):
         self._language_title_lbl.setObjectName("SettingsRowTitle")
         self._language_desc_lbl = QLabel(page)
         self._language_desc_lbl.setObjectName("SettingsHintLabel")
+        self._language_desc_lbl.setWordWrap(True)
         lang_text_col.addWidget(self._language_title_lbl)
         lang_text_col.addWidget(self._language_desc_lbl)
         lang_row.addLayout(lang_text_col, 1)
 
         self.language_seg_bar = QFrame(page)
         self.language_seg_bar.setObjectName("SettingsSegmentBar")
+        self.language_seg_bar.setMinimumWidth(186)
+        self.language_seg_bar.setSizePolicy(
+            QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
+        )
         lang_seg_layout = QHBoxLayout(self.language_seg_bar)
         lang_seg_layout.setContentsMargins(3, 3, 3, 3)
         lang_seg_layout.setSpacing(3)
@@ -544,12 +553,14 @@ class SettingsOverlay(QWidget):
             btn = QPushButton(lang_label, self.language_seg_bar)
             btn.setObjectName("SettingsSegmentBtn")
             btn.setCheckable(True)
+            btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+            btn.adjustSize()
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _checked=False, code=lang_code: self._on_language_clicked(code))
             self._language_group.addButton(btn)
             self.language_buttons[lang_code] = btn
             lang_seg_layout.addWidget(btn)
-        lang_row.addWidget(self.language_seg_bar)
+        lang_row.addWidget(self.language_seg_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         lang_section.addLayout(lang_row)
         layout.addLayout(lang_section)
 
@@ -790,6 +801,7 @@ class SettingsOverlay(QWidget):
         for key, label_key in PEN_CURSOR_OPTIONS:
             self.cursor_buttons[key].setText(t(label_key))
         self._cursor_hint_lbl.setText(t("settings.cursor.hint"))
+        self.cursor_preview.update()
 
         self._notebook_section_lbl.setText(t("settings.section.notebook"))
         self._paper_title_lbl.setText(t("settings.paper.title"))
