@@ -151,49 +151,11 @@ class Sidebar(QFrame):
         self._search_timer = QTimer(self, singleShot=True, interval=130)
         self._search_timer.timeout.connect(self._rebuild_tree)
 
-        # Cabeçalho: nome da pasta + ordenar + trocar pasta
+        # Cabeçalho: nome da pasta + criar (+) + nova pasta + ordenar + trocar pasta
         self.folder_label = QLabel("Sem pasta")
         self.folder_label.setObjectName("FolderLabel")
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
 
-        self.sort_btn = QToolButton()
-        self.sort_btn.setIconSize(QSize(15, 15))
-        self.sort_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.sort_btn.clicked.connect(self._toggle_sort)
-
-        self.folder_btn = QToolButton()
-        self.folder_btn.setToolTip("Escolher pasta de notas  (Ctrl+O)")
-        self.folder_btn.setIconSize(QSize(16, 16))
-        self.folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.folder_btn.clicked.connect(self.chooseFolderRequested)
-
-        header = QHBoxLayout()
-        header.setContentsMargins(14, 12, 8, 6)
-        header.setSpacing(2)
-        header.addWidget(self.folder_label, 1)
-        header.addWidget(self.sort_btn)
-        header.addWidget(self.folder_btn)
-
-        # Campo de busca rápida (Ctrl+P) com debounce e badge de atalho monoespaçado
-        self.search_input = QLineEdit()
-        self.search_input.setObjectName("SidebarSearch")
-        self.search_input.setPlaceholderText("Buscar notas…")
-        self.search_input.setClearButtonEnabled(True)
-        self.search_input.textChanged.connect(self._on_search_changed)
-        self.search_input.installEventFilter(self)
-
-        self.search_shortcut_badge = QLabel("Ctrl+P")
-        self.search_shortcut_badge.setObjectName("ShortcutBadge")
-        self.search_shortcut_badge.setFont(create_mono_font(pixel_size=11))
-        self.search_shortcut_badge.setToolTip("Atalho para focar a busca rápida")
-
-        search_row = QHBoxLayout()
-        search_row.setContentsMargins(10, 0, 10, 6)
-        search_row.setSpacing(4)
-        search_row.addWidget(self.search_input, 1)
-        search_row.addWidget(self.search_shortcut_badge)
-
-        # Barra de ações compacta: botão "+ Novo ▾" com dropdown + ferramentas inline
         self.new_menu = QMenu(self)
         self.new_menu.setObjectName("SidebarNewMenu")
         self.new_menu.setToolTipsVisible(True)
@@ -216,10 +178,10 @@ class Sidebar(QFrame):
             lambda: self.newInfiniteDrawingRequested.emit(self.target_directory())
         )
 
-        self.new_btn = QPushButton("Novo ▾")
+        self.new_btn = QToolButton()
         self.new_btn.setObjectName("SidebarNewBtn")
         self.new_btn.setToolTip("Criar nota, desenho ou quadro infinito")
-        self.new_btn.setIconSize(QSize(13, 13))
+        self.new_btn.setIconSize(QSize(15, 15))
         self.new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_btn.clicked.connect(self.open_new_menu)
 
@@ -231,30 +193,44 @@ class Sidebar(QFrame):
             lambda: self.newFolderRequested.emit(self.target_directory())
         )
 
-        self.rename_btn = QToolButton()
-        self.rename_btn.setToolTip("Renomear item selecionado  (F2)")
-        self.rename_btn.setIconSize(QSize(15, 15))
-        self.rename_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.rename_btn.clicked.connect(self._rename_selected)
+        self.sort_btn = QToolButton()
+        self.sort_btn.setIconSize(QSize(15, 15))
+        self.sort_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sort_btn.clicked.connect(self._toggle_sort)
 
-        self.delete_btn = QToolButton()
-        self.delete_btn.setToolTip("Excluir item selecionado  (Del)")
-        self.delete_btn.setIconSize(QSize(15, 15))
-        self.delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.delete_btn.clicked.connect(self._delete_selected)
+        self.folder_btn = QToolButton()
+        self.folder_btn.setToolTip("Escolher pasta de notas  (Ctrl+O)")
+        self.folder_btn.setIconSize(QSize(16, 16))
+        self.folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.folder_btn.clicked.connect(self.chooseFolderRequested)
 
-        actions_row = QHBoxLayout()
-        actions_row.setContentsMargins(10, 0, 10, 2)
-        actions_row.setSpacing(2)
-        actions_row.addWidget(self.new_btn)
-        actions_row.addStretch(1)
-        actions_row.addWidget(self.new_folder_btn)
-        actions_row.addWidget(self.rename_btn)
-        actions_row.addWidget(self.delete_btn)
+        header = QHBoxLayout()
+        header.setContentsMargins(14, 12, 8, 6)
+        header.setSpacing(2)
+        header.addWidget(self.folder_label, 1)
+        header.addWidget(self.new_btn)
+        header.addWidget(self.new_folder_btn)
+        header.addWidget(self.sort_btn)
+        header.addWidget(self.folder_btn)
 
-        self.actions_divider = QFrame()
-        self.actions_divider.setObjectName("SidebarActionsDivider")
-        self.actions_divider.setFrameShape(QFrame.Shape.NoFrame)
+        # Campo de busca rápida (Ctrl+P) com debounce e badge de atalho monoespaçado
+        self.search_input = QLineEdit()
+        self.search_input.setObjectName("SidebarSearch")
+        self.search_input.setPlaceholderText("Buscar notas…")
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.textChanged.connect(self._on_search_changed)
+        self.search_input.installEventFilter(self)
+
+        self.search_shortcut_badge = QLabel("Ctrl+P")
+        self.search_shortcut_badge.setObjectName("ShortcutBadge")
+        self.search_shortcut_badge.setFont(create_mono_font(pixel_size=11))
+        self.search_shortcut_badge.setToolTip("Atalho para focar a busca rápida")
+
+        search_row = QHBoxLayout()
+        search_row.setContentsMargins(10, 0, 10, 8)
+        search_row.setSpacing(4)
+        search_row.addWidget(self.search_input, 1)
+        search_row.addWidget(self.search_shortcut_badge)
 
         # Árvore de pastas e notas com Drag & Drop
         self.tree = _NoteTreeWidget(self)
@@ -315,8 +291,6 @@ class Sidebar(QFrame):
         layout.setSpacing(0)
         layout.addLayout(header)
         layout.addLayout(search_row)
-        layout.addLayout(actions_row)
-        layout.addWidget(self.actions_divider)
         layout.addWidget(self.empty_label)
         layout.addWidget(self.tree, 1)
         layout.addLayout(footer)
@@ -643,13 +617,11 @@ class Sidebar(QFrame):
         draw_color, _doc_color, md_color = self._semantic_icon_colors()
         action_icon_color = "#C0C7D4" if is_dark else "#57544D"
         self.folder_btn.setIcon(icons.icon("folder", p.muted))
-        self.new_btn.setIcon(icons.icon("plus", p.text_strong, size=14))
+        self.new_btn.setIcon(icons.icon("plus", p.text_strong, size=15))
         self.new_note_action.setIcon(icons.icon("file", md_color))
         self.new_drawing_action.setIcon(icons.icon("pen", draw_color))
         self.new_infinite_action.setIcon(icons.icon("infinity", draw_color))
         self.new_folder_btn.setIcon(icons.icon("folder_plus", action_icon_color))
-        self.rename_btn.setIcon(icons.icon("pencil", action_icon_color))
-        self.delete_btn.setIcon(icons.icon("trash", action_icon_color))
         self.settings_btn.setIcon(icons.icon("settings", p.muted))
         self._update_sort_icon()
         if is_dark:
@@ -742,20 +714,7 @@ class Sidebar(QFrame):
             self.new_folder_btn.setToolTip(f'Nova pasta em "{target.name}"  (Ctrl+Shift+N)')
 
     def _update_item_actions(self) -> None:
-        has_current = self._selected_item() is not None
-        self.rename_btn.setEnabled(has_current)
-        self.delete_btn.setEnabled(has_current)
         self._update_new_folder_tooltip()
-
-    def _rename_selected(self) -> None:
-        item = self.tree.currentItem()
-        if item is not None:
-            self.start_rename(Path(item.data(0, PATH_ROLE)))
-
-    def _delete_selected(self) -> None:
-        item = self.tree.currentItem()
-        if item is not None:
-            self.deleteRequested.emit(Path(item.data(0, PATH_ROLE)))
 
     def _icon(self, name: str):
         color = self._palette.muted if self._palette else "#8f8e8a"

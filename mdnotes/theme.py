@@ -257,20 +257,17 @@ QToolButton:hover, QPushButton#SidebarAction:hover {{
 QToolButton:pressed, QPushButton#SidebarAction:pressed {{
     background: {p.selected};
 }}
-QPushButton#SidebarNewBtn {{
-    background: {'#222630' if is_dark else '#FAF9F5'};
+QToolButton#SidebarNewBtn {{
+    background: transparent;
     color: {p.text_strong};
-    border: 1px solid {'#2E3340' if is_dark else '#DCD9D0'};
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-size: 12px;
-    font-weight: 600;
+    border: none;
+    border-radius: 5px;
+    padding: 4px;
 }}
-QPushButton#SidebarNewBtn:hover {{
-    background: {'#2C313C' if is_dark else '#EFECE4'};
-    border-color: {'#3A4152' if is_dark else '#CFCBC0'};
+QToolButton#SidebarNewBtn:hover {{
+    background: {p.hover};
 }}
-QPushButton#SidebarNewBtn:pressed {{
+QToolButton#SidebarNewBtn:pressed {{
     background: {p.selected};
 }}
 QMenu#SidebarNewMenu {{
@@ -288,14 +285,6 @@ QMenu#SidebarNewMenu::item {{
 QMenu#SidebarNewMenu::item:selected {{
     background: {p.hover};
     color: {p.text_strong};
-}}
-QFrame#SidebarActionsDivider {{
-    background: {'#2E3340' if is_dark else '#DCD9D0'};
-    border: none;
-    min-height: 1px;
-    max-height: 1px;
-    margin-top: 4px;
-    margin-bottom: 6px;
 }}
 
 /* ---------- Busca na barra lateral ---------- */

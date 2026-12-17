@@ -814,14 +814,11 @@ class AppAndUiTests(unittest.TestCase):
         self._app.processEvents()
 
         self.assertEqual(sidebar.search_shortcut_badge.text(), "Ctrl+P")
-        self.assertEqual(sidebar.new_btn.text(), "Novo ▾")
+        self.assertEqual(sidebar.new_btn.text(), "")
+        self.assertFalse(sidebar.new_btn.icon().isNull())
         self.assertGreaterEqual(
             sidebar.new_btn.width(),
             sidebar.new_btn.sizeHint().width(),
-            msg=(
-                f"Botão '{sidebar.new_btn.text()}' truncado: "
-                f"width={sidebar.new_btn.width()} < sizeHint={sidebar.new_btn.sizeHint().width()}"
-            ),
         )
 
     def test_load_bundled_fonts_registers_inter_and_jetbrains_mono(self) -> None:
@@ -942,45 +939,39 @@ class AppAndUiTests(unittest.TestCase):
         sidebar.show()
         self._app.processEvents()
 
-        # Botões empilhados antigos removidos; botão único "+ Novo ▾" presente
+        # Botões empilhados e linha dedicada removidos; ícone "+" compacto no cabeçalho
         self.assertFalse(hasattr(sidebar, "new_drawing_btn"))
         self.assertFalse(hasattr(sidebar, "new_infinite_btn"))
+        self.assertFalse(hasattr(sidebar, "actions_divider"))
+        self.assertFalse(hasattr(sidebar, "rename_btn"))
+        self.assertFalse(hasattr(sidebar, "delete_btn"))
         self.assertEqual(sidebar.new_btn.objectName(), "SidebarNewBtn")
-        self.assertEqual(sidebar.new_btn.text(), "Novo ▾")
+        self.assertEqual(sidebar.new_btn.text(), "")
         self.assertFalse(sidebar.new_btn.icon().isNull())
 
-        # Botão "+ Novo ▾" à esquerda e ícones de pasta/renomear/excluir alinhados na mesma linha
-        row_center_y = sidebar.new_btn.geometry().center().y()
-        for tool_btn in (sidebar.new_folder_btn, sidebar.rename_btn, sidebar.delete_btn):
-            self.assertLessEqual(abs(tool_btn.geometry().center().y() - row_center_y), 2)
-            self.assertGreater(tool_btn.geometry().left(), sidebar.new_btn.geometry().right())
+        # Botão "+" no canto superior direito do cabeçalho, alinhado com nova pasta/ordenação/pasta
+        header_center_y = sidebar.folder_label.geometry().center().y()
+        for tool_btn in (sidebar.new_btn, sidebar.new_folder_btn, sidebar.sort_btn, sidebar.folder_btn):
+            self.assertLessEqual(abs(tool_btn.geometry().center().y() - header_center_y), 3)
+            self.assertLess(tool_btn.geometry().bottom(), sidebar.search_input.geometry().top())
 
-        # Divisor horizontal de 1px com margens (4px topo / 6px base) abaixo da barra de ações
-        self.assertEqual(sidebar.actions_divider.objectName(), "SidebarActionsDivider")
-        self.assertGreaterEqual(sidebar.actions_divider.height(), 1)
-        self.assertLessEqual(sidebar.actions_divider.height(), 12)
-        self.assertGreaterEqual(
-            sidebar.actions_divider.geometry().top(),
-            sidebar.new_btn.geometry().bottom(),
-        )
+        # Busca fica diretamente acima da árvore (sem linha de ações intermediária)
         self.assertLessEqual(
-            sidebar.actions_divider.geometry().bottom(),
-            sidebar.tree.geometry().top(),
+            sidebar.tree.geometry().top() - sidebar.search_input.geometry().bottom(),
+            16,
         )
-        self.assertIn("QFrame#SidebarActionsDivider", light_qss)
-        self.assertIn("margin-top: 4px;", light_qss)
-        self.assertIn("margin-bottom: 6px;", light_qss)
-        self.assertIn("#DCD9D0", light_qss)
-        self.assertIn("#2E3340", dark_qss)
+        self.assertIn("QToolButton#SidebarNewBtn", light_qss)
         self.assertIn("QFrame#StatusDot", light_qss)
         self.assertIn("QFrame#DrawToolbarDivider", light_qss)
+        self.assertIn("#DCD9D0", light_qss)
+        self.assertIn("#2E3340", dark_qss)
         self.assertIn("font-weight: 600;", light_qss)
 
         # Cores semânticas discretas distintas para .taedraw, .pdf/.epub e .md
         draw_col, doc_col, md_col = sidebar._semantic_icon_colors()
         self.assertEqual(len({draw_col.lower(), doc_col.lower(), md_col.lower()}), 3)
 
-        # Clicar em "+ Novo ▾" abre o menu dropdown com as 3 opções estilizadas
+        # Clicar no ícone "+" do cabeçalho abre o menu dropdown com as 3 opções estilizadas
         self.assertFalse(sidebar.new_menu.isVisible())
         sidebar.new_btn.click()
         self._app.processEvents()
