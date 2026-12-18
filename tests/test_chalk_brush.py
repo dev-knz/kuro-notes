@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import io
 import os
 import tempfile
 import unittest
-import wave
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPointF, QSettings
+from PySide6.QtCore import QIODevice, QPointF, QSettings
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
@@ -29,8 +27,12 @@ from mdnotes.drawing.chalk_popover import ChalkSettingsPopover, default_chalk_se
 from mdnotes.drawing.chalk_sound import (
     CHALK_SOUND_ENABLED_KEY,
     CHALK_SOUND_VOLUME_KEY,
+    DEFAULT_LOOP_START_SEC,
     ChalkSoundEngine,
-    get_chalk_loop_wav_bytes,
+    _TapAndLoopPcmDevice,
+    get_chalk_audio_buffer,
+    load_chalk_audio_buffer,
+    resolve_chalk_wav_path,
 )
 from mdnotes.drawing.items import StrokeItem
 from mdnotes.drawing.view import CHALK_SETTINGS_KEY, PEN_SETTINGS_KEY, DrawingView
@@ -260,18 +262,65 @@ class ChalkBrushTests(unittest.TestCase):
             finally:
                 doc.close()
 
-    def test_chalk_sound_wav_synthesis_dynamic_modulation_and_test_burst(self) -> None:
-        wav_a = get_chalk_loop_wav_bytes()
-        wav_b = get_chalk_loop_wav_bytes()
-        self.assertIs(wav_a, wav_b)
-        self.assertTrue(wav_a.startswith(b"RIFF"))
+    def test_chalk_sound_real_wav_tap_and_loop_and_dynamic_modulation(self) -> None:
+        wav_path = resolve_chalk_wav_path()
+        self.assertIsNotNone(wav_path)
+        assert wav_path is not None
+        self.assertTrue(wav_path.is_file())
 
-        with wave.open(io.BytesIO(wav_a), "rb") as wf:
-            self.assertEqual(wf.getnchannels(), 1)
-            self.assertEqual(wf.getsampwidth(), 2)
-            self.assertGreater(wf.getnframes(), 10000)
+        buf_a = get_chalk_audio_buffer()
+        buf_b = get_chalk_audio_buffer()
+        self.assertIsNotNone(buf_a)
+        assert buf_a is not None
+        self.assertIs(buf_a, buf_b)
+        self.assertEqual(buf_a.channels, 1)
+        self.assertEqual(buf_a.sample_width, 2)
+        self.assertEqual(buf_a.sample_rate, 44100)
+        self.assertGreater(buf_a.duration_seconds, 4.0)
+        self.assertAlmostEqual(buf_a.loop_start_sec, DEFAULT_LOOP_START_SEC, places=2)
+        # Região de loop pula o ataque inicial (0.0s .. loop_start_sec)
+        self.assertEqual(
+            len(buf_a.intro_and_body_pcm) - len(buf_a.loop_body_pcm),
+            buf_a.loop_start_frame * buf_a.frame_size,
+        )
+
+        # Stream começa em 0.0s (tap inicial) e, ao passar da duração do arquivo, volta para loop_start_sec
+        stream = _TapAndLoopPcmDevice(buf_a)
+        stream.open(QIODevice.OpenModeFlag.ReadOnly)
+        self.assertFalse(stream.in_loop)
+        self.assertEqual(stream.byte_position, 0)
+
+        first_chunk = bytes(stream.read(1024))
+        self.assertEqual(first_chunk, buf_a.intro_and_body_pcm[:1024])
+        self.assertFalse(stream.in_loop)
+
+        # Consome o restante da passagem inicial + um trecho do loop
+        remaining_intro = len(buf_a.intro_and_body_pcm) - 1024
+        _ = stream.read(remaining_intro)
+        loop_chunk = bytes(stream.read(2048))
+        self.assertTrue(stream.in_loop)
+        self.assertGreaterEqual(stream.loop_wraps, 1)
+        self.assertEqual(loop_chunk, buf_a.loop_body_pcm[:2048])
+
+        # Ao resetar para o próximo traço, volta para 0.0s (tap inicial)
+        stream.reset_to_start()
+        self.assertFalse(stream.in_loop)
+        self.assertEqual(stream.byte_position, 0)
+        self.assertEqual(bytes(stream.read(512)), buf_a.intro_and_body_pcm[:512])
+        stream.close()
+
+        # Arquivo inexistente desativa o som silenciosamente (sem síntese procedural)
+        missing = Path("/nonexistent/tae-notes/chalk_loop.wav")
+        self.assertIsNone(load_chalk_audio_buffer(missing))
+        missing_engine = ChalkSoundEngine(enabled=True, volume=80, wav_path=missing)
+        self.assertFalse(missing_engine.has_audio_sample)
+        self.assertFalse(missing_engine.start_stroke(0.8))
+        self.assertEqual(missing_engine.update_motion(600.0, 0.8), 0.0)
+        missing_engine.deleteLater()
 
         engine = ChalkSoundEngine(enabled=True, volume=80)
+        self.assertTrue(engine.has_audio_sample)
+        self.assertAlmostEqual(engine.loop_start_sec, DEFAULT_LOOP_START_SEC, places=2)
         # Parado -> volume 0
         self.assertEqual(engine.compute_target_volume(0.0, 1.0), 0.0)
         self.assertEqual(engine.compute_target_volume(10.0, 1.0), 0.0)
@@ -284,7 +333,11 @@ class ChalkBrushTests(unittest.TestCase):
         self.assertGreater(fast_light, slow_light)
         self.assertGreater(fast_heavy, fast_light)
 
-        # play_test_burst() funciona sem falhar em ambiente headless offscreen
+        # start_stroke e play_test_burst funcionam sem falhar em ambiente headless offscreen
+        engine.start_stroke(0.75)
+        self.assertTrue(engine.is_active)
+        self.assertGreater(engine.current_volume, 0.0)
+
         engine.play_test_burst(duration_ms=100)
         self.assertEqual(engine.test_burst_count, 1)
         self.assertTrue(engine.is_active)

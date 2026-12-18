@@ -2030,6 +2030,8 @@ class DrawingCanvas(QGraphicsView):
         self._hold_anchor_vp = QPointF(viewport_pos) if viewport_pos is not None else QPointF(raw_x, raw_y)
         item.add_point(fx, fy, fp)
         self._current = item
+        if is_chalk:
+            self._chalk_sound.start_stroke(eff_p)
         if active_settings.ajuste_formas:
             self._hold_timer.start()
 
