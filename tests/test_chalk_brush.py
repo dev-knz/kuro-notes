@@ -1,4 +1,4 @@
-"""Testes unitários do pincel Giz (Chalk): seleção, textura, .taedraw, PDF e som dinâmico."""
+"""Testes unitários da ferramenta Giz (Chalk): botão próprio, popover independente, textura, .taedraw, PDF e som."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
 
 from mdnotes import i18n, pdf_engine
+from mdnotes.drawing.canvas import TOOL_CHALK, TOOL_PEN
 from mdnotes.drawing.chalk import (
     CHALK_DENSITY_LEVELS,
     CHALK_MASK_SIZE,
@@ -24,6 +25,7 @@ from mdnotes.drawing.chalk import (
     chalk_texture_pixmap,
     get_chalk_noise_field,
 )
+from mdnotes.drawing.chalk_popover import ChalkSettingsPopover, default_chalk_settings
 from mdnotes.drawing.chalk_sound import (
     CHALK_SOUND_ENABLED_KEY,
     CHALK_SOUND_VOLUME_KEY,
@@ -31,7 +33,7 @@ from mdnotes.drawing.chalk_sound import (
     get_chalk_loop_wav_bytes,
 )
 from mdnotes.drawing.items import StrokeItem
-from mdnotes.drawing.view import PEN_SETTINGS_KEY, DrawingView
+from mdnotes.drawing.view import CHALK_SETTINGS_KEY, PEN_SETTINGS_KEY, DrawingView
 from mdnotes.drawing_model import (
     BRUSH_CHALK,
     BRUSH_PEN,
@@ -59,61 +61,88 @@ class ChalkBrushTests(unittest.TestCase):
     def tearDown(self) -> None:
         i18n.set_language(self._prev_lang)
 
-    def test_chalk_mode_selection_and_i18n(self) -> None:
-        popover = PenSettingsPopover()
+    def test_pen_popover_is_clean_and_chalk_popover_has_i18n(self) -> None:
+        pen_pop = PenSettingsPopover()
+        self.assertFalse(hasattr(pen_pop, "brush_chalk_btn"))
+        self.assertFalse(hasattr(pen_pop, "chalk_sound_toggle"))
+        pen_pop.deleteLater()
+
+        chalk_pop = ChalkSettingsPopover()
         emitted: list[PenSettings] = []
-        popover.settingsChanged.connect(emitted.append)
+        test_clicks: list[bool] = []
+        chalk_pop.settingsChanged.connect(emitted.append)
+        chalk_pop.testSoundRequested.connect(lambda: test_clicks.append(True))
 
         i18n.set_language(i18n.LANG_EN)
-        popover.retranslate_ui()
-        self.assertEqual(popover.brush_pen_btn.text(), "Pen")
-        self.assertEqual(popover.brush_chalk_btn.text(), "Chalk")
+        chalk_pop.retranslate_ui()
+        self.assertEqual(chalk_pop._title_label.text(), "Chalk")
+        self.assertEqual(chalk_pop.test_sound_btn.text(), "Test sound")
 
         i18n.set_language(i18n.LANG_PT_BR)
-        popover.retranslate_ui()
-        self.assertEqual(popover.brush_pen_btn.text(), "Caneta")
-        self.assertEqual(popover.brush_chalk_btn.text(), "Giz")
+        chalk_pop.retranslate_ui()
+        self.assertEqual(chalk_pop._title_label.text(), "Giz")
+        self.assertEqual(chalk_pop.test_sound_btn.text(), "Testar som")
 
-        # Seleciona modo chalk no popover
-        popover.brush_chalk_btn.click()
-        self.assertTrue(popover.brush_chalk_btn.isChecked())
-        self.assertFalse(popover.brush_pen_btn.isChecked())
-        self.assertEqual(popover.pen_settings().brush, BRUSH_CHALK)
+        chalk_pop.width_slider.setValue(75)  # 7.5 px
         self.assertTrue(emitted)
         self.assertEqual(emitted[-1].brush, BRUSH_CHALK)
+        self.assertAlmostEqual(emitted[-1].espessura, 7.5, places=1)
 
-        # Volta para caneta
-        popover.brush_pen_btn.click()
-        self.assertEqual(popover.pen_settings().brush, BRUSH_PEN)
-        popover.deleteLater()
+        chalk_pop.test_sound_btn.click()
+        self.assertEqual(len(test_clicks), 1)
+        chalk_pop.deleteLater()
 
-    def test_chalk_mode_in_drawing_view_and_taedraw_serialization(self) -> None:
+    def test_dedicated_chalk_toolbar_tool_and_independent_settings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            settings = QSettings(str(Path(tmp) / "settings.ini"), QSettings.Format.IniFormat)
-            view = DrawingView(settings=settings)
+            ini_path = str(Path(tmp) / "settings.ini")
+            settings1 = QSettings(ini_path, QSettings.Format.IniFormat)
+            view1 = DrawingView(settings=settings1)
             try:
-                view.set_brush_style(BRUSH_CHALK)
-                self.assertEqual(view.brush_style, BRUSH_CHALK)
-                self.assertEqual(view.canvas.brush_style, BRUSH_CHALK)
-                self.assertTrue(view.pen_popover.brush_chalk_btn.isChecked())
+                # Configura Caneta com 2.4 px
+                view1.pen_popover.width_slider.setValue(24)
+                self.assertAlmostEqual(view1.canvas.pen_settings.espessura, 2.4, places=1)
 
-                # Persistência de brush em PenSettings no QSettings
-                saved_pen = PenSettings.from_json(settings.value(PEN_SETTINGS_KEY, "", str))
-                self.assertEqual(saved_pen.brush, BRUSH_CHALK)
+                # Clica no botão próprio do Giz na toolbar -> ativa TOOL_CHALK
+                view1.chalk_btn.click()
+                self.assertEqual(view1.canvas.tool, TOOL_CHALK)
+                self.assertTrue(view1.chalk_btn.isChecked())
+                self.assertFalse(view1.pen_btn.isChecked())
+                self.assertAlmostEqual(view1.canvas.chalk_settings.espessura, default_chalk_settings().espessura, places=1)
 
-                # Desenha um traço de giz no canvas
-                view.canvas.begin_stroke(QPointF(100.0, 120.0), 0.35, timestamp=1.0)
-                view.canvas.extend_stroke(QPointF(160.0, 125.0), 0.75, timestamp=1.02)
-                view.canvas.extend_stroke(QPointF(240.0, 130.0), 0.95, timestamp=1.04)
-                stroke = view.canvas.end_stroke()
+                # Ajusta espessura e pressão do Giz -> não altera a Caneta
+                view1.chalk_popover.width_slider.setValue(80)  # 8.0 px
+                view1.chalk_popover.sensitivity_slider.setValue(0)
+                view1.chalk_popover.smoothing_slider.setValue(45)
+                self.assertAlmostEqual(view1.canvas.chalk_settings.espessura, 8.0, places=1)
+                self.assertEqual(view1.canvas.chalk_settings.sensibilidade_pressao, 0)
+                self.assertAlmostEqual(view1.canvas.pen_settings.espessura, 2.4, places=1)
+
+                # Selecionar cor mantém TOOL_CHALK ativo
+                view1.select_color_slot(1)
+                self.assertEqual(view1.canvas.tool, TOOL_CHALK)
+
+                # Persistência separada no QSettings
+                saved_pen = PenSettings.from_json(settings1.value(PEN_SETTINGS_KEY, "", str))
+                saved_chalk = PenSettings.from_json(settings1.value(CHALK_SETTINGS_KEY, "", str))
+                self.assertAlmostEqual(saved_pen.espessura, 2.4, places=1)
+                self.assertAlmostEqual(saved_chalk.espessura, 8.0, places=1)
+                self.assertEqual(saved_chalk.sensibilidade_pressao, 0)
+
+                # Desenha um traço de giz no canvas (inclusive com sensibilidade 0% -> som ainda audível)
+                view1.canvas.begin_stroke(QPointF(100.0, 120.0), 0.5, timestamp=1.0)
+                view1.canvas.extend_stroke(QPointF(170.0, 125.0), 0.5, timestamp=1.02)
+                self.assertGreater(view1.canvas.chalk_sound_engine.target_volume, 0.0)
+                view1.canvas.extend_stroke(QPointF(240.0, 130.0), 0.5, timestamp=1.04)
+                stroke = view1.canvas.end_stroke()
                 self.assertIsNotNone(stroke)
                 assert stroke is not None
                 self.assertEqual(stroke.brush, BRUSH_CHALK)
                 self.assertTrue(stroke.is_chalk)
+                self.assertAlmostEqual(stroke.width, 8.0, places=1)
                 self.assertEqual(stroke.to_dict().get("brush"), BRUSH_CHALK)
 
                 # Serializa e recarrega o documento `.taedraw`
-                raw_json = dumps_document(pages=view.canvas.export_pages())
+                raw_json = dumps_document(pages=view1.canvas.export_pages())
                 loaded = loads_document(raw_json)
                 self.assertEqual(len(loaded.pages), 1)
                 self.assertEqual(len(loaded.pages[0].strokes), 1)
@@ -122,12 +151,25 @@ class ChalkBrushTests(unittest.TestCase):
                 self.assertTrue(reloaded.is_chalk)
 
                 # Retrocompatibilidade: traço de caneta comum omite "brush" e recarrega como "pen"
+                view1.set_tool(TOOL_PEN)
+                self.assertEqual(view1.canvas.tool, TOOL_PEN)
                 pen_stroke = Stroke(new_stroke_id(), "ink", 3.0, False, [(10.0, 10.0, 0.8), (40.0, 20.0, 0.8)])
                 self.assertNotIn("brush", pen_stroke.to_dict())
                 self.assertEqual(Stroke.from_dict(pen_stroke.to_dict()).brush, BRUSH_PEN)
             finally:
-                view.cleanup()
-                view.deleteLater()
+                view1.cleanup()
+                view1.deleteLater()
+
+            # Nova instância restaura configurações independentes de Pen e Chalk
+            settings2 = QSettings(ini_path, QSettings.Format.IniFormat)
+            view2 = DrawingView(settings=settings2)
+            try:
+                self.assertAlmostEqual(view2.canvas.pen_settings.espessura, 2.4, places=1)
+                self.assertAlmostEqual(view2.canvas.chalk_settings.espessura, 8.0, places=1)
+                self.assertEqual(view2.canvas.chalk_settings.sensibilidade_pressao, 0)
+            finally:
+                view2.cleanup()
+                view2.deleteLater()
 
     def test_chalk_noise_mask_caching_and_pressure_density_modulation(self) -> None:
         field_a = get_chalk_noise_field()
@@ -218,7 +260,7 @@ class ChalkBrushTests(unittest.TestCase):
             finally:
                 doc.close()
 
-    def test_chalk_sound_wav_synthesis_and_dynamic_modulation(self) -> None:
+    def test_chalk_sound_wav_synthesis_dynamic_modulation_and_test_burst(self) -> None:
         wav_a = get_chalk_loop_wav_bytes()
         wav_b = get_chalk_loop_wav_bytes()
         self.assertIs(wav_a, wav_b)
@@ -242,8 +284,9 @@ class ChalkBrushTests(unittest.TestCase):
         self.assertGreater(fast_light, slow_light)
         self.assertGreater(fast_heavy, fast_light)
 
-        # Atualização de movimento e fade-out / mute imediato em modo offscreen
-        engine.update_motion(600.0, 0.8)
+        # play_test_burst() funciona sem falhar em ambiente headless offscreen
+        engine.play_test_burst(duration_ms=100)
+        self.assertEqual(engine.test_burst_count, 1)
         self.assertTrue(engine.is_active)
         self.assertGreater(engine.current_volume, 0.0)
 
@@ -253,31 +296,35 @@ class ChalkBrushTests(unittest.TestCase):
         self.assertEqual(engine.current_volume, 0.0)
         self.assertFalse(engine.is_active)
 
-        # Desativado -> sempre silencioso
+        # Desativado -> sempre silencioso durante o movimento
         engine.set_enabled(False)
         self.assertEqual(engine.update_motion(800.0, 1.0), 0.0)
         self.assertEqual(engine.current_volume, 0.0)
         engine.deleteLater()
 
-    def test_chalk_sound_toggle_and_volume_persist_in_qsettings(self) -> None:
+    def test_chalk_sound_toggle_volume_and_test_button_persist_in_qsettings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ini_path = str(Path(tmp) / "chalk_settings.ini")
             settings1 = QSettings(ini_path, QSettings.Format.IniFormat)
             view1 = DrawingView(settings=settings1)
             try:
-                # Toggle e slider no popover atualizam DrawingView, Canvas e QSettings
-                view1.pen_popover.chalk_sound_toggle.setChecked(False)
+                # Toggle, slider e botão Test sound ficam no ChalkSettingsPopover
+                view1.chalk_popover.chalk_sound_toggle.setChecked(False)
                 self.assertFalse(view1.chalk_sound_enabled)
                 self.assertFalse(view1.canvas.chalk_sound_enabled)
-                self.assertFalse(view1.pen_popover.chalk_sound_volume_slider.isEnabled())
+                self.assertFalse(view1.chalk_popover.chalk_sound_volume_slider.isEnabled())
 
-                view1.pen_popover.chalk_sound_toggle.setChecked(True)
+                view1.chalk_popover.chalk_sound_toggle.setChecked(True)
                 self.assertTrue(view1.chalk_sound_enabled)
-                self.assertTrue(view1.pen_popover.chalk_sound_volume_slider.isEnabled())
+                self.assertTrue(view1.chalk_popover.chalk_sound_volume_slider.isEnabled())
 
-                view1.pen_popover.chalk_sound_volume_slider.setValue(42)
+                view1.chalk_popover.chalk_sound_volume_slider.setValue(42)
                 self.assertEqual(view1.chalk_sound_volume, 42)
                 self.assertEqual(view1.canvas.chalk_sound_volume, 42)
+
+                # Botão Test sound dispara play_test_burst() no motor de som
+                view1.chalk_popover.test_sound_btn.click()
+                self.assertEqual(view1.canvas.chalk_sound_engine.test_burst_count, 1)
 
                 # Verifica persistência direta nas chaves do QSettings
                 self.assertEqual(settings1.value(CHALK_SOUND_VOLUME_KEY, type=int), 42)
@@ -293,14 +340,14 @@ class ChalkBrushTests(unittest.TestCase):
             try:
                 self.assertFalse(view2.chalk_sound_enabled)
                 self.assertFalse(view2.canvas.chalk_sound_enabled)
-                self.assertFalse(view2.pen_popover.chalk_sound_toggle.isChecked())
+                self.assertFalse(view2.chalk_popover.chalk_sound_toggle.isChecked())
                 self.assertEqual(view2.chalk_sound_volume, 42)
                 self.assertEqual(view2.canvas.chalk_sound_volume, 42)
-                self.assertEqual(view2.pen_popover.chalk_sound_volume_slider.value(), 42)
+                self.assertEqual(view2.chalk_popover.chalk_sound_volume_slider.value(), 42)
 
                 # Ativa som e valida que extend_stroke / end_stroke aciona e silencia o motor de som
                 view2.set_chalk_sound_enabled(True)
-                view2.set_brush_style(BRUSH_CHALK)
+                view2.set_tool(TOOL_CHALK)
                 view2.canvas.begin_stroke(QPointF(80.0, 80.0), 0.7, timestamp=10.0)
                 view2.canvas.extend_stroke(QPointF(140.0, 80.0), 0.85, timestamp=10.02)
                 self.assertGreater(view2.canvas.chalk_sound_engine.target_volume, 0.0)
