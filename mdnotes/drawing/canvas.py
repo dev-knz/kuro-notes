@@ -44,6 +44,7 @@ from ..drawing_model import (
     BACKGROUNDS,
     DEFAULT_BACKGROUND,
     DEFAULT_BLANK_PAGE_HEIGHT,
+    DEFAULT_BRUSH_STYLE,
     DEFAULT_COLOR,
     DEFAULT_GRID_SPACING,
     MODE_INFINITE,
@@ -65,6 +66,7 @@ from ..drawing_model import (
     is_dark_color,
     new_stroke_id,
     normalize_background_color,
+    normalize_brush_style,
     normalize_grid_spacing,
     resolve_color,
     resolve_portable_path,
@@ -72,6 +74,7 @@ from ..drawing_model import (
 from ..pdf_engine import PdfDocumentCache
 from ..shape_recognition import RecognizedShape, is_scribble_erase, recognize_shape
 from ..theme import DARK, Palette
+from .chalk_sound import ChalkSoundEngine
 from .items import (
     MIN_IMAGE_SIZE,
     MIN_SELECTION_SIZE,
@@ -341,6 +344,10 @@ class DrawingCanvas(QGraphicsView):
         self._width_modulator: StrokeWidthModulator | None = None
         self._raw_points: list[tuple[float, float, float]] = []
         self._stroke_started_ts = 0.0
+        self._chalk_sound = ChalkSoundEngine(self)
+        self._chalk_audio_last_pos: tuple[float, float] | None = None
+        self._chalk_audio_last_ts: float | None = None
+        self._chalk_audio_speed: float = 0.0
         self._erasing = False
         self._erased: list[Stroke] = []
         self._erased_pages_accum: dict[str, str] = {}
@@ -1162,6 +1169,7 @@ class DrawingCanvas(QGraphicsView):
                     or self._lasso_drag_mode is not None
                 ):
                     self._end_interaction()
+                self._chalk_sound.mute_immediately()
                 self._mouse_drawing = False
             if tool != TOOL_LASER and self._laser_active:
                 self.end_laser()
@@ -1209,6 +1217,7 @@ class DrawingCanvas(QGraphicsView):
                 ajuste_formas=self._pen_settings.ajuste_formas,
                 riscar_apagar=self._pen_settings.riscar_apagar,
                 botao_borracha=self._pen_settings.botao_borracha,
+                brush=self._pen_settings.brush,
             ).clamped()
         self._refresh_ring_cursor()
 
@@ -1221,6 +1230,42 @@ class DrawingCanvas(QGraphicsView):
         if not self._highlighter:
             self._width = self._pen_settings.espessura
         self._refresh_ring_cursor()
+
+    @property
+    def brush_style(self) -> str:
+        return self._pen_settings.brush
+
+    def set_brush_style(self, brush: str) -> None:
+        norm = normalize_brush_style(brush)
+        if norm != self._pen_settings.brush:
+            self._pen_settings = PenSettings(
+                espessura=self._pen_settings.espessura,
+                sensibilidade_pressao=self._pen_settings.sensibilidade_pressao,
+                curva_gamma=self._pen_settings.curva_gamma,
+                suavizacao=self._pen_settings.suavizacao,
+                ajuste_formas=self._pen_settings.ajuste_formas,
+                riscar_apagar=self._pen_settings.riscar_apagar,
+                botao_borracha=self._pen_settings.botao_borracha,
+                brush=norm,
+            ).clamped()
+
+    @property
+    def chalk_sound_engine(self) -> ChalkSoundEngine:
+        return self._chalk_sound
+
+    @property
+    def chalk_sound_enabled(self) -> bool:
+        return self._chalk_sound.enabled
+
+    def set_chalk_sound_enabled(self, enabled: bool) -> None:
+        self._chalk_sound.set_enabled(enabled)
+
+    @property
+    def chalk_sound_volume(self) -> int:
+        return self._chalk_sound.volume
+
+    def set_chalk_sound_volume(self, volume: int) -> None:
+        self._chalk_sound.set_volume(volume)
 
     @property
     def background(self) -> str:
@@ -1511,6 +1556,7 @@ class DrawingCanvas(QGraphicsView):
         self._pulse_timer.stop()
         self._laser_hold_timer.stop()
         self._laser_timer.stop()
+        self._chalk_sound.mute_immediately()
         self.clear_strokes(reset_pages=False)
 
     def closeEvent(self, event) -> None:
@@ -1912,9 +1958,13 @@ class DrawingCanvas(QGraphicsView):
         pi = self.page_for_scene_pos(scene_pos)
         self._active_page = pi
         local_pos = self._scene_to_active_local(scene_pos, pi)
-        stroke = Stroke(new_stroke_id(), self._color, self._width, self._highlighter, [])
+        brush = DEFAULT_BRUSH_STYLE if self._highlighter else self._pen_settings.brush
+        stroke = Stroke(new_stroke_id(), self._color, self._width, self._highlighter, [], brush=brush)
         item = StrokeItem(stroke, pi.is_dark_surface(), parent=pi, page_id=pi.page_id)
         raw_x, raw_y = local_pos.x(), local_pos.y()
+        self._chalk_audio_last_pos = (raw_x, raw_y)
+        self._chalk_audio_last_ts = now
+        self._chalk_audio_speed = 0.0
         self._width_modulator = StrokeWidthModulator(
             sensitivity=self._pen_settings.sensibilidade_pressao,
             curva_gamma=self._pen_settings.curva_gamma,
@@ -1931,6 +1981,21 @@ class DrawingCanvas(QGraphicsView):
         if self._pen_settings.ajuste_formas:
             self._hold_timer.start()
 
+    def _update_chalk_stroke_audio(self, raw_x: float, raw_y: float, pressure: float, now: float) -> None:
+        if self._chalk_audio_last_pos is None or self._chalk_audio_last_ts is None:
+            self._chalk_audio_last_pos = (raw_x, raw_y)
+            self._chalk_audio_last_ts = now
+            self._chalk_audio_speed = 0.0
+            return
+        dt = max(0.003, min(0.25, now - self._chalk_audio_last_ts))
+        dist = math.hypot(raw_x - self._chalk_audio_last_pos[0], raw_y - self._chalk_audio_last_pos[1])
+        inst_speed = dist / dt
+        alpha = 1.0 - math.exp(-dt / 0.025)
+        self._chalk_audio_speed = alpha * inst_speed + (1.0 - alpha) * self._chalk_audio_speed
+        self._chalk_audio_last_pos = (raw_x, raw_y)
+        self._chalk_audio_last_ts = now
+        self._chalk_sound.update_motion(self._chalk_audio_speed, pressure)
+
     def extend_stroke(
         self,
         scene_pos: QPointF,
@@ -1946,6 +2011,7 @@ class DrawingCanvas(QGraphicsView):
 
         # Modo Shape Snap ativo: arraste redimensiona/rotaciona ou move a extremidade da reta
         if self._snapped_shape is not None:
+            self._chalk_sound.stop()
             updated = self._snapped_shape.with_drag((local_pos.x(), local_pos.y()), self._snap_grab_pos)
             item.rebuild_from_points(updated.to_points())
             self._last_local_pos = QPointF(local_pos)
@@ -1959,6 +2025,9 @@ class DrawingCanvas(QGraphicsView):
         else:
             eff_p = self._effective_pressure(pressure)
         self._last_local_pos = QPointF(raw_x, raw_y)
+
+        if item.stroke.is_chalk:
+            self._update_chalk_stroke_audio(raw_x, raw_y, eff_p, now)
 
         # Guarda os pontos brutos (antes da suavização) para reconhecimento geométrico fiel
         if not self._raw_points or (raw_x - self._raw_points[-1][0]) ** 2 + (raw_y - self._raw_points[-1][1]) ** 2 >= 0.0625:
@@ -1994,6 +2063,10 @@ class DrawingCanvas(QGraphicsView):
 
     def end_stroke(self) -> Stroke | None:
         self._hold_timer.stop()
+        self._chalk_sound.stop()
+        self._chalk_audio_last_pos = None
+        self._chalk_audio_last_ts = None
+        self._chalk_audio_speed = 0.0
         was_snapped = self._snapped_shape is not None
         self._snapped_shape = None
         self._snap_grab_pos = None
@@ -3141,6 +3214,7 @@ class DrawingCanvas(QGraphicsView):
                     elif self._current is not None:
                         if len(self._current.stroke.points) <= 2:
                             self._hold_timer.stop()
+                            self._chalk_sound.stop()
                             self._scene.removeItem(self._current)
                             self._current = None
                             self._active_page = None

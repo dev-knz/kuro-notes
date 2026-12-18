@@ -79,6 +79,7 @@ from ..drawing_model import (
     new_page_id,
     new_stroke_id,
     normalize_background_color,
+    normalize_brush_style,
     normalize_grid_spacing,
     normalize_palette_slot,
 )
@@ -101,6 +102,13 @@ from .canvas import (
     TOOL_SELECT,
     CanvasSceneSnapshot,
     DrawingCanvas,
+)
+from .chalk_sound import (
+    CHALK_SOUND_ENABLED_KEY,
+    CHALK_SOUND_VOLUME_KEY,
+    DEFAULT_CHALK_SOUND_ENABLED,
+    DEFAULT_CHALK_SOUND_VOLUME,
+    normalize_chalk_sound_volume,
 )
 from .commands import (
     _ImageChangeCommand,
@@ -458,13 +466,20 @@ class DrawingView(QWidget):
         self._build_page_popover()
         self._build_shortcuts()
 
-        # Restaura preferências da caneta, cursor e paleta de cores salvas pelo usuário
+        # Restaura preferências da caneta, cursor, som do giz e paleta de cores salvas pelo usuário
         saved_pen = self._load_pen_settings()
         self.canvas.set_pen_settings(saved_pen)
         self.canvas.set_pen_cursor_style(self._load_pen_cursor_style())
         self.canvas.set_color(self._color_slots[self._active_color_slot])
         self.pen_popover.set_pen_settings(saved_pen, emit=False)
         self.pen_popover.set_color(self.canvas.color)
+
+        chalk_sound_enabled = self._load_chalk_sound_enabled()
+        chalk_sound_volume = self._load_chalk_sound_volume()
+        self.canvas.set_chalk_sound_enabled(chalk_sound_enabled)
+        self.canvas.set_chalk_sound_volume(chalk_sound_volume)
+        self.pen_popover.set_chalk_sound_enabled(chalk_sound_enabled, emit=False)
+        self.pen_popover.set_chalk_sound_volume(chalk_sound_volume, emit=False)
 
         self._refresh_all_color_slot_buttons()
         self._current_page_1based = 1
@@ -985,6 +1000,8 @@ class DrawingView(QWidget):
         self.pen_popover = PenSettingsPopover(self)
         self.pen_popover.hide()
         self.pen_popover.settingsChanged.connect(self._on_pen_settings_changed)
+        self.pen_popover.chalkSoundToggled.connect(self.set_chalk_sound_enabled)
+        self.pen_popover.chalkSoundVolumeChanged.connect(self.set_chalk_sound_volume)
 
     def _build_color_popover(self) -> None:
         self.color_popover = ColorPickerPopover(self)
@@ -1970,6 +1987,65 @@ class DrawingView(QWidget):
         self._save_pen_settings(settings)
         self._sync_toolbar_state()
 
+    @property
+    def brush_style(self) -> str:
+        return self.canvas.brush_style
+
+    def set_brush_style(self, brush: str) -> None:
+        """Alterna o estilo de pincel da caneta (`pen` ou `chalk`) e persiste no QSettings."""
+        if self._read_only:
+            return
+        norm = normalize_brush_style(brush)
+        cur = self.canvas.pen_settings
+        updated = PenSettings(
+            espessura=cur.espessura,
+            sensibilidade_pressao=cur.sensibilidade_pressao,
+            curva_gamma=cur.curva_gamma,
+            suavizacao=cur.suavizacao,
+            ajuste_formas=cur.ajuste_formas,
+            riscar_apagar=cur.riscar_apagar,
+            botao_borracha=cur.botao_borracha,
+            brush=norm,
+        ).clamped()
+        self.pen_popover.set_pen_settings(updated, emit=False)
+        self._on_pen_settings_changed(updated)
+
+    def _load_chalk_sound_enabled(self) -> bool:
+        val = self._settings.value(CHALK_SOUND_ENABLED_KEY, DEFAULT_CHALK_SOUND_ENABLED)
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() not in ("0", "false", "no", "off", "")
+        return bool(val)
+
+    def _load_chalk_sound_volume(self) -> int:
+        raw = self._settings.value(CHALK_SOUND_VOLUME_KEY, DEFAULT_CHALK_SOUND_VOLUME)
+        return normalize_chalk_sound_volume(raw, fallback=DEFAULT_CHALK_SOUND_VOLUME)
+
+    @property
+    def chalk_sound_enabled(self) -> bool:
+        return self.canvas.chalk_sound_enabled
+
+    def set_chalk_sound_enabled(self, enabled: bool, *, persist: bool = True) -> None:
+        val = bool(enabled)
+        self.canvas.set_chalk_sound_enabled(val)
+        self.pen_popover.set_chalk_sound_enabled(val, emit=False)
+        if persist:
+            self._settings.setValue(CHALK_SOUND_ENABLED_KEY, val)
+            self._settings.sync()
+
+    @property
+    def chalk_sound_volume(self) -> int:
+        return self.canvas.chalk_sound_volume
+
+    def set_chalk_sound_volume(self, volume: int, *, persist: bool = True) -> None:
+        val = normalize_chalk_sound_volume(volume)
+        self.canvas.set_chalk_sound_volume(val)
+        self.pen_popover.set_chalk_sound_volume(val, emit=False)
+        if persist:
+            self._settings.setValue(CHALK_SOUND_VOLUME_KEY, val)
+            self._settings.sync()
+
     def _on_pen_button_clicked(self) -> None:
         was_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
         arrow_clicked = self._pen_btn_arrow_clicked
@@ -2260,6 +2336,7 @@ class DrawingView(QWidget):
                 width=s.width,
                 highlighter=s.highlighter,
                 points=[(x + dx, y + dy, p) for x, y, p in s.points],
+                brush=s.brush,
             )
             self.canvas.add_stroke(copy_stroke, page_id=pid)
             added.append((pid, copy_stroke))
@@ -2422,6 +2499,7 @@ class DrawingView(QWidget):
                 width=s.width,
                 highlighter=s.highlighter,
                 points=[(x + dx, y + dy, p) for x, y, p in s.points],
+                brush=s.brush,
             )
             self.canvas.add_stroke(pasted, page_id=target_pid)
             added.append((target_pid, pasted))
