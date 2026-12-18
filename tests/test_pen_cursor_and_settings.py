@@ -414,6 +414,37 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
         self.assertEqual(opened, [True])
         sidebar.close()
 
+    def test_blue_theme_preset_in_settings_and_qss(self) -> None:
+        from PySide6.QtWidgets import QWidget
+
+        self.assertIn(theme.BLUE, theme.PALETTES)
+        blue_palette = theme.palette(theme.BLUE)
+        self.assertEqual(blue_palette.sidebar_bg.upper(), "#2C3E50")
+        self.assertTrue(theme.is_dark_theme(blue_palette))
+
+        blue_qss = theme.stylesheet(blue_palette)
+        self.assertIn("QFrame#TopBar", blue_qss)
+        self.assertIn("QFrame#DrawToolbar", blue_qss)
+        self.assertIn("#2C3E50", blue_qss)
+
+        host = QWidget()
+        host.resize(800, 600)
+        host.show()
+        themes: list[str] = []
+        overlay = SettingsDialog(host, theme_name=theme.LIGHT)
+        overlay.themeSelected.connect(themes.append)
+        overlay.open_settings(theme_name=theme.LIGHT, pen_cursor=PEN_CURSOR_CROSS)
+        self.app.processEvents()
+
+        self.assertIn(theme.BLUE, overlay.theme_buttons)
+        overlay.theme_buttons[theme.BLUE].click()
+        overlay.apply_theme(blue_palette)
+        self.assertEqual(themes, [theme.BLUE])
+        self.assertTrue(overlay.theme_buttons[theme.BLUE].check_badge.isVisible())
+
+        overlay.cleanup()
+        host.close()
+
 
 if __name__ == "__main__":
     unittest.main()

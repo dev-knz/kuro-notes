@@ -10,6 +10,8 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 
 LIGHT = "light"
 DARK = "dark"
+BLUE = "blue"
+DARK_THEMES: tuple[str, ...] = (DARK, BLUE)
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,14 @@ class Palette:
     input_bg: str
     accent: str         # discreto: usado só em foco/seleção de texto
     danger: str
+
+
+def is_dark_theme(name_or_palette: str | Palette | None) -> bool:
+    """Retorna True para temas de superfície escura (`dark` e `blue`)."""
+    if name_or_palette is None:
+        return False
+    key = name_or_palette.name if isinstance(name_or_palette, Palette) else str(name_or_palette)
+    return key in DARK_THEMES
 
 
 PALETTES: dict[str, Palette] = {
@@ -56,6 +66,20 @@ PALETTES: dict[str, Palette] = {
         input_bg="#262a33",
         accent="#6c7e96",
         danger="#e07a6a",
+    ),
+    BLUE: Palette(
+        name=BLUE,
+        sidebar_bg="#2C3E50",
+        editor_bg="#1E2B38",
+        text="#E6EEF5",
+        text_strong="#F5F9FC",
+        muted="#9BB0C4",
+        hover="#354B60",
+        selected="#3E566E",
+        border="#394F65",
+        input_bg="#243444",
+        accent="#6BA3D6",
+        danger="#E07A6A",
     ),
 }
 
@@ -177,7 +201,8 @@ def qpalette(p: Palette) -> QPalette:
 
 
 def stylesheet(p: Palette) -> str:
-    is_dark = p.name == DARK
+    is_dark = is_dark_theme(p)
+    is_blue = p.name == BLUE
     settings_bg = "#222630" if is_dark else "#F8F6F1"
     settings_border = "#2E3340" if is_dark else "#DCD9D0"
     settings_divider = "#2C313E" if is_dark else "#E6E3DB"
@@ -345,9 +370,9 @@ QListWidget#NoteList QLineEdit, QTreeWidget#NoteTree QLineEdit {{
 
 /* ---------- Barra superior do editor e busca local (Ctrl+F) ---------- */
 QFrame#TopBar {{
-    background: {'#1B1E25' if is_dark else '#F0EEE8'};
+    background: {'#2C3E50' if is_blue else ('#1B1E25' if is_dark else '#F0EEE8')};
     border: none;
-    border-bottom: 1px solid {'#2A2F3C' if is_dark else '#D8D4CA'};
+    border-bottom: 1px solid {p.border if is_blue else ('#2A2F3C' if is_dark else '#D8D4CA')};
 }}
 QLabel#TitleLabel {{
     color: {p.muted};
@@ -1140,22 +1165,22 @@ QLabel#FlashcardsSubtitle {{
     background: transparent;
 }}
 QPushButton#FlashcardsPrimaryBtn {{
-    background-color: {'#e6e9ef' if p.name == DARK else '#1f2328'};
-    color: {'#181a1f' if p.name == DARK else '#ffffff'};
-    border: 1px solid {'#e6e9ef' if p.name == DARK else '#1f2328'};
+    background-color: {'#e6e9ef' if is_dark else '#1f2328'};
+    color: {'#181a1f' if is_dark else '#ffffff'};
+    border: 1px solid {'#e6e9ef' if is_dark else '#1f2328'};
     border-radius: 7px;
     padding: 5px 14px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsPrimaryBtn:hover {{
-    background-color: {'#ffffff' if p.name == DARK else '#32383f'};
-    border-color: {'#ffffff' if p.name == DARK else '#32383f'};
+    background-color: {'#ffffff' if is_dark else '#32383f'};
+    border-color: {'#ffffff' if is_dark else '#32383f'};
 }}
 QPushButton#FlashcardsPrimaryBtn:disabled {{
-    background-color: {'#262a33' if p.name == DARK else '#eae8e1'};
-    color: {'#9aa3b2' if p.name == DARK else '#6e6d69'};
-    border-color: {'#2e3340' if p.name == DARK else '#d9d6cc'};
+    background-color: {'#262a33' if is_dark else '#eae8e1'};
+    color: {'#9aa3b2' if is_dark else '#6e6d69'};
+    border-color: {'#2e3340' if is_dark else '#d9d6cc'};
 }}
 QPushButton#FlashcardsSecondaryBtn {{
     background: {p.input_bg};
@@ -1172,23 +1197,23 @@ QPushButton#FlashcardsSecondaryBtn:hover {{
     border-color: {p.accent};
 }}
 QPushButton#FlashcardsStudyDueBtn {{
-    background-color: {'rgba(96, 165, 250, 0.16)' if p.name == DARK else '#eff6ff'};
-    color: {'#93c5fd' if p.name == DARK else '#1d4ed8'};
-    border: 1px solid {'rgba(96, 165, 250, 0.42)' if p.name == DARK else '#bfdbfe'};
+    background-color: {'rgba(96, 165, 250, 0.16)' if is_dark else '#eff6ff'};
+    color: {'#93c5fd' if is_dark else '#1d4ed8'};
+    border: 1px solid {'rgba(96, 165, 250, 0.42)' if is_dark else '#bfdbfe'};
     border-radius: 7px;
     padding: 5px 13px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsStudyDueBtn:hover {{
-    background-color: {'rgba(96, 165, 250, 0.25)' if p.name == DARK else '#dbeafe'};
-    color: {'#dbeafe' if p.name == DARK else '#1e40af'};
-    border-color: {'rgba(147, 197, 253, 0.65)' if p.name == DARK else '#93c5fd'};
+    background-color: {'rgba(96, 165, 250, 0.25)' if is_dark else '#dbeafe'};
+    color: {'#dbeafe' if is_dark else '#1e40af'};
+    border-color: {'rgba(147, 197, 253, 0.65)' if is_dark else '#93c5fd'};
 }}
 QPushButton#FlashcardsStudyDueBtn:disabled {{
-    background-color: {'#262a33' if p.name == DARK else '#f1efe9'};
-    color: {'#7f8899' if p.name == DARK else '#85837c'};
-    border-color: {'#2e3340' if p.name == DARK else '#e2e0d8'};
+    background-color: {'#262a33' if is_dark else '#f1efe9'};
+    color: {'#7f8899' if is_dark else '#85837c'};
+    border-color: {'#2e3340' if is_dark else '#e2e0d8'};
 }}
 QFrame#FlashcardsDeckCard {{
     background: {p.input_bg};
@@ -1254,30 +1279,30 @@ QLabel#FlashcardsTagBadge {{
     font-size: 11px;
 }}
 QLabel#FlashcardsDeckBadge {{
-    color: {'#93c5fd' if p.name == DARK else '#1d4ed8'};
-    background: {'rgba(96, 165, 250, 0.14)' if p.name == DARK else '#eff6ff'};
-    border: 1px solid {'rgba(96, 165, 250, 0.36)' if p.name == DARK else '#bfdbfe'};
+    color: {'#93c5fd' if is_dark else '#1d4ed8'};
+    background: {'rgba(96, 165, 250, 0.14)' if is_dark else '#eff6ff'};
+    border: 1px solid {'rgba(96, 165, 250, 0.36)' if is_dark else '#bfdbfe'};
     border-radius: 6px;
     padding: 2px 9px;
     font-size: 11px;
     font-weight: 600;
 }}
 QLabel#FlashcardsCountNew {{
-    color: {'#60a5fa' if p.name == DARK else '#1d4ed8'};
+    color: {'#60a5fa' if is_dark else '#1d4ed8'};
     font-family: {MONO_FONT};
     font-size: 13px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#FlashcardsCountLearn {{
-    color: {'#fbbf24' if p.name == DARK else '#b45309'};
+    color: {'#fbbf24' if is_dark else '#b45309'};
     font-family: {MONO_FONT};
     font-size: 13px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#FlashcardsCountReview {{
-    color: {'#4ade80' if p.name == DARK else '#15803d'};
+    color: {'#4ade80' if is_dark else '#15803d'};
     font-family: {MONO_FONT};
     font-size: 13px;
     font-weight: 600;
@@ -1298,23 +1323,23 @@ QPushButton#FlashcardsRateEasy {{
 }}
 QPushButton#FlashcardsRateAgain:hover {{
     background: {p.hover};
-    border-color: {'#e07a6a' if p.name == DARK else '#c45544'};
-    color: {'#e07a6a' if p.name == DARK else '#c45544'};
+    border-color: {'#e07a6a' if is_dark else '#c45544'};
+    color: {'#e07a6a' if is_dark else '#c45544'};
 }}
 QPushButton#FlashcardsRateHard:hover {{
     background: {p.hover};
-    border-color: {'#d99a4e' if p.name == DARK else '#c07a2c'};
-    color: {'#d99a4e' if p.name == DARK else '#c07a2c'};
+    border-color: {'#d99a4e' if is_dark else '#c07a2c'};
+    color: {'#d99a4e' if is_dark else '#c07a2c'};
 }}
 QPushButton#FlashcardsRateGood:hover {{
     background: {p.hover};
-    border-color: {'#63ab8f' if p.name == DARK else '#3f846b'};
-    color: {'#63ab8f' if p.name == DARK else '#3f846b'};
+    border-color: {'#63ab8f' if is_dark else '#3f846b'};
+    color: {'#63ab8f' if is_dark else '#3f846b'};
 }}
 QPushButton#FlashcardsRateEasy:hover {{
     background: {p.hover};
-    border-color: {'#6fa0d1' if p.name == DARK else '#3f6f9f'};
-    color: {'#6fa0d1' if p.name == DARK else '#3f6f9f'};
+    border-color: {'#6fa0d1' if is_dark else '#3f6f9f'};
+    color: {'#6fa0d1' if is_dark else '#3f6f9f'};
 }}
 QPlainTextEdit#FlashcardsEditorField {{
     background: {p.input_bg};
@@ -1328,22 +1353,22 @@ QPlainTextEdit#FlashcardsEditorField:focus {{
     border-color: {p.accent};
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn {{
-    background-color: {'#e6e9ef' if p.name == DARK else '#1f2328'};
-    color: {'#181a1f' if p.name == DARK else '#ffffff'};
-    border: 1px solid {'#e6e9ef' if p.name == DARK else '#1f2328'};
+    background-color: {'#e6e9ef' if is_dark else '#1f2328'};
+    color: {'#181a1f' if is_dark else '#ffffff'};
+    border: 1px solid {'#e6e9ef' if is_dark else '#1f2328'};
     border-radius: 6px;
     padding: 0px 12px;
     font-size: 12px;
     font-weight: 600;
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn:hover {{
-    background-color: {'#ffffff' if p.name == DARK else '#32383f'};
-    border-color: {'#ffffff' if p.name == DARK else '#32383f'};
+    background-color: {'#ffffff' if is_dark else '#32383f'};
+    border-color: {'#ffffff' if is_dark else '#32383f'};
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn:disabled {{
-    background-color: {'#262a33' if p.name == DARK else '#eae8e1'};
-    color: {'#9aa3b2' if p.name == DARK else '#6e6d69'};
-    border-color: {'#2e3340' if p.name == DARK else '#d9d6cc'};
+    background-color: {'#262a33' if is_dark else '#eae8e1'};
+    color: {'#9aa3b2' if is_dark else '#6e6d69'};
+    border-color: {'#2e3340' if is_dark else '#d9d6cc'};
 }}
 QFrame#FlashcardsModalPanel {{
     background: {p.input_bg};
@@ -1415,22 +1440,22 @@ QPushButton#FlashcardsSourceLinkBtn:hover {{
     border-color: {p.border};
 }}
 QPushButton#FlashcardsDangerBtn {{
-    background-color: {'#2f2423' if p.name == DARK else '#fbf3f1'};
-    color: {'#e08b7e' if p.name == DARK else '#9c4a3e'};
-    border: 1px solid {'#4a3532' if p.name == DARK else '#e2c8c3'};
+    background-color: {'#2f2423' if is_dark else '#fbf3f1'};
+    color: {'#e08b7e' if is_dark else '#9c4a3e'};
+    border: 1px solid {'#4a3532' if is_dark else '#e2c8c3'};
     border-radius: 7px;
     padding: 5px 14px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsDangerBtn:hover {{
-    background-color: {'#3d2b29' if p.name == DARK else '#f4e3df'};
-    color: {'#efb0a6' if p.name == DARK else '#84372c'};
-    border-color: {'#6b4742' if p.name == DARK else '#cfa7a0'};
+    background-color: {'#3d2b29' if is_dark else '#f4e3df'};
+    color: {'#efb0a6' if is_dark else '#84372c'};
+    border-color: {'#6b4742' if is_dark else '#cfa7a0'};
 }}
 QPushButton#FlashcardsDangerBtn:pressed {{
-    background-color: {'#4a3330' if p.name == DARK else '#ecd4ce'};
-    border-color: {'#7d524c' if p.name == DARK else '#be8c84'};
+    background-color: {'#4a3330' if is_dark else '#ecd4ce'};
+    border-color: {'#7d524c' if is_dark else '#be8c84'};
 }}
 QPushButton#FlashcardsImageBtn {{
     background: transparent;
@@ -1506,12 +1531,12 @@ QLabel#FlashcardsStudyImage {{
     font-size: 12px;
 }}
 QFrame#FlashcardsToast {{
-    background: {'#262a33' if p.name == DARK else '#1f2328'};
-    border: 1px solid {'#2e3340' if p.name == DARK else '#32383f'};
+    background: {'#262a33' if is_dark else '#1f2328'};
+    border: 1px solid {'#2e3340' if is_dark else '#32383f'};
     border-radius: 9px;
 }}
 QLabel#FlashcardsToastLabel {{
-    color: {'#e6e9ef' if p.name == DARK else '#f7f6f2'};
+    color: {'#e6e9ef' if is_dark else '#f7f6f2'};
     font-size: 12.5px;
     font-weight: 500;
     background: transparent;
@@ -1583,15 +1608,15 @@ QWidget#DrawingView {{
 }}
 QGraphicsView#DrawCanvas {{
     border: none;
-    background: {'#13151A' if p.name == DARK else '#E5E4DF'};
+    background: {'#13151A' if is_dark else '#E5E4DF'};
 }}
 QFrame#DrawToolbar {{
-    background: {'#20242C' if is_dark else '#FAF9F6'};
+    background: {'#2C3E50' if is_blue else ('#20242C' if is_dark else '#FAF9F6')};
     border: none;
     border-radius: 0px;
 }}
 QFrame#DrawToolbarDivider {{
-    background: {'#2E3340' if is_dark else '#D5D1C8'};
+    background: {p.border if is_blue else ('#2E3340' if is_dark else '#D5D1C8')};
     border: none;
     min-height: 1px;
     max-height: 1px;
@@ -1607,7 +1632,7 @@ QFrame#DrawToolbarGroup {{
     border-radius: 0px;
 }}
 QFrame#DrawToolbarSep {{
-    background: {'#2E3340' if is_dark else '#E2DFD7'};
+    background: {p.border if is_blue else ('#2E3340' if is_dark else '#E2DFD7')};
     border: none;
 }}
 QFrame#PenPresetDock {{

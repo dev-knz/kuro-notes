@@ -42,6 +42,7 @@ SETTINGS_TAB_SHORTCUTS = "shortcuts"
 THEME_OPTIONS: tuple[tuple[str, str], ...] = (
     (theme.LIGHT, "settings.theme.light"),
     (theme.DARK, "settings.theme.dark"),
+    (theme.BLUE, "settings.theme.blue"),
 )
 
 PEN_CURSOR_OPTIONS: tuple[tuple[str, str], ...] = (
@@ -84,7 +85,7 @@ class _ThemeSwatchPreview(QWidget):
 
     def __init__(self, theme_key: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._is_dark = theme_key == theme.DARK
+        self._theme_key = theme_key
         self.setFixedHeight(52)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
@@ -93,7 +94,14 @@ class _ThemeSwatchPreview(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
 
-        if self._is_dark:
+        if self._theme_key == theme.BLUE:
+            bg = QColor("#1E2B38")
+            sidebar = QColor("#2C3E50")
+            border = QColor("#394F65")
+            line_strong = QColor("#E6EEF5")
+            line_muted = QColor("#6BA3D6")
+            paper_card = QColor("#243444")
+        elif self._theme_key == theme.DARK:
             bg = QColor("#1E2128")
             sidebar = QColor("#181A1F")
             border = QColor("#2E3340")
@@ -230,7 +238,7 @@ class _ThemeOptionCard(QPushButton):
 
     def _refresh_icons(self) -> None:
         p = self._palette
-        icon_name = "moon" if self.theme_key == theme.DARK else "sun"
+        icon_name = "moon" if theme.is_dark_theme(self.theme_key) else "sun"
         icon_color = p.text_strong if self.isChecked() else p.muted
         self.icon_label.setPixmap(icons.icon(icon_name, icon_color, size=13).pixmap(QSize(13, 13)))
         check_color = "#FFFFFF" if p.name == theme.LIGHT else p.text_strong
@@ -828,7 +836,7 @@ class SettingsOverlay(QWidget):
         minimap_visible: bool = True,
         pomodoro_sound_enabled: bool = True,
     ) -> None:
-        current_theme = theme.DARK if theme_name == theme.DARK else theme.LIGHT
+        current_theme = theme_name if theme_name in theme.PALETTES else theme.LIGHT
         for key, btn in self.theme_buttons.items():
             btn.blockSignals(True)
             btn.setChecked(key == current_theme)

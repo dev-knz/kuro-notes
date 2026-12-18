@@ -2895,7 +2895,7 @@ class MainWindow(QMainWindow):
 
     def _update_toggle_icon(self) -> None:
         p = theme.palette(self.theme_name)
-        is_dark = self.theme_name == theme.DARK
+        is_dark = theme.is_dark_theme(self.theme_name)
         active_accent = "#7B98BA" if is_dark else p.accent
         action_color = p.muted if is_dark else p.text
         is_notes = self._active_tab == TAB_NOTES
@@ -2931,7 +2931,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
 
     def set_theme(self, theme_name: str) -> None:
-        target = theme.DARK if theme_name == theme.DARK else theme.LIGHT
+        target = theme_name if theme_name in theme.PALETTES else theme.LIGHT
         if target == self.theme_name:
             return
         self.theme_name = target
@@ -3008,7 +3008,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         app.setPalette(theme.qpalette(p))
         app.setStyleSheet(theme.stylesheet(p))
-        self.sidebar.apply_theme(p, self.theme_name == theme.DARK)
+        self.sidebar.apply_theme(p, theme.is_dark_theme(self.theme_name))
         self.right_sidebar.apply_theme(p)
         self.calendar_view.apply_theme(p)
         self.flashcards_view.apply_theme(p)
