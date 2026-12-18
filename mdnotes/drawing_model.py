@@ -71,11 +71,13 @@ GRID_SPACING_PRESETS: tuple[tuple[str, int], ...] = (
 PAPER_LIGHT_DEFAULT = "#ffffff"
 PAPER_DARK_DEFAULT = "#1e2128"
 PAPER_CREAM_GOODNOTES = "#faf6ee"
+PAPER_CHALKBOARD_GREEN = "#2b4236"
 PAPER_COLOR_PRESETS: tuple[tuple[str, str | None], ...] = (
     ("Tema", None),
     ("Creme", PAPER_CREAM_GOODNOTES),
     ("Branco", PAPER_LIGHT_DEFAULT),
     ("Escuro", PAPER_DARK_DEFAULT),
+    ("Lousa", PAPER_CHALKBOARD_GREEN),
 )
 
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")

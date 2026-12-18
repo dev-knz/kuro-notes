@@ -19,6 +19,7 @@ from mdnotes.drawing.view import DEFAULT_PAPER_COLOR_KEY, DrawingView
 from mdnotes.drawing_model import (
     PAGE_TYPE_BLANK,
     PAGE_TYPE_PDF,
+    PAPER_CHALKBOARD_GREEN,
     PAPER_CREAM_GOODNOTES,
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
@@ -313,6 +314,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
                 ("Creme", PAPER_CREAM_GOODNOTES.upper()),
                 ("Branco", PAPER_LIGHT_DEFAULT.upper()),
                 ("Escuro", PAPER_DARK_DEFAULT.upper()),
+                ("Lousa", PAPER_CHALKBOARD_GREEN.upper()),
                 ("Tema", "Theme"),
             ):
                 btn = pop.paper_preset_btns[label]

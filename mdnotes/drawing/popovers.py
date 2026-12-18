@@ -30,6 +30,7 @@ from ..drawing_model import (
     DEFAULT_GRID_SPACING,
     GRID_SPACING_PRESETS,
     HIGHLIGHTER_ALPHA,
+    PAPER_CHALKBOARD_GREEN,
     PAPER_COLOR_PRESETS,
     PAPER_CREAM_GOODNOTES,
     PAPER_DARK_DEFAULT,
@@ -443,7 +444,7 @@ class PageStylePopover(QFrame):
 
         swatch_row = QHBoxLayout()
         swatch_row.setContentsMargins(0, 0, 0, 0)
-        swatch_row.setSpacing(8)
+        swatch_row.setSpacing(6)
         self.paper_preset_btns: dict[str, QToolButton] = {}
         for label, color_val in PAPER_COLOR_PRESETS:
             btn = QToolButton(self)
@@ -497,6 +498,7 @@ class PageStylePopover(QFrame):
             "Creme": i18n.tr("page.color.cream_tooltip", hex=PAPER_CREAM_GOODNOTES.upper()),
             "Branco": i18n.tr("page.color.white_tooltip", hex=PAPER_LIGHT_DEFAULT.upper()),
             "Escuro": i18n.tr("page.color.dark_tooltip", hex=PAPER_DARK_DEFAULT.upper()),
+            "Lousa": i18n.tr("page.color.chalkboard_tooltip", hex=PAPER_CHALKBOARD_GREEN.upper()),
         }
         for label, btn in self.paper_preset_btns.items():
             if label in preset_tips:

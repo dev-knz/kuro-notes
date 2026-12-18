@@ -107,6 +107,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "page.color.cream_tooltip": "Cream paper ({hex})",
         "page.color.white_tooltip": "Pure white ({hex})",
         "page.color.dark_tooltip": "Dark paper ({hex})",
+        "page.color.chalkboard_tooltip": "Classic chalkboard green ({hex})",
         "page.color.custom_tooltip": "Custom color (#HEX / picker)",
         # DrawingView toolbar & navigation
         "draw.tool.pen": "Pen  (P or B) — click again to adjust width, pressure, and stabilization",
@@ -407,6 +408,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "page.color.cream_tooltip": "Papel creme ({hex})",
         "page.color.white_tooltip": "Branco puro ({hex})",
         "page.color.dark_tooltip": "Papel escuro ({hex})",
+        "page.color.chalkboard_tooltip": "Verde-lousa clássico ({hex})",
         "page.color.custom_tooltip": "Cor personalizada (#HEX / seletor)",
         # Barra de ferramentas e navegação do DrawingView
         "draw.tool.pen": "Caneta  (P ou B) — clique novamente para ajustar espessura, pressão e estabilização",
