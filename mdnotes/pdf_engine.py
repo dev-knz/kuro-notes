@@ -7,6 +7,7 @@ import tempfile
 from collections import OrderedDict
 from pathlib import Path
 
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 from PySide6.QtGui import QColor, QImage, QPixmap
 
 from .drawing_model import (
@@ -18,6 +19,7 @@ from .drawing_model import (
     PAGE_TYPE_PDF,
     PAGE_WIDTH,
     DrawingPage,
+    is_dark_color,
     new_page_id,
     normalize_grid_spacing,
     normalize_portable_path,
@@ -498,7 +500,31 @@ def _draw_strokes_on_pdf_page(pdf_page, page: DrawingPage, sx: float, sy: float)
             )
         shape.commit()
 
+    dark_paper = bool(page.background_color and is_dark_color(page.background_color))
     for stroke in pens:
+        if stroke.is_chalk:
+            from .drawing.chalk import render_chalk_stroke_image
+
+            mod = _require_fitz()
+            chalk_hex = resolve_color(stroke.color, dark=dark_paper)
+            rendered = render_chalk_stroke_image(stroke, chalk_hex, scale=max(2.0, 3.0 * scale_w))
+            if rendered is not None:
+                bounds, qimg = rendered
+                ba = QByteArray()
+                buf = QBuffer(ba)
+                buf.open(QIODevice.OpenModeFlag.WriteOnly)
+                ok = qimg.save(buf, "PNG")
+                buf.close()
+                if ok and ba.size() > 0:
+                    rect = mod.Rect(
+                        bounds.left() * sx,
+                        bounds.top() * sy,
+                        bounds.right() * sx,
+                        bounds.bottom() * sy,
+                    )
+                    pdf_page.insert_image(rect, stream=bytes(ba))
+                    continue
+
         rgb = _hex_to_rgb_unit(resolve_color(stroke.color, dark=False))
         pts = stroke.points
         if len(pts) == 1:

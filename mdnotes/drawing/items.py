@@ -37,6 +37,7 @@ from ..drawing_model import (
     segment_width_for_pressure,
 )
 from ..pdf_engine import PDF_RENDER_SCALE, PdfDocumentCache, resolve_pdf_path
+from .chalk import chalk_density_level, chalk_segment_width, make_chalk_pen
 from .tiles import pattern_tile_pixmap
 
 LASER_TRAIL_DURATION_S = 1.2      # duração do fade-out de cada segmento do rastro (1,2 s)
@@ -76,12 +77,12 @@ class StrokeItem(QGraphicsPathItem):
         self._qcolor = QColor(resolve_color(stroke.color, dark))
         self._hl_pen = self._make_highlighter_pen()
         self._poly = QPainterPath()
-        self._width_buckets: dict[int, tuple[QPen, QPainterPath]] = {}
-        self._last_bucket_key: int | None = None
+        self._width_buckets: dict[tuple[int, int], tuple[QPen, QPainterPath]] = {}
+        self._last_bucket_key: tuple[int, int] | None = None
         self._committed_x = 0.0
         self._committed_y = 0.0
-        # Cauda viva (x0, y0, x1, y1, width) entre o último ponto médio consolidado e a ponta atual
-        self._live_tail: tuple[float, float, float, float, float] | None = None
+        # Cauda viva (x0, y0, x1, y1, width, density_level) entre o último ponto médio consolidado e a ponta atual
+        self._live_tail: tuple[float, float, float, float, float, int] | None = None
         self._min_x = 0.0
         self._max_x = 0.0
         self._min_y = 0.0
@@ -119,12 +120,26 @@ class StrokeItem(QGraphicsPathItem):
             Qt.PenJoinStyle.RoundJoin,
         )
 
-    def _bucket_for_width(self, width: float) -> tuple[int, QPainterPath]:
-        key = max(1, int(round(width * _WIDTH_QUANT_STEPS)))
+    def _density_level_for_pressure(self, pressure: float) -> int:
+        if not self.stroke.is_chalk:
+            return -1
+        return chalk_density_level(pressure)
+
+    def _make_pen_for_bucket(self, width: float, density_level: int) -> QPen:
+        if density_level >= 0:
+            return make_chalk_pen(self._qcolor, width, density_level)
+        return self._make_pen_for_width(width)
+
+    def _bucket_for(self, width: float, density_level: int) -> tuple[tuple[int, int], QPainterPath]:
+        w_key = max(1, int(round(width * _WIDTH_QUANT_STEPS)))
+        key = (w_key, density_level)
         entry = self._width_buckets.get(key)
         if entry is None:
             path = QPainterPath()
-            self._width_buckets[key] = (self._make_pen_for_width(key / _WIDTH_QUANT_STEPS), path)
+            self._width_buckets[key] = (
+                self._make_pen_for_bucket(w_key / _WIDTH_QUANT_STEPS, density_level),
+                path,
+            )
             return key, path
         return key, entry[1]
 
@@ -146,36 +161,47 @@ class StrokeItem(QGraphicsPathItem):
             return
 
         # Caminho único quando todas as pressões caem no mesmo balde (ex.: monoline ou formas ajustadas)
-        first_key = max(1, int(round(self.segment_width(0.5 * (pts[0][2] + pts[1][2])) * _WIDTH_QUANT_STEPS)))
+        p0_avg = 0.5 * (pts[0][2] + pts[1][2])
+        first_w_key = max(1, int(round(self.segment_width(p0_avg) * _WIDTH_QUANT_STEPS)))
+        first_key = (first_w_key, self._density_level_for_pressure(p0_avg))
         uniform = True
         for i in range(1, len(pts) - 1):
-            k = max(1, int(round(self.segment_width(0.5 * (pts[i][2] + pts[i + 1][2])) * _WIDTH_QUANT_STEPS)))
+            p_avg = 0.5 * (pts[i][2] + pts[i + 1][2])
+            k = (
+                max(1, int(round(self.segment_width(p_avg) * _WIDTH_QUANT_STEPS))),
+                self._density_level_for_pressure(p_avg),
+            )
             if k != first_key:
                 uniform = False
                 break
         if uniform:
-            self._width_buckets[first_key] = (self._make_pen_for_width(first_key / _WIDTH_QUANT_STEPS), self._poly)
+            self._width_buckets[first_key] = (
+                self._make_pen_for_bucket(first_key[0] / _WIDTH_QUANT_STEPS, first_key[1]),
+                self._poly,
+            )
             self._last_bucket_key = first_key
             return
 
         if len(pts) == 2:
-            w = self.segment_width(0.5 * (pts[0][2] + pts[1][2]))
-            key, path = self._bucket_for_width(w)
+            p_avg = 0.5 * (pts[0][2] + pts[1][2])
+            w = self.segment_width(p_avg)
+            key, path = self._bucket_for(w, self._density_level_for_pressure(p_avg))
             path.moveTo(pts[0][0], pts[0][1])
             path.lineTo(pts[1][0], pts[1][1])
             self._last_bucket_key = key
             return
 
-        # Curvas quadráticas suaves distribuídas em poucos baldes de largura (tipicamente 4..10 drawPath)
+        # Curvas quadráticas suaves distribuídas em poucos baldes de largura/densidade
         prev_x, prev_y = pts[0][0], pts[0][1]
-        last_key: int | None = None
+        last_key: tuple[int, int] | None = None
         n = len(pts)
         for i in range(1, n - 1):
             cx, cy, cp = pts[i]
             nx, ny, np_ = pts[i + 1]
             mx, my = 0.5 * (cx + nx), 0.5 * (cy + ny)
-            w = self.segment_width(0.5 * (pts[i - 1][2] + cp))
-            key, path = self._bucket_for_width(w)
+            p_avg = 0.5 * (pts[i - 1][2] + cp)
+            w = self.segment_width(p_avg)
+            key, path = self._bucket_for(w, self._density_level_for_pressure(p_avg))
             if key != last_key:
                 path.moveTo(prev_x, prev_y)
             path.quadTo(cx, cy, mx, my)
@@ -183,8 +209,9 @@ class StrokeItem(QGraphicsPathItem):
             last_key = key
 
         lx, ly, lp = pts[-1]
-        w_last = self.segment_width(0.5 * (pts[-2][2] + lp))
-        key, path = self._bucket_for_width(w_last)
+        p_last = 0.5 * (pts[-2][2] + lp)
+        w_last = self.segment_width(p_last)
+        key, path = self._bucket_for(w_last, self._density_level_for_pressure(p_last))
         if key != last_key:
             path.moveTo(prev_x, prev_y)
         path.lineTo(lx, ly)
@@ -252,11 +279,11 @@ class StrokeItem(QGraphicsPathItem):
         tail = self._live_tail
         if tail is None:
             return
-        tx0, ty0, tx1, ty1, w_tail = tail
+        tx0, ty0, tx1, ty1, w_tail, density_tail = tail
         self._live_tail = None
         if not self.stroke.highlighter:
             self._poly.lineTo(tx1, ty1)
-            key, bucket_path = self._bucket_for_width(w_tail)
+            key, bucket_path = self._bucket_for(w_tail, density_tail)
             if key != self._last_bucket_key:
                 bucket_path.moveTo(tx0, ty0)
                 self._last_bucket_key = key
@@ -302,7 +329,8 @@ class StrokeItem(QGraphicsPathItem):
 
     def _pad(self) -> float:
         extra = 6.0 if self._snap_pulse_alpha > 0.0 else 2.0
-        return self.stroke.width / 2.0 + extra
+        max_w = chalk_segment_width(self.stroke.width, 1.0) if self.stroke.is_chalk else self.stroke.width
+        return max_w / 2.0 + extra
 
     def add_point(self, x: float, y: float, pressure: float) -> None:
         """Anexa um ponto com interpolação quadrática incremental por pontos médios em tempo real."""
@@ -363,11 +391,13 @@ class StrokeItem(QGraphicsPathItem):
         pad = self._pad()
         if n_before == 1:
             p0 = pts[0]
-            w = self.segment_width(0.5 * (p0[2] + pressure))
+            p_avg = 0.5 * (p0[2] + pressure)
+            w = self.segment_width(p_avg)
+            density = self._density_level_for_pressure(p_avg)
             if self.stroke.highlighter:
                 # Mantém a cauda viva diretamente no _poly em O(1), sem clonar o caminho no paint().
                 self._poly.quadTo(p0[0], p0[1], x, y)
-            self._live_tail = (p0[0], p0[1], x, y, w)
+            self._live_tail = (p0[0], p0[1], x, y, w, density)
             dirty = QRectF(QPointF(p0[0], p0[1]), QPointF(x, y)).normalized()
             dirty.adjust(-pad, -pad, pad, pad)
             self.update(dirty)
@@ -397,8 +427,9 @@ class StrokeItem(QGraphicsPathItem):
             self._poly.quadTo(mx, my, x, y)
         else:
             self._poly.quadTo(cx, cy, mx, my)
-            w_seg = self.segment_width(0.5 * (prev_pt[2] + cp))
-            key, bucket_path = self._bucket_for_width(w_seg)
+            p_seg = 0.5 * (prev_pt[2] + cp)
+            w_seg = self.segment_width(p_seg)
+            key, bucket_path = self._bucket_for(w_seg, self._density_level_for_pressure(p_seg))
             if key != self._last_bucket_key:
                 bucket_path.moveTo(old_cx, old_cy)
                 self._last_bucket_key = key
@@ -406,8 +437,9 @@ class StrokeItem(QGraphicsPathItem):
 
         self._committed_x = mx
         self._committed_y = my
-        w_tail = self.segment_width(0.5 * (cp + pressure))
-        self._live_tail = (mx, my, x, y, w_tail)
+        p_tail = 0.5 * (cp + pressure)
+        w_tail = self.segment_width(p_tail)
+        self._live_tail = (mx, my, x, y, w_tail, self._density_level_for_pressure(p_tail))
 
         # Envoltória convexa de {old_c, ctrl, novo} cobre integralmente a cauda anterior, o quadTo e a nova cauda
         d_min_x = min(old_cx, cx, x)
@@ -418,13 +450,22 @@ class StrokeItem(QGraphicsPathItem):
         dirty.adjust(-pad, -pad, pad, pad)
         self.update(dirty)
 
+    def _refresh_bucket_pens(self) -> None:
+        for (w_key, density_level), (pen, path) in list(self._width_buckets.items()):
+            if density_level >= 0:
+                self._width_buckets[(w_key, density_level)] = (
+                    make_chalk_pen(self._qcolor, w_key / _WIDTH_QUANT_STEPS, density_level),
+                    path,
+                )
+            else:
+                pen.setColor(self._qcolor)
+
     def set_dark(self, dark: bool) -> None:
         if dark != self._dark:
             self._dark = dark
             self._qcolor = QColor(resolve_color(self.stroke.color, dark))
             self._hl_pen = self._make_highlighter_pen()
-            for pen, _path in self._width_buckets.values():
-                pen.setColor(self._qcolor)
+            self._refresh_bucket_pens()
             self.update()
 
     def set_color(self, color: str) -> None:
@@ -433,8 +474,7 @@ class StrokeItem(QGraphicsPathItem):
             self._cached_dict = None
             self._qcolor = QColor(resolve_color(color, self._dark))
             self._hl_pen = self._make_highlighter_pen()
-            for pen, _path in self._width_buckets.values():
-                pen.setColor(self._qcolor)
+            self._refresh_bucket_pens()
             self.update()
 
     def boundingRect(self) -> QRectF:
@@ -466,6 +506,8 @@ class StrokeItem(QGraphicsPathItem):
     # -- renderização --------------------------------------------------- #
 
     def segment_width(self, pressure: float) -> float:
+        if self.stroke.is_chalk:
+            return chalk_segment_width(self.stroke.width, pressure)
         return segment_width_for_pressure(self.stroke.width, pressure, self.stroke.highlighter)
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
@@ -502,7 +544,11 @@ class StrokeItem(QGraphicsPathItem):
             return
 
         if len(pts) == 1:
-            pen = self._make_pen_for_width(self.segment_width(pts[0][2]))
+            p0 = pts[0][2]
+            pen = self._make_pen_for_bucket(
+                self.segment_width(p0),
+                self._density_level_for_pressure(p0),
+            )
             painter.setPen(pen)
             painter.drawPoint(QPointF(pts[0][0], pts[0][1]))
             return
@@ -513,10 +559,15 @@ class StrokeItem(QGraphicsPathItem):
             painter.drawPath(path)
 
         if self._live_tail is not None:
-            tx0, ty0, tx1, ty1, w_tail = self._live_tail
-            key = max(1, int(round(w_tail * _WIDTH_QUANT_STEPS)))
+            tx0, ty0, tx1, ty1, w_tail, density_tail = self._live_tail
+            w_key = max(1, int(round(w_tail * _WIDTH_QUANT_STEPS)))
+            key = (w_key, density_tail)
             entry = self._width_buckets.get(key)
-            tail_pen = entry[0] if entry is not None else self._make_pen_for_width(key / _WIDTH_QUANT_STEPS)
+            tail_pen = (
+                entry[0]
+                if entry is not None
+                else self._make_pen_for_bucket(w_key / _WIDTH_QUANT_STEPS, density_tail)
+            )
             painter.setPen(tail_pen)
             painter.drawLine(QPointF(tx0, ty0), QPointF(tx1, ty1))
 
