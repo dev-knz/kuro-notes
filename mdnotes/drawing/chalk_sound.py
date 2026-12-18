@@ -14,12 +14,14 @@ via `QAudioSink` em memória caso o backend de `QSoundEffect` reporte erro no Li
 from __future__ import annotations
 
 import atexit
+import importlib.resources as importlib_resources
 import io
 import logging
 import math
 import os
 import random
 import struct
+import sys
 import tempfile
 import wave
 from pathlib import Path
@@ -45,8 +47,11 @@ DEFAULT_CHALK_SOUND_VOLUME = 65  # 0..100
 SAMPLE_RATE = 44100
 CHALK_LOOP_DURATION_S = 0.85
 _LOOP_CROSSFADE_S = 0.06
+_EXTERNAL_LOOP_CROSSFADE_S = 0.030
 _CHALK_AUDIO_SEED = 0x5C4A1C
-EXTERNAL_CHALK_WAV_PATH = Path(__file__).resolve().parent.parent / "assets" / "chalk_loop.wav"
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_PACKAGE_DIR = Path(__file__).resolve().parent.parent
+EXTERNAL_CHALK_WAV_PATH = _PROJECT_ROOT / "assets" / "chalk_loop.wav"
 
 MIN_AUDIBLE_SPEED_PX_S = 18.0
 MAX_REFERENCE_SPEED_PX_S = 720.0
@@ -102,20 +107,96 @@ def _biquad_bandpass_coeffs(sample_rate: int, center_hz: float, q: float) -> tup
     return b0, b1, b2, a1, a2
 
 
-def _load_external_chalk_wav(wav_path: Path | None = None) -> tuple[bytes, bytes] | None:
-    """Carrega `assets/chalk_loop.wav` externo se existir e for um WAV PCM válido."""
-    target = wav_path if wav_path is not None else EXTERNAL_CHALK_WAV_PATH
-    if not target.is_file():
-        return None
+def resolve_chalk_wav_path() -> Path | None:
+    """Localiza `assets/chalk_loop.wav` em ambiente de desenvolvimento ou empacotado."""
+    candidates: list[Path] = [
+        EXTERNAL_CHALK_WAV_PATH,
+        _PACKAGE_DIR / "assets" / "chalk_loop.wav",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        base = Path(meipass)
+        candidates.extend(
+            [
+                base / "assets" / "chalk_loop.wav",
+                base / "mdnotes" / "assets" / "chalk_loop.wav",
+            ]
+        )
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _read_external_chalk_wav_raw(wav_path: Path | None = None) -> bytes | None:
+    if wav_path is not None:
+        return wav_path.read_bytes() if wav_path.is_file() else None
+    resolved = resolve_chalk_wav_path()
+    if resolved is not None:
+        return resolved.read_bytes()
     try:
-        wav_bytes = target.read_bytes()
-        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-            if wf.getsampwidth() != 2 or wf.getnframes() < 64:
-                return None
-            pcm_bytes = wf.readframes(wf.getnframes())
-        return wav_bytes, pcm_bytes
+        res = importlib_resources.files("mdnotes").joinpath("assets", "chalk_loop.wav")
+        if res.is_file():
+            return res.read_bytes()
+    except Exception:
+        pass
+    return None
+
+
+def _prepare_seamless_wav(raw_wav_bytes: bytes) -> tuple[bytes, bytes] | None:
+    """Aplica crossfade equal-power curto nas pontas e normalização suave para loop sem estalos."""
+    with wave.open(io.BytesIO(raw_wav_bytes), "rb") as wf:
+        channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        sample_rate = wf.getframerate()
+        nframes = wf.getnframes()
+        if channels != 1 or sampwidth != 2 or nframes < 128:
+            return None
+        raw_pcm = wf.readframes(nframes)
+
+    samples = [v / 32767.0 for (v,) in struct.iter_unpack("<h", raw_pcm)]
+    fade_frames = min(nframes // 6, max(32, int(sample_rate * _EXTERNAL_LOOP_CROSSFADE_S)))
+    loop_len = nframes - fade_frames
+    if loop_len < 64:
+        return None
+
+    out = samples[:loop_len]
+    half_pi = 0.5 * math.pi
+    for i in range(fade_frames):
+        frac = i / float(fade_frames)
+        w_in = math.sin(half_pi * frac)
+        w_out = math.cos(half_pi * frac)
+        out[i] = samples[i] * w_in + samples[loop_len + i] * w_out
+
+    # Normalização suave quando a gravação original está muito baixa (ex.: -27 dBFS)
+    peak = max((abs(s) for s in out), default=0.0)
+    gain = (0.78 / peak) if (1e-6 < peak < 0.72) else 1.0
+
+    pcm = bytearray(loop_len * 2)
+    pack_into = struct.pack_into
+    for i, s in enumerate(out):
+        clamped = max(-0.96, min(0.96, s * gain))
+        pack_into("<h", pcm, i * 2, int(clamped * 32767.0))
+    pcm_bytes = bytes(pcm)
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as out_wf:
+        out_wf.setnchannels(1)
+        out_wf.setsampwidth(2)
+        out_wf.setframerate(sample_rate)
+        out_wf.writeframes(pcm_bytes)
+    return buf.getvalue(), pcm_bytes
+
+
+def _load_external_chalk_wav(wav_path: Path | None = None) -> tuple[bytes, bytes] | None:
+    """Carrega o sample real `assets/chalk_loop.wav` com crossfade sem emenda em memória."""
+    try:
+        raw_bytes = _read_external_chalk_wav_raw(wav_path)
+        if not raw_bytes:
+            return None
+        return _prepare_seamless_wav(raw_bytes)
     except Exception as exc:
-        _LOG.warning("Chalk audio: failed to load external WAV %s (%s); falling back to synthesis.", target, exc)
+        _LOG.warning("Chalk audio: failed to load external WAV (%s); falling back to synthesis.", exc)
         return None
 
 
