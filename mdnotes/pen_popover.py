@@ -19,14 +19,8 @@ from PySide6.QtWidgets import (
 
 from . import i18n, icons
 from .drawing.chalk import chalk_density_level, chalk_segment_width, make_chalk_pen
-from .drawing.chalk_sound import (
-    DEFAULT_CHALK_SOUND_ENABLED,
-    DEFAULT_CHALK_SOUND_VOLUME,
-    normalize_chalk_sound_volume,
-)
 from .drawing_model import (
     BRUSH_CHALK,
-    BRUSH_PEN,
     DEFAULT_COLOR,
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
@@ -35,7 +29,6 @@ from .drawing_model import (
     OneEuroStrokeFilter,
     PenSettings,
     apply_pressure_curve,
-    normalize_brush_style,
     resolve_color,
     segment_width_for_pressure,
     smooth_stroke_points,
@@ -215,8 +208,6 @@ class PenSettingsPopover(QFrame):
     """Menu flutuante de configurações da caneta ancorado abaixo do ícone da ferramenta."""
 
     settingsChanged = Signal(object)  # PenSettings
-    chalkSoundToggled = Signal(bool)
-    chalkSoundVolumeChanged = Signal(int)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -224,8 +215,6 @@ class PenSettingsPopover(QFrame):
         self.setFixedWidth(274)
         self._palette = get_palette(LIGHT)
         self._settings = PenSettings()
-        self._chalk_sound_enabled: bool = DEFAULT_CHALK_SOUND_ENABLED
-        self._chalk_sound_volume: int = DEFAULT_CHALK_SOUND_VOLUME
         self._syncing = False
 
         layout = QVBoxLayout(self)
@@ -252,24 +241,6 @@ class PenSettingsPopover(QFrame):
         header.addStretch(1)
         header.addWidget(self.reset_btn)
         layout.addLayout(header)
-
-        # Seletor de estilo do traço (Caneta / Giz)
-        brush_row = QHBoxLayout()
-        brush_row.setContentsMargins(0, 0, 0, 0)
-        brush_row.setSpacing(4)
-        self.brush_style_btns: dict[str, QToolButton] = {}
-        for style_key in (BRUSH_PEN, BRUSH_CHALK):
-            btn = QToolButton(self)
-            btn.setObjectName("PenPresetBtn")
-            btn.setCheckable(True)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.clicked.connect(lambda _=False, k=style_key: self._on_brush_style_selected(k))
-            self.brush_style_btns[style_key] = btn
-            brush_row.addWidget(btn, 1)
-        self.brush_pen_btn = self.brush_style_btns[BRUSH_PEN]
-        self.brush_chalk_btn = self.brush_style_btns[BRUSH_CHALK]
-        layout.addLayout(brush_row)
 
         # Área de preview de traço ao vivo
         self.preview = StrokePreviewWidget(self)
@@ -346,23 +317,6 @@ class PenSettingsPopover(QFrame):
             self._side_button_hint_label,
         ) = self._add_toggle_row(layout, "", "", "")
 
-        # Divisor + controles de áudio dinâmico do giz
-        chalk_divider = QFrame(self)
-        chalk_divider.setObjectName("PenPopoverDivider")
-        layout.addWidget(chalk_divider)
-
-        (
-            self.chalk_sound_toggle,
-            self._chalk_sound_title_label,
-            self._chalk_sound_hint_label,
-        ) = self._add_toggle_row(layout, "", "", "")
-        (
-            self.chalk_sound_volume_slider,
-            self.chalk_sound_volume_value_label,
-            self._chalk_sound_volume_label,
-            _,
-        ) = self._add_slider_section(layout, "", 0, 100)
-
         self.width_slider.valueChanged.connect(self._on_controls_changed)
         self.sensitivity_slider.valueChanged.connect(self._on_controls_changed)
         self.curve_slider.valueChanged.connect(self._on_controls_changed)
@@ -370,24 +324,15 @@ class PenSettingsPopover(QFrame):
         self.shape_snap_toggle.toggled.connect(self._on_controls_changed)
         self.scribble_erase_toggle.toggled.connect(self._on_controls_changed)
         self.side_button_eraser_toggle.toggled.connect(self._on_controls_changed)
-        self.chalk_sound_toggle.toggled.connect(self._on_chalk_sound_toggled)
-        self.chalk_sound_volume_slider.valueChanged.connect(self._on_chalk_sound_volume_changed)
 
         self.retranslate_ui()
         self.set_pen_settings(self._settings, emit=False)
-        self.set_chalk_sound_enabled(self._chalk_sound_enabled, emit=False)
-        self.set_chalk_sound_volume(self._chalk_sound_volume, emit=False)
         self.apply_theme(self._palette)
 
     def retranslate_ui(self) -> None:
         self._title_label.setText(i18n.tr("pen.title"))
         self.reset_btn.setText(i18n.tr("pen.reset"))
         self.reset_btn.setToolTip(i18n.tr("pen.reset_tooltip"))
-
-        self.brush_pen_btn.setText(i18n.tr("pen.brush.pen"))
-        self.brush_pen_btn.setToolTip(i18n.tr("pen.brush.pen_tooltip"))
-        self.brush_chalk_btn.setText(i18n.tr("pen.brush.chalk"))
-        self.brush_chalk_btn.setToolTip(i18n.tr("pen.brush.chalk_tooltip"))
 
         self._width_label.setText(i18n.tr("pen.thickness"))
         self._sensitivity_label.setText(i18n.tr("pen.pressure_sensitivity"))
@@ -424,11 +369,6 @@ class PenSettingsPopover(QFrame):
         self._side_button_title_label.setText(i18n.tr("pen.side_button_eraser.title"))
         self._side_button_hint_label.setText(i18n.tr("pen.side_button_eraser.hint"))
         self.side_button_eraser_toggle.setToolTip(i18n.tr("pen.side_button_eraser.tooltip"))
-
-        self._chalk_sound_title_label.setText(i18n.tr("pen.chalk_sound.title"))
-        self._chalk_sound_hint_label.setText(i18n.tr("pen.chalk_sound.hint"))
-        self.chalk_sound_toggle.setToolTip(i18n.tr("pen.chalk_sound.tooltip"))
-        self._chalk_sound_volume_label.setText(i18n.tr("pen.chalk_sound.volume"))
 
     def _add_toggle_row(
         self,
@@ -529,38 +469,12 @@ class PenSettingsPopover(QFrame):
             self.shape_snap_toggle.setChecked(clamped.ajuste_formas)
             self.scribble_erase_toggle.setChecked(clamped.riscar_apagar)
             self.side_button_eraser_toggle.setChecked(clamped.botao_borracha)
-            for style_key, btn in self.brush_style_btns.items():
-                btn.setChecked(style_key == clamped.brush)
             self._update_value_labels()
         finally:
             self._syncing = False
         self.preview.set_pen_settings(clamped)
         if emit:
             self.settingsChanged.emit(clamped)
-
-    def set_chalk_sound_enabled(self, enabled: bool, emit: bool = False) -> None:
-        val = bool(enabled)
-        self._chalk_sound_enabled = val
-        self._syncing = True
-        try:
-            self.chalk_sound_toggle.setChecked(val)
-            self.chalk_sound_volume_slider.setEnabled(val)
-        finally:
-            self._syncing = False
-        if emit:
-            self.chalkSoundToggled.emit(val)
-
-    def set_chalk_sound_volume(self, volume: int, emit: bool = False) -> None:
-        val = normalize_chalk_sound_volume(volume)
-        self._chalk_sound_volume = val
-        self._syncing = True
-        try:
-            self.chalk_sound_volume_slider.setValue(val)
-            self.chalk_sound_volume_value_label.setText(f"{val}%")
-        finally:
-            self._syncing = False
-        if emit:
-            self.chalkSoundVolumeChanged.emit(val)
 
     def set_color(self, color_token: str) -> None:
         self.preview.set_color(color_token)
@@ -572,7 +486,6 @@ class PenSettingsPopover(QFrame):
         self.shape_snap_toggle.apply_theme(p)
         self.scribble_erase_toggle.apply_theme(p)
         self.side_button_eraser_toggle.apply_theme(p)
-        self.chalk_sound_toggle.apply_theme(p)
         self.update()
 
     def reset_defaults(self) -> None:
@@ -591,43 +504,6 @@ class PenSettingsPopover(QFrame):
             btn = self.smoothing_preset_btns.get(label)
             if btn is not None:
                 btn.setChecked(s.suavizacao == value)
-        for style_key, btn in self.brush_style_btns.items():
-            btn.setChecked(style_key == s.brush)
-
-    def _on_brush_style_selected(self, style_key: str) -> None:
-        norm = normalize_brush_style(style_key)
-        for key, btn in self.brush_style_btns.items():
-            btn.setChecked(key == norm)
-        if self._syncing:
-            return
-        updated = PenSettings(
-            espessura=self._settings.espessura,
-            sensibilidade_pressao=self._settings.sensibilidade_pressao,
-            curva_gamma=self._settings.curva_gamma,
-            suavizacao=self._settings.suavizacao,
-            ajuste_formas=self._settings.ajuste_formas,
-            riscar_apagar=self._settings.riscar_apagar,
-            botao_borracha=self._settings.botao_borracha,
-            brush=norm,
-        ).clamped()
-        self._settings = updated
-        self._update_value_labels()
-        self.preview.set_pen_settings(updated)
-        self.settingsChanged.emit(updated)
-
-    def _on_chalk_sound_toggled(self, checked: bool) -> None:
-        if self._syncing:
-            return
-        self._chalk_sound_enabled = bool(checked)
-        self.chalk_sound_volume_slider.setEnabled(self._chalk_sound_enabled)
-        self.chalkSoundToggled.emit(self._chalk_sound_enabled)
-
-    def _on_chalk_sound_volume_changed(self, value: int) -> None:
-        if self._syncing:
-            return
-        self._chalk_sound_volume = normalize_chalk_sound_volume(value)
-        self.chalk_sound_volume_value_label.setText(f"{self._chalk_sound_volume}%")
-        self.chalkSoundVolumeChanged.emit(self._chalk_sound_volume)
 
     def _on_controls_changed(self, _value: int | bool = 0) -> None:
         if self._syncing:
@@ -640,7 +516,6 @@ class PenSettingsPopover(QFrame):
             ajuste_formas=self.shape_snap_toggle.isChecked(),
             riscar_apagar=self.scribble_erase_toggle.isChecked(),
             botao_borracha=self.side_button_eraser_toggle.isChecked(),
-            brush=self._settings.brush,
         ).clamped()
         self._settings = updated
         self._update_value_labels()

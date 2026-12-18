@@ -136,13 +136,22 @@ def _size_dot_icon(color_hex: str, dot_radius: float, border_hex: str) -> QIcon:
 
 def _pen_dropdown_icon(pen_color: str, chevron_color: str) -> QIcon:
     """Ícone da caneta (18px) acompanhado de uma setinha sutil indicando o popover de ajustes."""
+    return _tool_dropdown_icon("pen", pen_color, chevron_color)
+
+
+def _chalk_dropdown_icon(chalk_color: str, chevron_color: str) -> QIcon:
+    """Ícone do giz (18px) acompanhado de uma setinha sutil indicando o popover de ajustes."""
+    return _tool_dropdown_icon("chalk", chalk_color, chevron_color)
+
+
+def _tool_dropdown_icon(icon_name: str, tool_color: str, chevron_color: str) -> QIcon:
     pm = QPixmap(52, 36)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen_pm = icons.icon("pen", pen_color, size=18).pixmap(QSize(18, 18))
-    painter.drawPixmap(0, 0, pen_pm)
+    tool_pm = icons.icon(icon_name, tool_color, size=18).pixmap(QSize(18, 18))
+    painter.drawPixmap(0, 0, tool_pm)
     chev_pen = QPen(
         QColor(chevron_color),
         1.5,
