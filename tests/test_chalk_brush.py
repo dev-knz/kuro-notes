@@ -273,8 +273,9 @@ class ChalkBrushTests(unittest.TestCase):
         self.assertIsNotNone(buf_a)
         assert buf_a is not None
         self.assertIs(buf_a, buf_b)
-        self.assertEqual(buf_a.channels, 1)
+        self.assertEqual(buf_a.channels, 2)
         self.assertEqual(buf_a.sample_width, 2)
+        self.assertEqual(buf_a.frame_size, 4)
         self.assertEqual(buf_a.sample_rate, 44100)
         self.assertGreater(buf_a.duration_seconds, 4.0)
         self.assertAlmostEqual(buf_a.loop_start_sec, DEFAULT_LOOP_START_SEC, places=2)

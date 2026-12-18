@@ -159,11 +159,12 @@ def load_chalk_audio_buffer(
             sampwidth = wf.getsampwidth()
             sample_rate = wf.getframerate()
             nframes = wf.getnframes()
-            if channels != 1 or sampwidth != 2 or nframes < 256:
+            if channels not in (1, 2) or sampwidth != 2 or nframes < 256:
                 _LOG.warning(
-                    "Chalk audio disabled: unsupported WAV format (ch=%s, sw=%s, frames=%s).",
+                    "Chalk audio disabled: unsupported WAV format (ch=%s, sw=%s, sr=%s, frames=%s).",
                     channels,
                     sampwidth,
+                    sample_rate,
                     nframes,
                 )
                 return None
@@ -173,35 +174,47 @@ def load_chalk_audio_buffer(
         return None
 
     samples = [v / 32767.0 for (v,) in struct.iter_unpack("<h", raw_pcm)]
+    actual_frames = len(samples) // channels
+    if actual_frames < 256:
+        _LOG.warning("Chalk audio disabled: truncated WAV data (frames=%s).", actual_frames)
+        return None
 
     # Define ponto de retorno do loop (ex.: 0.35s) após o ataque inicial (tap)
     req_loop_start = max(0.0, float(loop_start_sec))
-    max_loop_start = max(0, nframes - 256)
+    max_loop_start = max(0, actual_frames - 256)
     loop_start_frame = min(max_loop_start, int(round(req_loop_start * sample_rate)))
 
     # Crossfade equal-power curto (~25 ms) entre a cauda final e o início da região de loop
-    remaining_after_loop = nframes - loop_start_frame
+    remaining_after_loop = actual_frames - loop_start_frame
     fade_frames = min(
         remaining_after_loop // 6,
         max(32, int(round(sample_rate * LOOP_CROSSFADE_SEC))),
     )
-    loop_end_frame = nframes - fade_frames
+    loop_end_frame = actual_frames - fade_frames
     if loop_end_frame <= loop_start_frame + fade_frames:
         fade_frames = 0
-        loop_end_frame = nframes
+        loop_end_frame = actual_frames
+
+    loop_start_sample = loop_start_frame * channels
+    loop_end_sample = loop_end_frame * channels
 
     # Passagem inicial (0.0s .. loop_end_frame): preserva intacta a batida inicial (tap)
-    intro_and_body = samples[:loop_end_frame]
+    intro_and_body = samples[:loop_end_sample]
 
     # Região de loop (loop_start_frame .. loop_end_frame): mistura a cauda final nos primeiros `fade_frames`
-    loop_body = list(samples[loop_start_frame:loop_end_frame])
+    loop_body = list(samples[loop_start_sample:loop_end_sample])
     if fade_frames > 0:
         half_pi = 0.5 * math.pi
         for i in range(fade_frames):
             frac = i / float(fade_frames)
             w_in = math.sin(half_pi * frac)
             w_out = math.cos(half_pi * frac)
-            loop_body[i] = loop_body[i] * w_in + samples[loop_end_frame + i] * w_out
+            base_idx = i * channels
+            tail_idx = (loop_end_frame + i) * channels
+            for ch in range(channels):
+                loop_body[base_idx + ch] = (
+                    loop_body[base_idx + ch] * w_in + samples[tail_idx + ch] * w_out
+                )
 
     # Normalização suave para manter o sample audível com margem dinâmica limpa
     peak = max((abs(s) for s in intro_and_body), default=0.0)
@@ -247,6 +260,7 @@ class _TapAndLoopPcmDevice(QIODevice):
         super().__init__(parent)
         self._intro = audio_buffer.intro_and_body_pcm
         self._loop = audio_buffer.loop_body_pcm
+        self._frame_size = max(1, audio_buffer.frame_size)
         self._in_loop = False
         self._pos = 0
         self._loop_wraps = 0
@@ -283,8 +297,12 @@ class _TapAndLoopPcmDevice(QIODevice):
     def readData(self, maxlen: int) -> bytes:
         if maxlen <= 0 or (not self._intro and not self._loop):
             return b""
+        # Mantém leituras sempre alinhadas a `frame_size = channels * sample_width` (evita inversão L/R em estéreo)
+        aligned_max = maxlen - (maxlen % self._frame_size)
+        if aligned_max <= 0:
+            return b""
         out = bytearray()
-        remaining = maxlen
+        remaining = aligned_max
         while remaining > 0:
             if not self._in_loop:
                 chunk = self._intro[self._pos : self._pos + remaining]
