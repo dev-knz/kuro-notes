@@ -1,9 +1,10 @@
 """Gerador de áudio dinâmico em memória para atrito de giz em lousa.
 
-Sintetiza um loop PCM 16-bit mono 44.1 kHz (e WAV correspondente) de ruído rosa
-filtrado por passa-banda usando apenas a biblioteca padrão do Python, e modula o
-volume em tempo real conforme a velocidade do traço e a pressão da caneta, com
-fade-out suave imediato ao parar ou levantar a ponta.
+Sintetiza um loop PCM 16-bit mono 44.1 kHz (e WAV correspondente) a partir de
+ruído branco filtrado por passa-alta (~2.05 kHz), picos ressonantes secos
+(~3.25 kHz e ~5.5 kHz) e micro-granularidade stick-slip usando apenas a
+biblioteca padrão do Python (com suporte opcional a `assets/chalk_loop.wav`),
+modulando o volume em tempo real conforme a velocidade do traço e a pressão.
 
 Suporta reprodução via `QSoundEffect` (com `loopCount` inteiro compatível com PySide6
 e dispositivo padrão `QMediaDevices.defaultAudioOutput()`) e fallback automático
@@ -45,6 +46,7 @@ SAMPLE_RATE = 44100
 CHALK_LOOP_DURATION_S = 0.85
 _LOOP_CROSSFADE_S = 0.06
 _CHALK_AUDIO_SEED = 0x5C4A1C
+EXTERNAL_CHALK_WAV_PATH = Path(__file__).resolve().parent.parent / "assets" / "chalk_loop.wav"
 
 MIN_AUDIBLE_SPEED_PX_S = 18.0
 MAX_REFERENCE_SPEED_PX_S = 720.0
@@ -68,6 +70,24 @@ def _infinite_loop_count() -> int:
     return -2
 
 
+def _biquad_highpass_coeffs(
+    sample_rate: int,
+    cutoff_hz: float,
+    q: float = 0.70710678,
+) -> tuple[float, float, float, float, float]:
+    """Coeficientes normalizados (b0, b1, b2, a1, a2) de um filtro passa-alta biquad."""
+    w0 = 2.0 * math.pi * cutoff_hz / float(sample_rate)
+    cos_w0 = math.cos(w0)
+    alpha = math.sin(w0) / (2.0 * max(q, 0.1))
+    a0 = 1.0 + alpha
+    b0 = ((1.0 + cos_w0) * 0.5) / a0
+    b1 = -(1.0 + cos_w0) / a0
+    b2 = ((1.0 + cos_w0) * 0.5) / a0
+    a1 = (-2.0 * cos_w0) / a0
+    a2 = (1.0 - alpha) / a0
+    return b0, b1, b2, a1, a2
+
+
 def _biquad_bandpass_coeffs(sample_rate: int, center_hz: float, q: float) -> tuple[float, float, float, float, float]:
     """Coeficientes normalizados (b0, b1, b2, a1, a2) de um filtro passa-banda biquad."""
     w0 = 2.0 * math.pi * center_hz / float(sample_rate)
@@ -82,61 +102,123 @@ def _biquad_bandpass_coeffs(sample_rate: int, center_hz: float, q: float) -> tup
     return b0, b1, b2, a1, a2
 
 
+def _load_external_chalk_wav(wav_path: Path | None = None) -> tuple[bytes, bytes] | None:
+    """Carrega `assets/chalk_loop.wav` externo se existir e for um WAV PCM válido."""
+    target = wav_path if wav_path is not None else EXTERNAL_CHALK_WAV_PATH
+    if not target.is_file():
+        return None
+    try:
+        wav_bytes = target.read_bytes()
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+            if wf.getsampwidth() != 2 or wf.getnframes() < 64:
+                return None
+            pcm_bytes = wf.readframes(wf.getnframes())
+        return wav_bytes, pcm_bytes
+    except Exception as exc:
+        _LOG.warning("Chalk audio: failed to load external WAV %s (%s); falling back to synthesis.", target, exc)
+        return None
+
+
 def synthesize_chalk_loop_pcm(
     *,
     sample_rate: int = SAMPLE_RATE,
     duration_seconds: float = CHALK_LOOP_DURATION_S,
 ) -> bytes:
-    """Sintetiza PCM 16-bit mono de ruído rosa + passa-banda com crossfade sem emenda."""
+    """Sintetiza PCM 16-bit mono seco e granular de giz na lousa com crossfade sem emenda.
+
+    Pipeline acústico:
+    1. Ruído branco filtrado por passa-alta 24 dB/oit em ~2.05 kHz (elimina graves/chiado de rádio).
+    2. Dois picos ressonantes secos em ~3.25 kHz (corpo mineral) e ~5.5 kHz (grão fino da ardósia).
+    3. Micro-granularidade stick-slip com envelopes irregulares (15–45 Hz com jitter) e raros micro-estalos.
+    4. Crossfade equal-power sem emenda para repetição contínua sem cliques.
+    """
     loop_frames = max(64, int(sample_rate * duration_seconds))
     fade_frames = min(loop_frames // 4, max(16, int(sample_rate * _LOOP_CROSSFADE_S)))
     total_frames = loop_frames + fade_frames
 
     rng = random.Random(_CHALK_AUDIO_SEED)
 
-    # Dois filtros passa-banda paralelos: corpo principal do giz (~1.85 kHz) e granulação fina (~3.85 kHz)
-    b0_a, _b1_a, b2_a, a1_a, a2_a = _biquad_bandpass_coeffs(sample_rate, 1850.0, 0.85)
-    b0_b, _b1_b, b2_b, a1_b, a2_b = _biquad_bandpass_coeffs(sample_rate, 3850.0, 1.35)
+    # Passa-alta em cascata (2 estágios = 24 dB/oit) em ~2.05 kHz para cortar todo grave/chiado contínuo
+    hb0, hb1, hb2, ha1, ha2 = _biquad_highpass_coeffs(sample_rate, 2050.0, 0.70710678)
+    # Dois picos ressonantes secos característicos de giz mineral na lousa (~3.25 kHz e ~5.5 kHz)
+    b0_a, _b1_a, b2_a, a1_a, a2_a = _biquad_bandpass_coeffs(sample_rate, 3250.0, 2.3)
+    b0_b, _b1_b, b2_b, a1_b, a2_b = _biquad_bandpass_coeffs(sample_rate, 5500.0, 2.9)
 
-    # Estado do filtro de ruído rosa (Paul Kellet)
-    p0 = p1 = p2 = p3 = p4 = p5 = p6 = 0.0
-    # Estado dos biquads
+    # Estados dos dois estágios passa-alta
+    h1x1 = h1x2 = h1y1 = h1y2 = 0.0
+    h2x1 = h2x2 = h2y1 = h2y2 = 0.0
+    # Estados dos dois picos ressonantes passa-banda
     xa1 = xa2 = ya1 = ya2 = 0.0
     xb1 = xb2 = yb1 = yb2 = 0.0
 
+    # Estado do gerador de grãos stick-slip (envelopes irregulares entre 15 e 45 Hz com jitter)
+    grain_len = max(16, int(sample_rate / rng.uniform(15.0, 45.0)))
+    grain_pos = 0
+    grain_floor = 0.24
+    grain_peak = rng.uniform(0.45, 1.0)
+
+    # Estado de raros micro-estalos sutis (partículas secas de giz soltando na ardósia)
+    click_env = 0.0
+    click_phase = 0.0
+    click_inc = 2.0 * math.pi * 4800.0 / float(sample_rate)
+    click_decay = math.exp(-1.0 / max(1.0, sample_rate * 0.0014))
+
     raw = [0.0] * total_frames
-    two_pi = 2.0 * math.pi
-    inv_sr = 1.0 / float(sample_rate)
+    pi = math.pi
 
     for i in range(total_frames):
         white = rng.uniform(-1.0, 1.0)
-        p0 = 0.99886 * p0 + white * 0.0555179
-        p1 = 0.99332 * p1 + white * 0.0750759
-        p2 = 0.96900 * p2 + white * 0.1538520
-        p3 = 0.86650 * p3 + white * 0.3104856
-        p4 = 0.55000 * p4 + white * 0.5329522
-        p5 = -0.7616 * p5 - white * 0.0168980
-        pink = (p0 + p1 + p2 + p3 + p4 + p5 + p6 + white * 0.5362) * 0.11
-        p6 = white * 0.115926
 
-        # Passa-banda A (atrito mineral médio)
-        ya = b0_a * pink + b2_a * xa2 - a1_a * ya1 - a2_a * ya2
-        xa2, xa1 = xa1, pink
+        # Estágio 1 + 2 do passa-alta (~2.05 kHz)
+        hp1 = hb0 * white + hb1 * h1x1 + hb2 * h1x2 - ha1 * h1y1 - ha2 * h1y2
+        h1x2, h1x1 = h1x1, white
+        h1y2, h1y1 = h1y1, hp1
+
+        hp = hb0 * hp1 + hb1 * h2x1 + hb2 * h2x2 - ha1 * h2y1 - ha2 * h2y2
+        h2x2, h2x1 = h2x1, hp1
+        h2y2, h2y1 = h2y1, hp
+
+        # Pico ressonante A (~3.25 kHz)
+        ya = b0_a * hp + b2_a * xa2 - a1_a * ya1 - a2_a * ya2
+        xa2, xa1 = xa1, hp
         ya2, ya1 = ya1, ya
 
-        # Passa-banda B (grão seco de alta frequência)
-        yb = b0_b * pink + b2_b * xb2 - a1_b * yb1 - a2_b * yb2
-        xb2, xb1 = xb1, pink
+        # Pico ressonante B (~5.5 kHz)
+        yb = b0_b * hp + b2_b * xb2 - a1_b * yb1 - a2_b * yb2
+        xb2, xb1 = xb1, hp
         yb2, yb1 = yb1, yb
 
-        # Micro-modulação orgânica da porosidade da lousa
-        t = i * inv_sr
-        grain_mod = 0.84 + 0.10 * math.sin(two_pi * 23.0 * t) + 0.06 * math.sin(two_pi * 59.0 * t + 0.9)
-        raw[i] = (ya * 1.45 + yb * 0.72) * grain_mod
+        # Envelope irregular stick-slip (15–45 Hz com jitter aleatório de duração e intensidade)
+        if grain_pos >= grain_len:
+            grain_pos = 0
+            freq_hz = rng.uniform(15.0, 45.0)
+            jitter = rng.uniform(0.72, 1.28)
+            grain_len = max(16, int((sample_rate / freq_hz) * jitter))
+            grain_peak = rng.uniform(0.42, 1.0)
+            grain_floor = rng.uniform(0.18, 0.34)
+        u = grain_pos / float(grain_len)
+        grain_pos += 1
+        # Pulso suave assimétrico (ataque seco + queda granular)
+        pulse = 0.5 * (1.0 - math.cos(2.0 * pi * (u ** 0.85)))
+        stick_slip = grain_floor + (grain_peak - grain_floor) * pulse
+
+        # Micro-estalos raros e sutis de atrito seco
+        if click_env < 0.005 and rng.random() < 0.00042:
+            click_env = rng.uniform(0.18, 0.38)
+            click_phase = 0.0
+            click_inc = 2.0 * pi * rng.uniform(4100.0, 6200.0) / float(sample_rate)
+        micro_click = 0.0
+        if click_env > 0.001:
+            micro_click = click_env * math.sin(click_phase)
+            click_phase += click_inc
+            click_env *= click_decay
+
+        dry_body = 0.22 * hp + 1.38 * ya + 0.96 * yb
+        raw[i] = dry_body * stick_slip + micro_click * 0.42
 
     # Crossfade equal-power da cauda extra sobre o início do loop para eliminar qualquer clique
     samples = raw[:loop_frames]
-    half_pi = 0.5 * math.pi
+    half_pi = 0.5 * pi
     for i in range(fade_frames):
         frac = i / float(fade_frames)
         w_in = math.sin(half_pi * frac)
@@ -156,10 +238,14 @@ def synthesize_chalk_loop_pcm(
 
 
 def get_chalk_loop_pcm_bytes() -> bytes:
-    """Retorna o buffer PCM 16-bit mono do giz em cache na memória."""
-    global _CACHED_PCM_BYTES
+    """Retorna o buffer PCM 16-bit mono do giz em cache (de `assets/chalk_loop.wav` ou síntese)."""
+    global _CACHED_PCM_BYTES, _CACHED_WAV_BYTES
     if _CACHED_PCM_BYTES is None:
-        _CACHED_PCM_BYTES = synthesize_chalk_loop_pcm()
+        ext = _load_external_chalk_wav()
+        if ext is not None:
+            _CACHED_WAV_BYTES, _CACHED_PCM_BYTES = ext
+        else:
+            _CACHED_PCM_BYTES = synthesize_chalk_loop_pcm()
     return _CACHED_PCM_BYTES
 
 
@@ -168,7 +254,7 @@ def synthesize_chalk_loop_wav(
     sample_rate: int = SAMPLE_RATE,
     duration_seconds: float = CHALK_LOOP_DURATION_S,
 ) -> bytes:
-    """Sintetiza um loop WAV curto de ruído rosa + passa-banda com crossfade sem emenda."""
+    """Sintetiza um loop WAV seco e granular de giz riscando lousa com crossfade sem emenda."""
     pcm = (
         get_chalk_loop_pcm_bytes()
         if (sample_rate == SAMPLE_RATE and duration_seconds == CHALK_LOOP_DURATION_S)
@@ -184,10 +270,14 @@ def synthesize_chalk_loop_wav(
 
 
 def get_chalk_loop_wav_bytes() -> bytes:
-    """Retorna o buffer WAV de giz em cache na memória (gerado uma única vez)."""
-    global _CACHED_WAV_BYTES
+    """Retorna o buffer WAV de giz em cache (carrega `assets/chalk_loop.wav` se existir, senão sintetiza)."""
+    global _CACHED_WAV_BYTES, _CACHED_PCM_BYTES
     if _CACHED_WAV_BYTES is None:
-        _CACHED_WAV_BYTES = synthesize_chalk_loop_wav()
+        ext = _load_external_chalk_wav()
+        if ext is not None:
+            _CACHED_WAV_BYTES, _CACHED_PCM_BYTES = ext
+        else:
+            _CACHED_WAV_BYTES = synthesize_chalk_loop_wav()
     return _CACHED_WAV_BYTES
 
 
