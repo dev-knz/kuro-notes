@@ -756,7 +756,7 @@ class PenSettings:
 
     def to_dict(self) -> dict[str, float | int | bool | str]:
         c = self.clamped()
-        return {
+        data: dict[str, float | int | bool | str] = {
             "espessura": c.espessura,
             "sensibilidade_pressao": c.sensibilidade_pressao,
             "curva_gamma": c.curva_gamma,
@@ -764,8 +764,10 @@ class PenSettings:
             "ajuste_formas": c.ajuste_formas,
             "riscar_apagar": c.riscar_apagar,
             "botao_borracha": c.botao_borracha,
-            "brush": c.brush,
         }
+        if c.brush != DEFAULT_BRUSH_STYLE:
+            data["brush"] = c.brush
+        return data
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False)
