@@ -51,6 +51,11 @@ DEFAULT_SCRIBBLE_ERASE = True       # Riscar em zigue-zague para apagar (Scribbl
 DEFAULT_SIDE_BUTTON_ERASER = False  # Botão lateral da caneta como borracha temporária (opcional)
 MIN_PRESSURE_WIDTH_RATIO = 0.15
 
+BRUSH_PEN = "pen"
+BRUSH_CHALK = "chalk"
+BRUSH_STYLES: tuple[str, ...] = (BRUSH_PEN, BRUSH_CHALK)
+DEFAULT_BRUSH_STYLE = BRUSH_PEN
+
 BACKGROUNDS: tuple[str, ...] = ("plain", "dots", "lines", "grid")
 DEFAULT_BACKGROUND = "dots"
 
@@ -213,6 +218,15 @@ def resolve_color(color: str, dark: bool) -> str:
     return dark_hex if dark else light_hex
 
 
+def normalize_brush_style(value: object) -> str:
+    """Normaliza o estilo de pincel para um valor suportado (`pen` ou `chalk`)."""
+    if isinstance(value, str):
+        cleaned = value.strip().lower()
+        if cleaned in BRUSH_STYLES:
+            return cleaned
+    return DEFAULT_BRUSH_STYLE
+
+
 @dataclass
 class Stroke:
     id: str
@@ -222,15 +236,24 @@ class Stroke:
     points: list[tuple[float, float, float]] | tuple[tuple[float, float, float], ...] = field(
         default_factory=list
     )  # (x, y, pressão)
+    brush: str = DEFAULT_BRUSH_STYLE
+
+    @property
+    def is_chalk(self) -> bool:
+        return not self.highlighter and self.brush == BRUSH_CHALK
 
     def to_dict(self) -> dict:
-        return {
+        data: dict = {
             "id": self.id,
             "cor": self.color,
             "espessura_base": round(float(self.width), 2),
             "is_highlighter": bool(self.highlighter),
             "pontos": [[round(x, 2), round(y, 2), round(p, 3)] for x, y, p in self.points],
         }
+        brush = normalize_brush_style(self.brush)
+        if not self.highlighter and brush != DEFAULT_BRUSH_STYLE:
+            data["brush"] = brush
+        return data
 
     @classmethod
     def from_dict(cls, data: object) -> "Stroke":
@@ -247,12 +270,19 @@ class Stroke:
             width = float(data["espessura_base"])
             if not math.isfinite(width) or width <= 0:
                 raise ValueError("espessura inválida")
+            highlighter = bool(data.get("is_highlighter", False))
+            brush = (
+                DEFAULT_BRUSH_STYLE
+                if highlighter
+                else normalize_brush_style(data.get("brush", DEFAULT_BRUSH_STYLE))
+            )
             return cls(
                 id=str(data["id"]),
                 color=str(data.get("cor", DEFAULT_COLOR)),
                 width=width,
-                highlighter=bool(data.get("is_highlighter", False)),
+                highlighter=highlighter,
                 points=tuple(points),
+                brush=brush,
             )
         except (KeyError, TypeError, ValueError, IndexError) as exc:
             raise DrawingFormatError(f"Traço inválido: {exc}") from exc
@@ -687,7 +717,7 @@ def loads_document(text: str) -> Drawing:
 
 @dataclass(frozen=True)
 class PenSettings:
-    """Preferências da ferramenta Caneta: espessura, pressão, estabilização, formas e rabisco para apagar."""
+    """Preferências da ferramenta Caneta: espessura, pressão, estabilização, formas, rabisco e pincel."""
 
     espessura: float = DEFAULT_PEN_WIDTH
     sensibilidade_pressao: int = DEFAULT_PRESSURE_SENSITIVITY
@@ -696,6 +726,7 @@ class PenSettings:
     ajuste_formas: bool = DEFAULT_SHAPE_SNAP
     riscar_apagar: bool = DEFAULT_SCRIBBLE_ERASE
     botao_borracha: bool = DEFAULT_SIDE_BUTTON_ERASER
+    brush: str = DEFAULT_BRUSH_STYLE
 
     def clamped(self) -> "PenSettings":
         width = float(self.espessura)
@@ -720,9 +751,10 @@ class PenSettings:
             ajuste_formas=bool(self.ajuste_formas),
             riscar_apagar=bool(self.riscar_apagar),
             botao_borracha=bool(self.botao_borracha),
+            brush=normalize_brush_style(self.brush),
         )
 
-    def to_dict(self) -> dict[str, float | int | bool]:
+    def to_dict(self) -> dict[str, float | int | bool | str]:
         c = self.clamped()
         return {
             "espessura": c.espessura,
@@ -732,6 +764,7 @@ class PenSettings:
             "ajuste_formas": c.ajuste_formas,
             "riscar_apagar": c.riscar_apagar,
             "botao_borracha": c.botao_borracha,
+            "brush": c.brush,
         }
 
     def to_json(self) -> str:
@@ -757,6 +790,7 @@ class PenSettings:
         scribble = raw_scribble if isinstance(raw_scribble, bool) else defaults.riscar_apagar
         raw_side_btn = data.get("botao_borracha", defaults.botao_borracha)
         side_btn = raw_side_btn if isinstance(raw_side_btn, bool) else defaults.botao_borracha
+        brush = normalize_brush_style(data.get("brush", defaults.brush))
 
         return cls(
             espessura=_num("espessura", defaults.espessura),
@@ -766,6 +800,7 @@ class PenSettings:
             ajuste_formas=snap,
             riscar_apagar=scribble,
             botao_borracha=side_btn,
+            brush=brush,
         ).clamped()
 
     @classmethod
