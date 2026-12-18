@@ -56,6 +56,7 @@ from .. import i18n, icons, storage
 from ..color_popover import ColorPickerPopover
 from ..drawing_model import (
     BACKGROUNDS,
+    BRUSH_CHALK,
     DEFAULT_BLANK_PAGE_HEIGHT,
     DEFAULT_GRID_SPACING,
     DEFAULT_PALETTE_SLOTS,
@@ -93,6 +94,7 @@ from .canvas import (
     MIN_IMAGE_SIZE,
     PEN_CURSOR_SETTINGS_KEY,
     PEN_CURSOR_STYLES,
+    TOOL_CHALK,
     TOOL_ERASER,
     TOOL_HAND,
     TOOL_INSERT_SPACE,
@@ -103,6 +105,7 @@ from .canvas import (
     CanvasSceneSnapshot,
     DrawingCanvas,
 )
+from .chalk_popover import ChalkSettingsPopover, default_chalk_settings
 from .chalk_sound import (
     CHALK_SOUND_ENABLED_KEY,
     CHALK_SOUND_VOLUME_KEY,
@@ -122,6 +125,7 @@ from .commands import (
 from .minimap import InfiniteMinimap
 from .popovers import (
     PageStylePopover,
+    _chalk_dropdown_icon,
     _color_wheel_icon,
     _ColorSlotButton,
     _pen_dropdown_icon,
@@ -146,6 +150,7 @@ VIEW_STATE_DEBOUNCE_MS = 300
 VIEW_STATE_PREFIX = "viewState/"
 DRAWING_TAB_CACHE_MAX = 2
 PEN_SETTINGS_KEY = "drawingPenSettings"
+CHALK_SETTINGS_KEY = "drawingChalkSettings"
 
 
 def _resolve_cache_key(path: Path) -> Path:
@@ -183,6 +188,7 @@ STROKES_CLIPBOARD_MIME = "application/x-taedraw-strokes"
 _LEGACY_STROKES_CLIPBOARD_MIME = "application/x-taenotes-strokes"
 TOOLBAR_COLOR_SLOT_INDICES: tuple[int, ...] = (0, 1, 4, 2, 5)
 PEN_SIZE_PRESETS: dict[str, float] = {"thin": 1.6, "medium": 2.6, "thick": 4.2}
+CHALK_SIZE_PRESETS: dict[str, float] = {"thin": 3.5, "medium": 5.5, "thick": 8.5}
 HIGHLIGHTER_SIZE_PRESETS: dict[str, float] = {"thin": 10.0, "medium": 16.0, "thick": 24.0}
 
 COLOR_LABELS = {
@@ -343,6 +349,7 @@ class DrawingView(QWidget):
         self._needs_fit = False
         self._app_filter_installed = False
         self._pen_btn_arrow_clicked = False
+        self._chalk_btn_arrow_clicked = False
         self._color_slots: list[str] = self._load_color_palette()
         self._pen_presets: list[PenPreset] = self._load_pen_presets()
         self._active_color_slot: int = 0
@@ -404,6 +411,7 @@ class DrawingView(QWidget):
         self.canvas.horizontalScrollBar().valueChanged.connect(self._refresh_minimap)
         self.canvas.currentPageChanged.connect(self._on_current_page_changed)
         self.canvas.interactionStarted.connect(self.hide_pen_popover)
+        self.canvas.interactionStarted.connect(self.hide_chalk_popover)
         self.canvas.interactionStarted.connect(self.hide_color_popover)
         self.canvas.interactionStarted.connect(self.hide_page_popover)
         self.canvas.createFlashcardRequested.connect(self.createFlashcardRequested)
@@ -462,24 +470,29 @@ class DrawingView(QWidget):
         self._build_selection_bar()
         self._build_minimap()
         self._build_pen_popover()
+        self._build_chalk_popover()
         self._build_color_popover()
         self._build_page_popover()
         self._build_shortcuts()
 
-        # Restaura preferências da caneta, cursor, som do giz e paleta de cores salvas pelo usuário
+        # Restaura preferências independentes da caneta, giz, cursor, som do giz e paleta de cores
         saved_pen = self._load_pen_settings()
+        saved_chalk = self._load_chalk_settings()
         self.canvas.set_pen_settings(saved_pen)
+        self.canvas.set_chalk_settings(saved_chalk)
         self.canvas.set_pen_cursor_style(self._load_pen_cursor_style())
         self.canvas.set_color(self._color_slots[self._active_color_slot])
         self.pen_popover.set_pen_settings(saved_pen, emit=False)
         self.pen_popover.set_color(self.canvas.color)
+        self.chalk_popover.set_chalk_settings(saved_chalk, emit=False)
+        self.chalk_popover.set_color(self.canvas.color)
 
         chalk_sound_enabled = self._load_chalk_sound_enabled()
         chalk_sound_volume = self._load_chalk_sound_volume()
         self.canvas.set_chalk_sound_enabled(chalk_sound_enabled)
         self.canvas.set_chalk_sound_volume(chalk_sound_volume)
-        self.pen_popover.set_chalk_sound_enabled(chalk_sound_enabled, emit=False)
-        self.pen_popover.set_chalk_sound_volume(chalk_sound_volume, emit=False)
+        self.chalk_popover.set_chalk_sound_enabled(chalk_sound_enabled, emit=False)
+        self.chalk_popover.set_chalk_sound_volume(chalk_sound_volume, emit=False)
 
         self._refresh_all_color_slot_buttons()
         self._current_page_1based = 1
@@ -556,6 +569,14 @@ class DrawingView(QWidget):
         hl_btn.clicked.connect(lambda _=False: self.set_width_preset("highlighter"))
         self.width_btns["highlighter"] = hl_btn
 
+        self.chalk_btn = self._tool_button(
+            "Giz  (C) — clique novamente para ajustar espessura, pressão, estabilização e som",
+            parent=self._tools_group_frame,
+        )
+        self.chalk_btn.setIconSize(QSize(26, 18))
+        self.chalk_btn.setFixedSize(34, 30)
+        self.chalk_btn.installEventFilter(self)
+
         self.eraser_btn = self._tool_button(
             "Borracha de traço  (E) — apaga o traço inteiro",
             parent=self._tools_group_frame,
@@ -583,6 +604,7 @@ class DrawingView(QWidget):
         self._tool_group = QButtonGroup(self)
         self._tool_group.setExclusive(True)
         self._tool_group.addButton(self.pen_btn)
+        self._tool_group.addButton(self.chalk_btn)
         self._tool_group.addButton(self.eraser_btn)
         self._tool_group.addButton(self.lasso_btn)
         self._tool_group.addButton(self.insert_space_btn)
@@ -590,6 +612,7 @@ class DrawingView(QWidget):
         self._tool_group.addButton(self.hand_btn)
         self._tool_group.addButton(self.laser_btn)
         self.pen_btn.clicked.connect(self._on_pen_button_clicked)
+        self.chalk_btn.clicked.connect(self._on_chalk_button_clicked)
         self.eraser_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_ERASER))
         self.lasso_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_LASSO))
         self.insert_space_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_INSERT_SPACE))
@@ -598,6 +621,7 @@ class DrawingView(QWidget):
         self.laser_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_LASER))
         tools_row.addWidget(self.pen_btn)
         tools_row.addWidget(self.width_btns["highlighter"])
+        tools_row.addWidget(self.chalk_btn)
         tools_row.addWidget(self.eraser_btn)
         tools_row.addWidget(self.lasso_btn)
         tools_row.addWidget(self.insert_space_btn)
@@ -1000,8 +1024,14 @@ class DrawingView(QWidget):
         self.pen_popover = PenSettingsPopover(self)
         self.pen_popover.hide()
         self.pen_popover.settingsChanged.connect(self._on_pen_settings_changed)
-        self.pen_popover.chalkSoundToggled.connect(self.set_chalk_sound_enabled)
-        self.pen_popover.chalkSoundVolumeChanged.connect(self.set_chalk_sound_volume)
+
+    def _build_chalk_popover(self) -> None:
+        self.chalk_popover = ChalkSettingsPopover(self)
+        self.chalk_popover.hide()
+        self.chalk_popover.settingsChanged.connect(self._on_chalk_settings_changed)
+        self.chalk_popover.chalkSoundToggled.connect(self.set_chalk_sound_enabled)
+        self.chalk_popover.chalkSoundVolumeChanged.connect(self.set_chalk_sound_volume)
+        self.chalk_popover.testSoundRequested.connect(self.test_chalk_sound)
 
     def _build_color_popover(self) -> None:
         self.color_popover = ColorPickerPopover(self)
@@ -1021,6 +1051,7 @@ class DrawingView(QWidget):
     _TOOL_SHORTCUT_MAP: dict[Qt.Key, str] = {
         Qt.Key.Key_P: TOOL_PEN,
         Qt.Key.Key_B: TOOL_PEN,
+        Qt.Key.Key_C: TOOL_CHALK,
         Qt.Key.Key_E: TOOL_ERASER,
         Qt.Key.Key_L: TOOL_LASSO,
         Qt.Key.Key_K: TOOL_LASER,
@@ -1087,6 +1118,8 @@ class DrawingView(QWidget):
     def _reposition_toolbar(self) -> None:
         if hasattr(self, "pen_popover") and self.pen_popover.isVisible():
             self._reposition_pen_popover()
+        if hasattr(self, "chalk_popover") and self.chalk_popover.isVisible():
+            self._reposition_chalk_popover()
         if hasattr(self, "color_popover") and self.color_popover.isVisible():
             self._reposition_color_popover()
         if hasattr(self, "page_popover") and self.page_popover.isVisible():
@@ -1140,6 +1173,15 @@ class DrawingView(QWidget):
         self.pen_popover.move(x, y)
         self.pen_popover.raise_()
 
+    def _reposition_chalk_popover(self) -> None:
+        self.chalk_popover.adjustSize()
+        anchor = self.chalk_btn.mapTo(self, QPoint(0, self.chalk_btn.height()))
+        max_x = max(8, self.width() - self.chalk_popover.width() - 8)
+        x = max(8, min(anchor.x(), max_x))
+        y = self._toolbar.y() + self._toolbar.height() + 6
+        self.chalk_popover.move(x, y)
+        self.chalk_popover.raise_()
+
     def _reposition_color_popover(self) -> None:
         self.color_popover.adjustSize()
         anchor = self._color_popover_anchor
@@ -1169,6 +1211,7 @@ class DrawingView(QWidget):
             return
         need_filter = (
             (hasattr(self, "pen_popover") and self.pen_popover.isVisible())
+            or (hasattr(self, "chalk_popover") and self.chalk_popover.isVisible())
             or (hasattr(self, "color_popover") and self.color_popover.isVisible())
             or (hasattr(self, "page_popover") and self.page_popover.isVisible())
         )
@@ -1180,6 +1223,7 @@ class DrawingView(QWidget):
             self._app_filter_installed = False
 
     def show_pen_popover(self) -> None:
+        self.hide_chalk_popover()
         self.hide_color_popover()
         self.hide_page_popover()
         self.pen_popover.set_pen_settings(self.canvas.pen_settings, emit=False)
@@ -1199,6 +1243,30 @@ class DrawingView(QWidget):
             self.hide_pen_popover()
         else:
             self.show_pen_popover()
+
+    def show_chalk_popover(self) -> None:
+        self.hide_pen_popover()
+        self.hide_color_popover()
+        self.hide_page_popover()
+        self.chalk_popover.set_chalk_settings(self.canvas.chalk_settings, emit=False)
+        self.chalk_popover.set_chalk_sound_enabled(self.canvas.chalk_sound_enabled, emit=False)
+        self.chalk_popover.set_chalk_sound_volume(self.canvas.chalk_sound_volume, emit=False)
+        self.chalk_popover.set_color(self.canvas.color)
+        self._reposition_chalk_popover()
+        self.chalk_popover.show()
+        self.chalk_popover.raise_()
+        self._sync_app_event_filter()
+
+    def hide_chalk_popover(self) -> None:
+        if hasattr(self, "chalk_popover") and self.chalk_popover.isVisible():
+            self.chalk_popover.hide()
+        self._sync_app_event_filter()
+
+    def toggle_chalk_popover(self) -> None:
+        if self.chalk_popover.isVisible():
+            self.hide_chalk_popover()
+        else:
+            self.show_chalk_popover()
 
     def _sync_page_popover_state(self) -> None:
         if not hasattr(self, "page_popover"):
@@ -1239,6 +1307,7 @@ class DrawingView(QWidget):
 
     def show_page_popover(self) -> None:
         self.hide_pen_popover()
+        self.hide_chalk_popover()
         self.hide_color_popover()
         self._sync_page_popover_state()
         self._reposition_page_popover()
@@ -1263,6 +1332,7 @@ class DrawingView(QWidget):
         if not (0 <= idx < len(self._color_slots)):
             idx = 0
         self.hide_pen_popover()
+        self.hide_chalk_popover()
         self.hide_page_popover()
         self.select_color_slot(idx)
         self._color_popover_mode = "slot"
@@ -1334,6 +1404,9 @@ class DrawingView(QWidget):
         if obj is self.pen_btn and etype == QEvent.Type.MouseButtonPress:
             self._pen_btn_arrow_clicked = event.position().x() >= (self.pen_btn.width() - 12)
             return False
+        if obj is self.chalk_btn and etype == QEvent.Type.MouseButtonPress:
+            self._chalk_btn_arrow_clicked = event.position().x() >= (self.chalk_btn.width() - 12)
+            return False
 
         pen_popover = getattr(self, "pen_popover", None)
         if pen_popover is not None and pen_popover.isVisible():
@@ -1350,6 +1423,22 @@ class DrawingView(QWidget):
                 return True
             if etype == QEvent.Type.WindowDeactivate:
                 self.hide_pen_popover()
+
+        chalk_popover = getattr(self, "chalk_popover", None)
+        if chalk_popover is not None and chalk_popover.isVisible():
+            if etype in (QEvent.Type.MouseButtonPress, QEvent.Type.TabletPress):
+                global_pos = event.globalPosition().toPoint()
+                if _widget_contains_global(chalk_popover, global_pos):
+                    return False
+                if _widget_contains_global(self.chalk_btn, global_pos):
+                    return False
+                self.hide_chalk_popover()
+                return False
+            if etype == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                self.hide_chalk_popover()
+                return True
+            if etype == QEvent.Type.WindowDeactivate:
+                self.hide_chalk_popover()
 
         page_popover = getattr(self, "page_popover", None)
         if page_popover is not None and page_popover.isVisible():
@@ -1595,6 +1684,7 @@ class DrawingView(QWidget):
             self._save_timer.stop()
             self._deferred_save = False
             self.hide_pen_popover()
+            self.hide_chalk_popover()
             self.hide_color_popover()
             self.hide_page_popover()
             if hasattr(self, "pen_preset_dock"):
@@ -1615,6 +1705,7 @@ class DrawingView(QWidget):
         editable = not self._read_only
         for btn in (
             self.pen_btn,
+            self.chalk_btn,
             self.eraser_btn,
             self.lasso_btn,
             self.insert_space_btn,
@@ -1641,9 +1732,11 @@ class DrawingView(QWidget):
     def _sync_toolbar_state(self) -> None:
         is_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
         is_hl = self.canvas.tool == TOOL_PEN and self.canvas.is_highlighter
+        is_chalk = self.canvas.tool == TOOL_CHALK
 
         self._tool_group.setExclusive(False)
         self.pen_btn.setChecked(is_pen)
+        self.chalk_btn.setChecked(is_chalk)
         self.eraser_btn.setChecked(self.canvas.tool == TOOL_ERASER)
         self.lasso_btn.setChecked(self.canvas.tool == TOOL_LASSO)
         self.insert_space_btn.setChecked(self.canvas.tool == TOOL_INSERT_SPACE)
@@ -1685,6 +1778,11 @@ class DrawingView(QWidget):
                 if abs(self.canvas.pen_width - w) < 0.15:
                     size_key = k
                     break
+        elif is_chalk:
+            for k, w in CHALK_SIZE_PRESETS.items():
+                if abs(self.canvas.pen_width - w) < 0.15:
+                    size_key = k
+                    break
         elif is_pen:
             for k, w in PEN_SIZE_PRESETS.items():
                 if abs(self.canvas.pen_width - w) < 0.15:
@@ -1707,8 +1805,10 @@ class DrawingView(QWidget):
         strong = p.text_strong
         accent = "#7B98BA" if dark else p.accent
         is_pen = self.pen_btn.isChecked()
+        is_chalk = self.chalk_btn.isChecked()
         is_hl = self.width_btns["highlighter"].isChecked()
         self.pen_btn.setIcon(_pen_dropdown_icon(accent if is_pen else strong, p.muted))
+        self.chalk_btn.setIcon(_chalk_dropdown_icon(accent if is_chalk else strong, p.muted))
         self.width_btns["highlighter"].setIcon(
             icons.icon("highlighter", accent if is_hl else strong, size=18)
         )
@@ -1987,28 +2087,42 @@ class DrawingView(QWidget):
         self._save_pen_settings(settings)
         self._sync_toolbar_state()
 
+    def _load_chalk_settings(self) -> PenSettings:
+        raw = self._settings.value(CHALK_SETTINGS_KEY, "", str)
+        if not raw or not raw.strip():
+            return default_chalk_settings()
+        parsed = PenSettings.from_json(raw)
+        return PenSettings(
+            espessura=parsed.espessura,
+            sensibilidade_pressao=parsed.sensibilidade_pressao,
+            curva_gamma=parsed.curva_gamma,
+            suavizacao=parsed.suavizacao,
+            ajuste_formas=parsed.ajuste_formas,
+            riscar_apagar=parsed.riscar_apagar,
+            botao_borracha=parsed.botao_borracha,
+            brush=BRUSH_CHALK,
+        ).clamped()
+
+    def _save_chalk_settings(self, settings: PenSettings) -> None:
+        self._settings.setValue(CHALK_SETTINGS_KEY, settings.to_json())
+        self._settings.sync()
+
+    def _on_chalk_settings_changed(self, settings: PenSettings) -> None:
+        self.canvas.set_chalk_settings(settings)
+        self.canvas.set_tool(TOOL_CHALK)
+        self._save_chalk_settings(self.canvas.chalk_settings)
+        self._sync_toolbar_state()
+
     @property
     def brush_style(self) -> str:
         return self.canvas.brush_style
 
     def set_brush_style(self, brush: str) -> None:
-        """Alterna o estilo de pincel da caneta (`pen` ou `chalk`) e persiste no QSettings."""
+        """Alterna entre Caneta (`pen`) e Giz (`chalk`) como ferramentas independentes."""
         if self._read_only:
             return
         norm = normalize_brush_style(brush)
-        cur = self.canvas.pen_settings
-        updated = PenSettings(
-            espessura=cur.espessura,
-            sensibilidade_pressao=cur.sensibilidade_pressao,
-            curva_gamma=cur.curva_gamma,
-            suavizacao=cur.suavizacao,
-            ajuste_formas=cur.ajuste_formas,
-            riscar_apagar=cur.riscar_apagar,
-            botao_borracha=cur.botao_borracha,
-            brush=norm,
-        ).clamped()
-        self.pen_popover.set_pen_settings(updated, emit=False)
-        self._on_pen_settings_changed(updated)
+        self.set_tool(TOOL_CHALK if norm == BRUSH_CHALK else TOOL_PEN)
 
     def _load_chalk_sound_enabled(self) -> bool:
         val = self._settings.value(CHALK_SOUND_ENABLED_KEY, DEFAULT_CHALK_SOUND_ENABLED)
@@ -2029,7 +2143,7 @@ class DrawingView(QWidget):
     def set_chalk_sound_enabled(self, enabled: bool, *, persist: bool = True) -> None:
         val = bool(enabled)
         self.canvas.set_chalk_sound_enabled(val)
-        self.pen_popover.set_chalk_sound_enabled(val, emit=False)
+        self.chalk_popover.set_chalk_sound_enabled(val, emit=False)
         if persist:
             self._settings.setValue(CHALK_SOUND_ENABLED_KEY, val)
             self._settings.sync()
@@ -2041,10 +2155,14 @@ class DrawingView(QWidget):
     def set_chalk_sound_volume(self, volume: int, *, persist: bool = True) -> None:
         val = normalize_chalk_sound_volume(volume)
         self.canvas.set_chalk_sound_volume(val)
-        self.pen_popover.set_chalk_sound_volume(val, emit=False)
+        self.chalk_popover.set_chalk_sound_volume(val, emit=False)
         if persist:
             self._settings.setValue(CHALK_SOUND_VOLUME_KEY, val)
             self._settings.sync()
+
+    def test_chalk_sound(self) -> bool:
+        """Dispara um breve risco de teste para validar o áudio do giz no volume atual."""
+        return self.canvas.chalk_sound_engine.play_test_burst()
 
     def _on_pen_button_clicked(self) -> None:
         was_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
@@ -2059,6 +2177,19 @@ class DrawingView(QWidget):
         if arrow_clicked:
             self.show_pen_popover()
 
+    def _on_chalk_button_clicked(self) -> None:
+        was_chalk = self.canvas.tool == TOOL_CHALK
+        arrow_clicked = self._chalk_btn_arrow_clicked
+        self._chalk_btn_arrow_clicked = False
+
+        if was_chalk:
+            self.toggle_chalk_popover()
+            return
+
+        self.set_tool(TOOL_CHALK)
+        if arrow_clicked:
+            self.show_chalk_popover()
+
     # ------------------------------------------------------------------ #
     # Ferramentas                                                        #
     # ------------------------------------------------------------------ #
@@ -2068,7 +2199,9 @@ class DrawingView(QWidget):
             return
         if tool != TOOL_PEN:
             self.hide_pen_popover()
-        if tool not in (TOOL_PEN, TOOL_LASER):
+        if tool != TOOL_CHALK:
+            self.hide_chalk_popover()
+        if tool not in (TOOL_PEN, TOOL_CHALK, TOOL_LASER):
             self.hide_color_popover()
         if tool == TOOL_PEN and self.canvas.is_highlighter:
             self.canvas.set_pen(self.canvas.pen_settings.espessura, False)
@@ -2082,11 +2215,12 @@ class DrawingView(QWidget):
         self._active_color_slot = slot_index
         color = self._color_slots[slot_index]
         self.canvas.set_color(color)
-        if self.canvas.tool != TOOL_LASER:
+        if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK):
             if self.canvas.tool != TOOL_PEN and self.canvas.is_highlighter:
                 self.canvas.set_pen(self.canvas.pen_settings.espessura, False)
             self.canvas.set_tool(TOOL_PEN)
         self.pen_popover.set_color(color)
+        self.chalk_popover.set_color(color)
         self._sync_toolbar_state()
 
     def set_slot_color(self, slot_index: int, color: str, *, persist: bool = True) -> None:
@@ -2103,9 +2237,10 @@ class DrawingView(QWidget):
             self._palette_dirty = True
         if slot_index == self._active_color_slot:
             self.canvas.set_color(normalized)
-            if self.canvas.tool != TOOL_LASER:
+            if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK):
                 self.canvas.set_tool(TOOL_PEN)
             self.pen_popover.set_color(normalized)
+            self.chalk_popover.set_color(normalized)
             self._sync_toolbar_state()
 
     def set_color(self, token: str) -> None:
@@ -2118,21 +2253,40 @@ class DrawingView(QWidget):
                     self._active_color_slot = idx
                     break
         self.canvas.set_color(token)
-        if self.canvas.tool != TOOL_LASER:
+        if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK):
             self.canvas.set_tool(TOOL_PEN)
         self.pen_popover.set_color(token)
+        self.chalk_popover.set_color(token)
         self._sync_toolbar_state()
 
     def set_width_preset(self, key: str) -> None:
         if self._read_only:
             return
         if key == "highlighter":
+            self.hide_chalk_popover()
             self.canvas.set_pen(WIDTH_HIGHLIGHTER, True)
             self.canvas.set_tool(TOOL_PEN)
             self._sync_toolbar_state()
             return
 
         if key in PEN_SIZE_PRESETS:
+            if self.canvas.tool == TOOL_CHALK:
+                cur = self.canvas.chalk_settings
+                updated = PenSettings(
+                    espessura=CHALK_SIZE_PRESETS[key],
+                    sensibilidade_pressao=cur.sensibilidade_pressao,
+                    curva_gamma=cur.curva_gamma,
+                    suavizacao=cur.suavizacao,
+                    ajuste_formas=cur.ajuste_formas,
+                    riscar_apagar=cur.riscar_apagar,
+                    botao_borracha=cur.botao_borracha,
+                    brush=BRUSH_CHALK,
+                ).clamped()
+                self.canvas.set_chalk_settings(updated)
+                self.chalk_popover.set_chalk_settings(self.canvas.chalk_settings, emit=False)
+                self._save_chalk_settings(self.canvas.chalk_settings)
+                self._sync_toolbar_state()
+                return
             if self.canvas.tool == TOOL_PEN and self.canvas.is_highlighter:
                 self.canvas.set_pen(HIGHLIGHTER_SIZE_PRESETS[key], True)
             else:
@@ -3467,6 +3621,7 @@ class DrawingView(QWidget):
         self.pen_preset_dock.apply_theme(p)
         self._sync_pen_preset_dock_state()
         self.pen_popover.apply_theme(p)
+        self.chalk_popover.apply_theme(p)
         self.color_popover.apply_theme(p)
         self.page_popover.apply_theme(p)
         self.pdf_nav_drawer.apply_theme(p)
@@ -3488,6 +3643,7 @@ class DrawingView(QWidget):
     def retranslate_ui(self) -> None:
         self.pen_btn.setToolTip(i18n.tr("draw.tool.pen"))
         self.width_btns["highlighter"].setToolTip(i18n.tr("draw.tool.highlighter"))
+        self.chalk_btn.setToolTip(i18n.tr("drawing.tool.chalk"))
         self.eraser_btn.setToolTip(i18n.tr("draw.tool.eraser"))
         self.lasso_btn.setToolTip(i18n.tr("draw.tool.lasso"))
         self.insert_space_btn.setToolTip(i18n.tr("draw.tool.insert_space"))
@@ -3534,6 +3690,7 @@ class DrawingView(QWidget):
 
         self._refresh_all_color_slot_buttons()
         self.pen_popover.retranslate_ui()
+        self.chalk_popover.retranslate_ui()
         self.page_popover.retranslate_ui()
         self._update_bg_tooltip()
         self._reposition_toolbar()

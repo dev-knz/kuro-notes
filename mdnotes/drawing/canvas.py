@@ -42,6 +42,8 @@ from PySide6.QtWidgets import (
 from .. import storage
 from ..drawing_model import (
     BACKGROUNDS,
+    BRUSH_CHALK,
+    BRUSH_PEN,
     DEFAULT_BACKGROUND,
     DEFAULT_BLANK_PAGE_HEIGHT,
     DEFAULT_BRUSH_STYLE,
@@ -74,6 +76,7 @@ from ..drawing_model import (
 from ..pdf_engine import PdfDocumentCache
 from ..shape_recognition import RecognizedShape, is_scribble_erase, recognize_shape
 from ..theme import DARK, Palette
+from .chalk_popover import default_chalk_settings
 from .chalk_sound import ChalkSoundEngine
 from .items import (
     MIN_IMAGE_SIZE,
@@ -94,6 +97,7 @@ from .tiles import (
 )
 
 TOOL_PEN = "pen"
+TOOL_CHALK = "chalk"
 TOOL_ERASER = "eraser"
 TOOL_SELECT = "select"
 TOOL_HAND = "hand"
@@ -286,6 +290,7 @@ class DrawingCanvas(QGraphicsView):
         self._cached_pen_cursor: tuple[str, int, str, QCursor] | None = None
         self._color = DEFAULT_COLOR
         self._pen_settings = PenSettings()
+        self._chalk_settings = default_chalk_settings()
         self._width = self._pen_settings.espessura
         self._highlighter = False
         self._background = DEFAULT_BACKGROUND
@@ -1159,7 +1164,16 @@ class DrawingCanvas(QGraphicsView):
     def set_tool(self, tool: str) -> None:
         if self._read_only and tool != TOOL_HAND:
             return
-        if tool in (TOOL_PEN, TOOL_ERASER, TOOL_SELECT, TOOL_HAND, TOOL_LASSO, TOOL_INSERT_SPACE, TOOL_LASER):
+        if tool in (
+            TOOL_PEN,
+            TOOL_CHALK,
+            TOOL_ERASER,
+            TOOL_SELECT,
+            TOOL_HAND,
+            TOOL_LASSO,
+            TOOL_INSERT_SPACE,
+            TOOL_LASER,
+        ):
             if tool != self._tool:
                 if (
                     self._current is not None
@@ -1179,6 +1193,13 @@ class DrawingCanvas(QGraphicsView):
             if tool != TOOL_INSERT_SPACE:
                 self._cancel_insert_space()
             self._tool = tool
+            if tool == TOOL_CHALK:
+                self._highlighter = False
+                self._width = self._chalk_settings.espessura
+                if self._chalk_sound.enabled:
+                    self._chalk_sound.preload()
+            elif tool == TOOL_PEN and not self._highlighter:
+                self._width = self._pen_settings.espessura
             if tool != TOOL_SELECT:
                 self.select_image(None)
             self._apply_cursor()
@@ -1217,7 +1238,6 @@ class DrawingCanvas(QGraphicsView):
                 ajuste_formas=self._pen_settings.ajuste_formas,
                 riscar_apagar=self._pen_settings.riscar_apagar,
                 botao_borracha=self._pen_settings.botao_borracha,
-                brush=self._pen_settings.brush,
             ).clamped()
         self._refresh_ring_cursor()
 
@@ -1226,28 +1246,56 @@ class DrawingCanvas(QGraphicsView):
         return self._pen_settings
 
     def set_pen_settings(self, settings: PenSettings) -> None:
-        self._pen_settings = settings.clamped()
-        if not self._highlighter:
+        c = settings.clamped()
+        self._pen_settings = PenSettings(
+            espessura=c.espessura,
+            sensibilidade_pressao=c.sensibilidade_pressao,
+            curva_gamma=c.curva_gamma,
+            suavizacao=c.suavizacao,
+            ajuste_formas=c.ajuste_formas,
+            riscar_apagar=c.riscar_apagar,
+            botao_borracha=c.botao_borracha,
+            brush=BRUSH_PEN,
+        ).clamped()
+        if self._tool == TOOL_PEN and not self._highlighter:
             self._width = self._pen_settings.espessura
         self._refresh_ring_cursor()
 
     @property
+    def chalk_settings(self) -> PenSettings:
+        return self._chalk_settings
+
+    def set_chalk_settings(self, settings: PenSettings) -> None:
+        c = settings.clamped()
+        self._chalk_settings = PenSettings(
+            espessura=c.espessura,
+            sensibilidade_pressao=c.sensibilidade_pressao,
+            curva_gamma=c.curva_gamma,
+            suavizacao=c.suavizacao,
+            ajuste_formas=c.ajuste_formas,
+            riscar_apagar=c.riscar_apagar,
+            botao_borracha=c.botao_borracha,
+            brush=BRUSH_CHALK,
+        ).clamped()
+        if self._tool == TOOL_CHALK:
+            self._width = self._chalk_settings.espessura
+        self._refresh_ring_cursor()
+
+    def _active_drawing_settings(self) -> PenSettings:
+        if self._tool == TOOL_CHALK:
+            return self._chalk_settings
+        return self._pen_settings
+
+    @property
     def brush_style(self) -> str:
-        return self._pen_settings.brush
+        return BRUSH_CHALK if self._tool == TOOL_CHALK else BRUSH_PEN
 
     def set_brush_style(self, brush: str) -> None:
         norm = normalize_brush_style(brush)
-        if norm != self._pen_settings.brush:
-            self._pen_settings = PenSettings(
-                espessura=self._pen_settings.espessura,
-                sensibilidade_pressao=self._pen_settings.sensibilidade_pressao,
-                curva_gamma=self._pen_settings.curva_gamma,
-                suavizacao=self._pen_settings.suavizacao,
-                ajuste_formas=self._pen_settings.ajuste_formas,
-                riscar_apagar=self._pen_settings.riscar_apagar,
-                botao_borracha=self._pen_settings.botao_borracha,
-                brush=norm,
-            ).clamped()
+        if norm == BRUSH_CHALK:
+            self.set_tool(TOOL_CHALK)
+        else:
+            self.set_tool(TOOL_PEN)
 
     @property
     def chalk_sound_engine(self) -> ChalkSoundEngine:
@@ -1958,27 +2006,31 @@ class DrawingCanvas(QGraphicsView):
         pi = self.page_for_scene_pos(scene_pos)
         self._active_page = pi
         local_pos = self._scene_to_active_local(scene_pos, pi)
-        brush = DEFAULT_BRUSH_STYLE if self._highlighter else self._pen_settings.brush
-        stroke = Stroke(new_stroke_id(), self._color, self._width, self._highlighter, [], brush=brush)
+        is_chalk = self._tool == TOOL_CHALK
+        active_settings = self._active_drawing_settings()
+        highlighter = False if is_chalk else self._highlighter
+        stroke_width = self._chalk_settings.espessura if is_chalk else self._width
+        brush = BRUSH_CHALK if is_chalk else DEFAULT_BRUSH_STYLE
+        stroke = Stroke(new_stroke_id(), self._color, stroke_width, highlighter, [], brush=brush)
         item = StrokeItem(stroke, pi.is_dark_surface(), parent=pi, page_id=pi.page_id)
         raw_x, raw_y = local_pos.x(), local_pos.y()
         self._chalk_audio_last_pos = (raw_x, raw_y)
         self._chalk_audio_last_ts = now
         self._chalk_audio_speed = 0.0
         self._width_modulator = StrokeWidthModulator(
-            sensitivity=self._pen_settings.sensibilidade_pressao,
-            curva_gamma=self._pen_settings.curva_gamma,
-            highlighter=self._highlighter,
+            sensitivity=active_settings.sensibilidade_pressao,
+            curva_gamma=active_settings.curva_gamma,
+            highlighter=highlighter,
         )
         eff_p = self._width_modulator.update(raw_x, raw_y, pressure, now)
         self._raw_points = [(raw_x, raw_y, eff_p)]
-        self._one_euro = OneEuroStrokeFilter.from_smoothing(self._pen_settings.suavizacao)
+        self._one_euro = OneEuroStrokeFilter.from_smoothing(active_settings.suavizacao)
         fx, fy, fp = self._one_euro.filter(raw_x, raw_y, eff_p, now)
         self._last_local_pos = QPointF(raw_x, raw_y)
         self._hold_anchor_vp = QPointF(viewport_pos) if viewport_pos is not None else QPointF(raw_x, raw_y)
         item.add_point(fx, fy, fp)
         self._current = item
-        if self._pen_settings.ajuste_formas:
+        if active_settings.ajuste_formas:
             self._hold_timer.start()
 
     def _update_chalk_stroke_audio(self, raw_x: float, raw_y: float, pressure: float, now: float) -> None:
@@ -2034,7 +2086,7 @@ class DrawingCanvas(QGraphicsView):
             self._raw_points.append((raw_x, raw_y, eff_p))
 
         # Reinicia o QTimer de 450ms se a ponta se mover além do limiar de tremor (~3px)
-        if self._pen_settings.ajuste_formas:
+        if self._active_drawing_settings().ajuste_formas:
             ref_pos = viewport_pos if viewport_pos is not None else scene_pos
             if self._hold_anchor_vp is None or (
                 math.hypot(ref_pos.x() - self._hold_anchor_vp.x(), ref_pos.y() - self._hold_anchor_vp.y())
@@ -3486,11 +3538,11 @@ class DrawingCanvas(QGraphicsView):
         return cursor
 
     def _refresh_dot_cursor(self) -> None:
-        if self._pen_cursor_style == PEN_CURSOR_DOT and self._tool in (TOOL_PEN, TOOL_ERASER):
+        if self._pen_cursor_style == PEN_CURSOR_DOT and self._tool in (TOOL_PEN, TOOL_CHALK, TOOL_ERASER):
             self._apply_cursor()
 
     def _refresh_ring_cursor(self) -> None:
-        if self._pen_cursor_style == PEN_CURSOR_RING and self._tool in (TOOL_PEN, TOOL_ERASER):
+        if self._pen_cursor_style == PEN_CURSOR_RING and self._tool in (TOOL_PEN, TOOL_CHALK, TOOL_ERASER):
             self._apply_cursor()
 
     def _apply_cursor(self) -> None:
@@ -3500,7 +3552,7 @@ class DrawingCanvas(QGraphicsView):
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
         elif self._tool == TOOL_INSERT_SPACE:
             self.viewport().setCursor(Qt.CursorShape.SizeVerCursor)
-        elif self._tool in (TOOL_PEN, TOOL_ERASER):
+        elif self._tool in (TOOL_PEN, TOOL_CHALK, TOOL_ERASER):
             self.viewport().setCursor(self._build_pen_cursor())
         else:
             self.viewport().setCursor(Qt.CursorShape.CrossCursor)
