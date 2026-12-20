@@ -76,7 +76,7 @@ class DailyNoteStorageTests(unittest.TestCase):
         note_path = storage.ensure_daily_note(self.root, date(2026, 4, 15))
 
         self.assertTrue(daily_dir.is_dir())
-        self.assertEqual(note_path, daily_dir / "2026-04-15.md")
+        self.assertEqual(note_path.resolve(), (daily_dir / "2026-04-15.md").resolve())
         self.assertTrue(note_path.is_file())
 
         expected = (
@@ -101,7 +101,7 @@ class DailyNoteStorageTests(unittest.TestCase):
 
         returned = storage.ensure_daily_note(self.root, "2026-04-15")
 
-        self.assertEqual(returned, existing)
+        self.assertEqual(returned.resolve(), existing.resolve())
         self.assertEqual(storage.read_note(returned), custom_content)
 
     def test_list_daily_note_dates_ignores_invalid_names_and_non_markdown(self) -> None:
@@ -215,7 +215,8 @@ class DailyNotesCalendarUITests(unittest.TestCase):
 
         self.assertEqual(win.active_tab, TAB_NOTES)
         self.assertTrue(expected_today_path.is_file())
-        self.assertEqual(win.active_pane.current, expected_today_path)
+        self.assertIsNotNone(win.active_pane.current)
+        self.assertEqual(win.active_pane.current.resolve(), expected_today_path.resolve())
         self.assertTrue(win.calendar_view.has_daily_note(today_iso))
         self.assertEqual(
             storage.read_note(expected_today_path),
@@ -236,7 +237,8 @@ class DailyNotesCalendarUITests(unittest.TestCase):
         self.app.processEvents()
 
         self.assertEqual(win.active_tab, TAB_NOTES)
-        self.assertEqual(win.active_pane.current, other_path)
+        self.assertIsNotNone(win.active_pane.current)
+        self.assertEqual(win.active_pane.current.resolve(), other_path.resolve())
         self.assertEqual(storage.read_note(other_path), existing_body)
 
 
