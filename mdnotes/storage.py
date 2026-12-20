@@ -10,10 +10,11 @@ import shutil
 import tempfile
 import threading
 import time
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import unquote
 
-from PySide6.QtCore import QFile
+from PySide6.QtCore import QDate, QFile
 
 from .drawing_model import (
     PAGE_TYPE_PDF,
@@ -38,10 +39,12 @@ BROWSE_SUFFIXES = (NOTE_SUFFIX, DRAW_SUFFIX, *PAGED_DOC_SUFFIXES)
 DEFAULT_DRAWING_NAME = "Desenho sem título"
 DEFAULT_NOTE_NAME = "Sem título"
 DEFAULT_FOLDER_NAME = "Nova pasta"
+DAILY_NOTES_DIR_NAME = "Daily"
 IGNORED_DIRS = {"assets", ".assets", ".git", "__pycache__", "node_modules"}
 
 # Caracteres proibidos em nomes de arquivo (cobre Linux, macOS e Windows).
 _INVALID_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_DAILY_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _DATA_URL_RE = re.compile(r"^data:image/([a-zA-Z0-9+.-]+);base64,(.+)$", re.DOTALL)
 _ASSET_REF_RE = re.compile(r"assets[/\\]([^\s)\"'<>]+)")
 
@@ -310,6 +313,83 @@ def create_note(folder: Path, name: str | None = None) -> Path:
     path = unique_path(folder, base, NOTE_SUFFIX)
     path.write_text("", encoding="utf-8")
     return path
+
+
+def format_daily_note_date(target_date: date | datetime | QDate | str) -> str:
+    """Normaliza uma data (date, datetime, QDate ou string ISO) para o formato 'YYYY-MM-DD'."""
+    if isinstance(target_date, datetime):
+        return target_date.date().isoformat()
+    if isinstance(target_date, date):
+        return target_date.isoformat()
+    if isinstance(target_date, QDate):
+        if not target_date.isValid():
+            raise ValueError("Data inválida para nota diária.")
+        return target_date.toString("yyyy-MM-dd")
+    if isinstance(target_date, str):
+        raw = target_date.strip()
+        if not _DAILY_DATE_RE.match(raw):
+            raise ValueError(f"Formato de data inválido: {target_date!r}")
+        return date.fromisoformat(raw).isoformat()
+    raise TypeError(f"Tipo de data não suportado: {type(target_date).__name__}")
+
+
+def daily_note_template(target_date: date | datetime | QDate | str) -> str:
+    """Gera o conteúdo Markdown inicial de uma Daily Note para a data informada."""
+    iso = format_daily_note_date(target_date)
+    return (
+        f"# {iso}\n"
+        "\n"
+        "## Metas do dia\n"
+        "- [ ] \n"
+        "\n"
+        "## Matérias / Revisões\n"
+        "- \n"
+        "\n"
+        "## Anotações\n"
+    )
+
+
+def daily_note_path(root_folder: Path, target_date: date | datetime | QDate | str) -> Path:
+    """Retorna o caminho `Daily/YYYY-MM-DD.md` correspondente à data dentro da pasta raiz."""
+    iso = format_daily_note_date(target_date)
+    return root_folder / DAILY_NOTES_DIR_NAME / f"{iso}{NOTE_SUFFIX}"
+
+
+def ensure_daily_note(root_folder: Path, target_date: date | datetime | QDate | str) -> Path:
+    """Garante a existência da nota `Daily/YYYY-MM-DD.md`, criando a pasta e o template se necessário.
+
+    Nunca sobrescreve uma nota diária já existente.
+    """
+    path = daily_note_path(root_folder, target_date)
+    if path.is_file():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_note(path, daily_note_template(target_date))
+    return path
+
+
+def list_daily_note_dates(root_folder: Path | None) -> set[str]:
+    """Retorna o conjunto de datas ISO ('YYYY-MM-DD') que já possuem nota em `Daily/`."""
+    if root_folder is None:
+        return set()
+    daily_dir = root_folder / DAILY_NOTES_DIR_NAME
+    if not daily_dir.is_dir():
+        return set()
+    dates: set[str] = set()
+    try:
+        for entry in daily_dir.iterdir():
+            if not entry.is_file() or entry.suffix.lower() != NOTE_SUFFIX:
+                continue
+            stem = entry.stem
+            if not _DAILY_DATE_RE.match(stem):
+                continue
+            try:
+                dates.add(date.fromisoformat(stem).isoformat())
+            except ValueError:
+                continue
+    except OSError:
+        return set()
+    return dates
 
 
 _UNSET_PAPER_COLOR = object()

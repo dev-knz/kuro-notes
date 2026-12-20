@@ -493,6 +493,7 @@ class MainWindow(QMainWindow):
             flashcard_store=self.flashcards_view.store,
         )
         self.calendar_view.studyDeckRequested.connect(self.open_flashcard_deck_study)
+        self.calendar_view.dailyNoteRequested.connect(self.open_daily_note)
 
         self.central_stack = QStackedWidget()
         self.central_stack.setMinimumWidth(0)
@@ -732,6 +733,28 @@ class MainWindow(QMainWindow):
     def open_calendar_date(self, iso_date: str) -> None:
         self.calendar_view.select_date(iso_date)
         self.set_active_tab(TAB_CALENDAR)
+
+    def open_daily_note(self, iso_date: str) -> Path | None:
+        """Abre (ou cria com template) a nota diária `Daily/YYYY-MM-DD.md` no editor Markdown."""
+        if not self.folder:
+            return None
+        try:
+            expected_path = storage.daily_note_path(self.folder, iso_date)
+            existed = expected_path.is_file()
+            path = storage.ensure_daily_note(self.folder, iso_date)
+        except (OSError, ValueError, TypeError) as exc:
+            QMessageBox.warning(
+                self, __app_name__, f"Não foi possível abrir a nota do dia:\n{exc}"
+            )
+            return None
+        if not existed:
+            self.sidebar.set_notes(
+                storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
+                path,
+            )
+            self.calendar_view.refresh_daily_notes()
+        self.open_note(path, focus=True)
+        return path
 
     def open_flashcard_deck_study(self, deck_id: int) -> None:
         self.set_active_tab(TAB_FLASHCARDS)
@@ -2017,6 +2040,7 @@ class MainWindow(QMainWindow):
         self.left_pane.set_workspace(folder)
         self.right_pane.set_workspace(folder)
         self.flashcards_view.set_workspace(folder)
+        self.calendar_view.set_workspace(folder)
         self.calendar_view.refresh_flashcard_reviews()
         self.setWindowTitle(f"{folder.name} — {__app_name__}")
 

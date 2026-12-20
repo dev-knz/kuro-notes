@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QPoint, QPointF, QRectF, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPainterPath, QPen
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import i18n, icons
+from . import i18n, icons, storage
 from .flashcards.store import DeckReviewSummary, FlashcardStore
 from .right_sidebar import TASK_ID_ROLE, TaskRowWidget
 from .tasks import (
@@ -49,6 +50,8 @@ _DONE_DOT_LIGHT = "#3f846b"
 _DONE_DOT_DARK = "#63ab8f"
 _FLASHCARD_ACCENT_LIGHT = "#7a5ea8"
 _FLASHCARD_ACCENT_DARK = "#a78fd0"
+_DAILY_NOTE_DOT_LIGHT = "#c2823a"
+_DAILY_NOTE_DOT_DARK = "#dfa45b"
 
 
 def _accent_colors(palette: Palette | None) -> tuple[str, str, str]:
@@ -61,6 +64,11 @@ def _accent_colors(palette: Palette | None) -> tuple[str, str, str]:
 def _flashcard_accent_color(palette: Palette | None) -> str:
     is_dark = palette is not None and palette.name == DARK
     return _FLASHCARD_ACCENT_DARK if is_dark else _FLASHCARD_ACCENT_LIGHT
+
+
+def _daily_note_dot_color(palette: Palette | None) -> str:
+    is_dark = palette is not None and palette.name == DARK
+    return _DAILY_NOTE_DOT_DARK if is_dark else _DAILY_NOTE_DOT_LIGHT
 
 
 def format_cell_review_label(reviews: list[DeckReviewSummary]) -> str:
@@ -122,6 +130,7 @@ class _CalendarDayCell(QWidget):
     """Célula de dia do calendário mensal com renderização limpa de tarefas agendadas."""
 
     dateSelected = Signal(QDate)
+    dayClicked = Signal(QDate)
     dateActivated = Signal(QDate)
     contextMenuRequested = Signal(QDate, QPoint)
 
@@ -134,6 +143,7 @@ class _CalendarDayCell(QWidget):
         self._is_today: bool = False
         self._is_selected: bool = False
         self._hovered: bool = False
+        self._has_daily_note: bool = False
         self._tasks: list[dict] = []
         self._reviews: list[DeckReviewSummary] = []
         self._palette: Palette | None = None
@@ -153,6 +163,10 @@ class _CalendarDayCell(QWidget):
     def reviews(self) -> list[DeckReviewSummary]:
         return list(self._reviews)
 
+    @property
+    def has_daily_note(self) -> bool:
+        return self._has_daily_note
+
     def set_data(
         self,
         *,
@@ -162,12 +176,14 @@ class _CalendarDayCell(QWidget):
         is_selected: bool,
         tasks: list[dict],
         reviews: list[DeckReviewSummary] | None = None,
+        has_daily_note: bool = False,
         palette: Palette | None,
     ) -> None:
         self._date = QDate(date)
         self._in_month = in_month
         self._is_today = is_today
         self._is_selected = is_selected
+        self._has_daily_note = bool(has_daily_note)
         self._tasks = list(tasks)
         self._reviews = list(reviews or [])
         self._palette = palette
@@ -180,6 +196,9 @@ class _CalendarDayCell(QWidget):
 
     def _update_tooltip(self) -> None:
         lines = [format_day_heading(self._date)]
+        if self._has_daily_note:
+            iso = self._date.toString("yyyy-MM-dd")
+            lines.append(f"Nota do dia: {storage.DAILY_NOTES_DIR_NAME}/{iso}{storage.NOTE_SUFFIX}")
         if self._tasks:
             for t in self._tasks[:8]:
                 mark = "☑" if t["done"] else "☐"
@@ -192,8 +211,8 @@ class _CalendarDayCell(QWidget):
                 lines.append(f"• {format_deck_review_row(summary)}")
             if len(self._reviews) > 6:
                 lines.append(f"+{len(self._reviews) - 6} baralhos…")
-        if not self._tasks and not self._reviews:
-            lines.append("Duplo-clique para marcar uma tarefa")
+        if not self._tasks and not self._reviews and not self._has_daily_note:
+            lines.append("Clique para abrir ou criar a nota do dia")
         self.setToolTip("\n".join(lines))
 
     def enterEvent(self, event) -> None:
@@ -209,6 +228,7 @@ class _CalendarDayCell(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.dateSelected.emit(QDate(self._date))
+            self.dayClicked.emit(QDate(self._date))
             event.accept()
             return
         super().mousePressEvent(event)
@@ -320,6 +340,15 @@ class _CalendarDayCell(QWidget):
                 day_color = text_c
             painter.setPen(day_color)
             painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, day_str)
+
+        # Indicador sutil de nota diária existente (Daily/YYYY-MM-DD.md)
+        if self._has_daily_note:
+            note_dot = QColor(_daily_note_dot_color(p))
+            if not self._in_month:
+                note_dot.setAlpha(135)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(note_dot)
+            painter.drawEllipse(QPointF(badge_rect.right() + 5.0, badge_rect.center().y()), 2.5, 2.5)
 
         # Contador compacto de tarefas (topo direito)
         total = len(self._tasks)
@@ -561,6 +590,7 @@ class CalendarView(QWidget):
     """Visualização mensal do calendário com painel de tarefas do dia selecionado."""
 
     dateSelected = Signal(str)  # data ISO 'YYYY-MM-DD'
+    dailyNoteRequested = Signal(str)  # data ISO 'YYYY-MM-DD'
     studyDeckRequested = Signal(int)  # deck_id
 
     def __init__(
@@ -568,6 +598,7 @@ class CalendarView(QWidget):
         settings: QSettings | None = None,
         task_store: TaskStore | None = None,
         flashcard_store: FlashcardStore | None = None,
+        workspace_folder: Path | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -579,6 +610,8 @@ class CalendarView(QWidget):
             else TaskStore(settings=self._settings)
         )
         self._flashcard_store: FlashcardStore | None = flashcard_store
+        self._workspace_folder: Path | None = workspace_folder
+        self._daily_note_dates: set[str] = set()
         self._reviews_cache: dict[str, list[DeckReviewSummary]] = {}
         self._review_now: datetime | None = None
         self._palette: Palette | None = None
@@ -615,7 +648,7 @@ class CalendarView(QWidget):
         self.today_btn.setObjectName("CalendarNavBtn")
         self.today_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.today_btn.setToolTip("Ir para a data de hoje")
-        self.today_btn.clicked.connect(self.go_to_today)
+        self.today_btn.clicked.connect(self._on_today_clicked)
 
         self.prev_month_btn = QToolButton()
         self.prev_month_btn.setObjectName("CalendarIconBtn")
@@ -674,6 +707,7 @@ class CalendarView(QWidget):
                     days_grid.setColumnStretch(col, 1)
                 cell = _CalendarDayCell(row, col, days_container)
                 cell.dateSelected.connect(self._on_cell_selected)
+                cell.dayClicked.connect(self._on_cell_clicked)
                 cell.dateActivated.connect(self._on_cell_activated)
                 cell.contextMenuRequested.connect(self._show_cell_context_menu)
                 days_grid.addWidget(cell, row, col)
@@ -870,6 +904,10 @@ class CalendarView(QWidget):
     def go_to_today(self) -> None:
         self.select_date(QDate.currentDate())
 
+    def _on_today_clicked(self) -> None:
+        self.go_to_today()
+        self.dailyNoteRequested.emit(self.selected_iso_date)
+
     def prev_month(self) -> None:
         first = QDate(self._display_year, self._display_month, 1).addMonths(-1)
         self._display_year = first.year()
@@ -888,6 +926,10 @@ class CalendarView(QWidget):
 
     def _on_cell_selected(self, date: QDate) -> None:
         self.select_date(date)
+
+    def _on_cell_clicked(self, date: QDate) -> None:
+        if date.isValid():
+            self.dailyNoteRequested.emit(date.toString("yyyy-MM-dd"))
 
     def _on_cell_activated(self, date: QDate) -> None:
         self.select_date(date)
@@ -968,11 +1010,33 @@ class CalendarView(QWidget):
         )
 
     # ------------------------------------------------------------------ #
+    # Notas diárias (Daily Notes)                                        #
+    # ------------------------------------------------------------------ #
+
+    def set_workspace(self, folder: Path | None) -> None:
+        self._workspace_folder = folder
+        self.refresh_daily_notes()
+
+    def refresh_daily_notes(self) -> None:
+        self._reload_daily_notes_cache()
+        self._refresh_grid()
+
+    def has_daily_note(self, date: QDate | str) -> bool:
+        iso = normalize_iso_date(date)
+        if not iso:
+            return False
+        return iso in self._daily_note_dates
+
+    def _reload_daily_notes_cache(self) -> None:
+        self._daily_note_dates = storage.list_daily_note_dates(self._workspace_folder)
+
+    # ------------------------------------------------------------------ #
     # Atualização visual                                                 #
     # ------------------------------------------------------------------ #
 
     def _refresh_all(self, select_task_id: str | None = None) -> None:
         self._reload_reviews_cache()
+        self._reload_daily_notes_cache()
         self._refresh_grid()
         self._refresh_day_panel(select_task_id=select_task_id)
 
@@ -1018,6 +1082,7 @@ class CalendarView(QWidget):
                 is_selected=(cell_date == self._selected_date),
                 tasks=grouped.get(iso, []),
                 reviews=self._reviews_cache.get(iso, []),
+                has_daily_note=(iso in self._daily_note_dates),
                 palette=self._palette,
             )
 
@@ -1119,6 +1184,10 @@ class CalendarView(QWidget):
 
     def _show_cell_context_menu(self, date: QDate, global_pos: QPoint) -> None:
         menu = QMenu(self)
+        note_act = menu.addAction(self._icon("file"), i18n.tr("calendar.open_daily_note"))
+        note_act.triggered.connect(
+            lambda _=False, d=QDate(date): self.dailyNoteRequested.emit(d.toString("yyyy-MM-dd"))
+        )
         add_act = menu.addAction(self._icon("plus"), i18n.tr("calendar.add_task_tooltip"))
         add_act.triggered.connect(lambda: (self.select_date(date), self.focus_task_input()))
 

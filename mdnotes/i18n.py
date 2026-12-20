@@ -280,6 +280,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "calendar.no_month_tasks": "No tasks this month",
         "calendar.month_task_one": "task",
         "calendar.month_task_many": "tasks",
+        "calendar.open_daily_note": "Open daily note",
         # Flashcards
         "flashcards.title": "Flashcards",
         "flashcards.subtitle": "SM-2 spaced repetition · 100% offline",
@@ -582,6 +583,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "calendar.no_month_tasks": "Sem tarefas no mês",
         "calendar.month_task_one": "tarefa",
         "calendar.month_task_many": "tarefas",
+        "calendar.open_daily_note": "Abrir nota do dia",
         # Flashcards
         "flashcards.title": "Flashcards",
         "flashcards.subtitle": "Repetição espaçada SM-2 · 100% offline",
