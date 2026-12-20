@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from . import i18n, icons, storage
 from .flashcards.store import DeckReviewSummary, FlashcardStore
+from .pomodoro_log import FocusSummary, PomodoroLogStore, format_focus_duration
 from .right_sidebar import TASK_ID_ROLE, TaskRowWidget
 from .tasks import (
     TaskStore,
@@ -144,6 +145,7 @@ class _CalendarDayCell(QWidget):
         self._is_selected: bool = False
         self._hovered: bool = False
         self._has_daily_note: bool = False
+        self._focus_minutes: int = 0
         self._tasks: list[dict] = []
         self._reviews: list[DeckReviewSummary] = []
         self._palette: Palette | None = None
@@ -167,6 +169,10 @@ class _CalendarDayCell(QWidget):
     def has_daily_note(self) -> bool:
         return self._has_daily_note
 
+    @property
+    def focus_minutes(self) -> int:
+        return self._focus_minutes
+
     def set_data(
         self,
         *,
@@ -177,6 +183,7 @@ class _CalendarDayCell(QWidget):
         tasks: list[dict],
         reviews: list[DeckReviewSummary] | None = None,
         has_daily_note: bool = False,
+        focus_minutes: int = 0,
         palette: Palette | None,
     ) -> None:
         self._date = QDate(date)
@@ -184,6 +191,7 @@ class _CalendarDayCell(QWidget):
         self._is_today = is_today
         self._is_selected = is_selected
         self._has_daily_note = bool(has_daily_note)
+        self._focus_minutes = max(0, int(focus_minutes))
         self._tasks = list(tasks)
         self._reviews = list(reviews or [])
         self._palette = palette
@@ -199,6 +207,13 @@ class _CalendarDayCell(QWidget):
         if self._has_daily_note:
             iso = self._date.toString("yyyy-MM-dd")
             lines.append(f"Nota do dia: {storage.DAILY_NOTES_DIR_NAME}/{iso}{storage.NOTE_SUFFIX}")
+        if self._focus_minutes > 0:
+            lines.append(
+                i18n.tr(
+                    "calendar.tooltip.focus_time",
+                    duration=format_focus_duration(self._focus_minutes),
+                )
+            )
         if self._tasks:
             for t in self._tasks[:8]:
                 mark = "☑" if t["done"] else "☐"
@@ -211,7 +226,7 @@ class _CalendarDayCell(QWidget):
                 lines.append(f"• {format_deck_review_row(summary)}")
             if len(self._reviews) > 6:
                 lines.append(f"+{len(self._reviews) - 6} baralhos…")
-        if not self._tasks and not self._reviews and not self._has_daily_note:
+        if not self._tasks and not self._reviews and not self._has_daily_note and not self._focus_minutes:
             lines.append("Clique para abrir ou criar a nota do dia")
         self.setToolTip("\n".join(lines))
 
@@ -599,6 +614,7 @@ class CalendarView(QWidget):
         task_store: TaskStore | None = None,
         flashcard_store: FlashcardStore | None = None,
         workspace_folder: Path | None = None,
+        pomodoro_log: PomodoroLogStore | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -611,7 +627,14 @@ class CalendarView(QWidget):
         )
         self._flashcard_store: FlashcardStore | None = flashcard_store
         self._workspace_folder: Path | None = workspace_folder
+        self._pomodoro_log: PomodoroLogStore | None = (
+            pomodoro_log
+            if pomodoro_log is not None
+            else (PomodoroLogStore(workspace_folder) if workspace_folder is not None else None)
+        )
+        self._owns_pomodoro_log: bool = pomodoro_log is None
         self._daily_note_dates: set[str] = set()
+        self._focus_minutes_by_date: dict[str, int] = {}
         self._reviews_cache: dict[str, list[DeckReviewSummary]] = {}
         self._review_now: datetime | None = None
         self._palette: Palette | None = None
@@ -716,11 +739,45 @@ class CalendarView(QWidget):
         grid_card_layout.addWidget(weekday_bar)
         grid_card_layout.addWidget(days_container, 1)
 
+        # Faixa compacta de resumo semanal (foco Pomodoro + flashcards revisados)
+        self.weekly_summary_bar = QFrame(main_pane)
+        self.weekly_summary_bar.setObjectName("CalendarSummaryBar")
+        summary_layout = QVBoxLayout(self.weekly_summary_bar)
+        summary_layout.setContentsMargins(12, 7, 12, 7)
+        summary_layout.setSpacing(3)
+
+        self.summary_today_label = QLabel("", self.weekly_summary_bar)
+        self.summary_today_label.setObjectName("CalendarSummaryMetric")
+
+        self.summary_week_label = QLabel("", self.weekly_summary_bar)
+        self.summary_week_label.setObjectName("CalendarSummaryMetric")
+
+        self.summary_flashcards_label = QLabel("", self.weekly_summary_bar)
+        self.summary_flashcards_label.setObjectName("CalendarSummaryMeta")
+
+        summary_top_row = QHBoxLayout()
+        summary_top_row.setContentsMargins(0, 0, 0, 0)
+        summary_top_row.setSpacing(14)
+        summary_top_row.addWidget(self.summary_today_label)
+        summary_top_row.addWidget(self.summary_week_label)
+        summary_top_row.addWidget(self.summary_flashcards_label)
+        summary_top_row.addStretch(1)
+
+        self.summary_targets_label = QLabel("", self.weekly_summary_bar)
+        self.summary_targets_label.setObjectName("CalendarSummaryTargets")
+        self.summary_targets_label.setWordWrap(True)
+        self.summary_targets_label.hide()
+
+        summary_layout.addLayout(summary_top_row)
+        summary_layout.addWidget(self.summary_targets_label)
+
         main_layout = QVBoxLayout(main_pane)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         main_layout.addLayout(header_row)
         main_layout.addWidget(self.grid_card, 1)
+        main_layout.addSpacing(8)
+        main_layout.addWidget(self.weekly_summary_bar, 0)
 
         # ---- Painel Lateral do Dia Selecionado ----
         self.day_panel = QFrame(self)
@@ -1015,7 +1072,41 @@ class CalendarView(QWidget):
 
     def set_workspace(self, folder: Path | None) -> None:
         self._workspace_folder = folder
-        self.refresh_daily_notes()
+        if self._owns_pomodoro_log:
+            if folder is None:
+                self._pomodoro_log = None
+            elif self._pomodoro_log is None:
+                self._pomodoro_log = PomodoroLogStore(folder)
+            else:
+                self._pomodoro_log.set_workspace(folder)
+        self._reload_daily_notes_cache()
+        self._reload_focus_cache()
+        self._refresh_grid()
+        self._refresh_weekly_summary()
+
+    def set_pomodoro_log(self, store: PomodoroLogStore | None) -> None:
+        self._pomodoro_log = store
+        self._owns_pomodoro_log = False
+        self.refresh_study_summary()
+
+    def refresh_study_summary(self, *, now: datetime | None = None) -> None:
+        if now is not None:
+            self._review_now = now
+        self._reload_focus_cache()
+        self._refresh_grid()
+        self._refresh_weekly_summary()
+
+    def focus_minutes_for_date(self, date: QDate | str) -> int:
+        iso = normalize_iso_date(date)
+        if not iso:
+            return 0
+        return self._focus_minutes_by_date.get(iso, 0)
+
+    def _reload_focus_cache(self) -> None:
+        if self._pomodoro_log is None:
+            self._focus_minutes_by_date = {}
+            return
+        self._focus_minutes_by_date = self._pomodoro_log.minutes_by_date()
 
     def refresh_daily_notes(self) -> None:
         self._reload_daily_notes_cache()
@@ -1037,8 +1128,70 @@ class CalendarView(QWidget):
     def _refresh_all(self, select_task_id: str | None = None) -> None:
         self._reload_reviews_cache()
         self._reload_daily_notes_cache()
+        self._reload_focus_cache()
         self._refresh_grid()
         self._refresh_day_panel(select_task_id=select_task_id)
+        self._refresh_weekly_summary()
+
+    def _refresh_weekly_summary(self) -> None:
+        summary_today = self._review_now.date() if self._review_now is not None else None
+        summary = (
+            self._pomodoro_log.summarize(days=7, top_n=3, today=summary_today)
+            if self._pomodoro_log is not None
+            else FocusSummary()
+        )
+        today_unit = (
+            i18n.tr("calendar.summary.cycle_one")
+            if summary.today_cycles == 1
+            else i18n.tr("calendar.summary.cycle_many")
+        )
+        week_unit = (
+            i18n.tr("calendar.summary.cycle_one")
+            if summary.week_cycles == 1
+            else i18n.tr("calendar.summary.cycle_many")
+        )
+        self.summary_today_label.setText(
+            i18n.tr(
+                "calendar.summary.today",
+                duration=format_focus_duration(summary.today_minutes),
+                cycles=summary.today_cycles,
+                unit=today_unit,
+            )
+        )
+        self.summary_week_label.setText(
+            i18n.tr(
+                "calendar.summary.week",
+                duration=format_focus_duration(summary.week_minutes),
+                cycles=summary.week_cycles,
+                unit=week_unit,
+            )
+        )
+
+        if self._flashcard_store is not None:
+            fc_today, fc_week = self._flashcard_store.reviewed_counts(
+                days=7,
+                today=summary_today,
+                now=self._review_now,
+            )
+            self.summary_flashcards_label.setText(
+                i18n.tr("calendar.summary.flashcards", today=fc_today, week=fc_week)
+            )
+            self.summary_flashcards_label.show()
+        else:
+            self.summary_flashcards_label.hide()
+
+        if summary.top_targets:
+            parts = [
+                f"{name} ({format_focus_duration(mins)})"
+                for name, mins in summary.top_targets
+            ]
+            self.summary_targets_label.setText(
+                i18n.tr("calendar.summary.top_targets", targets=" · ".join(parts))
+            )
+            self.summary_targets_label.show()
+        else:
+            self.summary_targets_label.setText("")
+            self.summary_targets_label.hide()
 
     def _refresh_grid(self) -> None:
         self.month_label.setText(format_month_year(self._display_year, self._display_month))
@@ -1083,6 +1236,7 @@ class CalendarView(QWidget):
                 tasks=grouped.get(iso, []),
                 reviews=self._reviews_cache.get(iso, []),
                 has_daily_note=(iso in self._daily_note_dates),
+                focus_minutes=self._focus_minutes_by_date.get(iso, 0),
                 palette=self._palette,
             )
 
@@ -1344,3 +1498,4 @@ class CalendarView(QWidget):
         self.empty_reviews_label.setText(i18n.tr("calendar.empty_reviews"))
         self._refresh_grid()
         self._refresh_day_panel()
+        self._refresh_weekly_summary()

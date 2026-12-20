@@ -49,7 +49,8 @@ from .flashcards import (
 )
 from .flashcards.overlay import FlashcardModalOverlay
 from .pdf_engine import PdfEngineError
-from .right_sidebar import RightSidebar
+from .pomodoro_log import DEFAULT_TARGET, PomodoroLogStore
+from .right_sidebar import MODE_FOCUS, RightSidebar
 from .settings_dialog import SettingsOverlay
 from .sidebar import Sidebar
 from .tasks import TaskStore
@@ -487,10 +488,12 @@ class MainWindow(QMainWindow):
         self.flashcards_view.studyFinished.connect(self._on_flashcards_study_finished)
         self.flashcards_view.openSourceRequested.connect(self.open_card_source)
 
+        self.pomodoro_log = PomodoroLogStore()
         self.calendar_view = CalendarView(
             settings=self.settings,
             task_store=self.task_store,
             flashcard_store=self.flashcards_view.store,
+            pomodoro_log=self.pomodoro_log,
         )
         self.calendar_view.studyDeckRequested.connect(self.open_flashcard_deck_study)
         self.calendar_view.dailyNoteRequested.connect(self.open_daily_note)
@@ -2040,6 +2043,7 @@ class MainWindow(QMainWindow):
         self.left_pane.set_workspace(folder)
         self.right_pane.set_workspace(folder)
         self.flashcards_view.set_workspace(folder)
+        self.pomodoro_log.set_workspace(folder)
         self.calendar_view.set_workspace(folder)
         self.calendar_view.refresh_flashcard_reviews()
         self.setWindowTitle(f"{folder.name} — {__app_name__}")
@@ -2876,8 +2880,34 @@ class MainWindow(QMainWindow):
         self.settings.setValue("rightSidebarVisible", show)
         self._update_right_sidebar_toggle_tooltip(show)
 
+    def _current_pomodoro_target(self) -> str:
+        if self._active_tab == TAB_FLASHCARDS:
+            deck_id = self.flashcards_view.active_deck_id
+            if deck_id is not None:
+                deck = self.flashcards_view.store.get_deck(deck_id)
+                if deck is not None and deck.name.strip():
+                    return deck.name.strip()
+            if self.flashcards_view.is_unified_study:
+                return "Flashcards"
+        current_path = self.active_pane.current
+        if current_path is not None:
+            if self.folder is not None:
+                try:
+                    rel = current_path.resolve().relative_to(self.folder.resolve())
+                    return rel.with_suffix("").as_posix()
+                except ValueError:
+                    pass
+            return current_path.stem or DEFAULT_TARGET
+        return DEFAULT_TARGET
+
     def _on_pomodoro_phase_finished(self, finished_mode: str, completed_cycles: int) -> None:
-        if finished_mode == "focus":
+        if finished_mode == MODE_FOCUS:
+            duration_minutes = self.right_sidebar.pomodoro_duration_minutes(MODE_FOCUS)
+            self.pomodoro_log.record_focus_session(
+                duration_minutes=duration_minutes,
+                target=self._current_pomodoro_target(),
+            )
+            self.calendar_view.refresh_study_summary()
             unit = "ciclo" if completed_cycles == 1 else "ciclos"
             msg = f"Pomodoro concluído ({completed_cycles} {unit}) — hora de uma pausa!"
         else:

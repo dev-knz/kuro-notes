@@ -1647,3 +1647,43 @@ class FlashcardStore:
             grouped[iso_date] = summaries
         return grouped
 
+    def reviewed_counts(
+        self,
+        *,
+        days: int = 7,
+        today: date | None = None,
+        now: datetime | None = None,
+    ) -> tuple[int, int]:
+        """Retorna `(revisados_hoje, revisados_ultimos_N_dias)` a partir de `review_logs`."""
+        if self._conn is None:
+            return 0, 0
+        if now is not None:
+            tz = now.tzinfo if now.tzinfo is not None else timezone.utc
+            today_date = today if today is not None else now.astimezone(tz).date()
+        else:
+            local_now = datetime.now().astimezone()
+            tz = local_now.tzinfo
+            today_date = today if today is not None else local_now.date()
+
+        start_date = today_date - timedelta(days=max(days, 1) - 1)
+        rows = self._conn.execute("SELECT reviewed_at FROM review_logs").fetchall()
+        today_count = 0
+        week_count = 0
+        for row in rows:
+            raw = row["reviewed_at"]
+            if not raw:
+                continue
+            try:
+                dt = datetime.fromisoformat(str(raw))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                rev_date = dt.astimezone(tz).date()
+            except ValueError:
+                continue
+            if start_date <= rev_date <= today_date:
+                week_count += 1
+                if rev_date == today_date:
+                    today_count += 1
+        return today_count, week_count
+
+

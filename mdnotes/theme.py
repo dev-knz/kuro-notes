@@ -1147,6 +1147,28 @@ QPushButton#CalendarReviewBtn:hover {{
 QPushButton#CalendarReviewBtn:pressed {{
     background: {p.selected};
 }}
+QFrame#CalendarSummaryBar {{
+    background: {p.sidebar_bg};
+    border: 1px solid {p.border};
+    border-radius: 10px;
+}}
+QLabel#CalendarSummaryMetric {{
+    color: {p.text_strong};
+    font-size: 11.5px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#CalendarSummaryMeta {{
+    color: {p.muted};
+    font-size: 11.5px;
+    font-weight: 500;
+    background: transparent;
+}}
+QLabel#CalendarSummaryTargets {{
+    color: {p.muted};
+    font-size: 11px;
+    background: transparent;
+}}
 
 /* ---------- Aba de Flashcards (SM-2) ---------- */
 QWidget#FlashcardsView, QWidget#FlashcardsDecksPage, QWidget#FlashcardsStudyPage {{

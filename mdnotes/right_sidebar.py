@@ -756,6 +756,9 @@ class RightSidebar(QFrame):
     def completed_cycles(self) -> int:
         return self._completed_cycles
 
+    def pomodoro_duration_minutes(self, mode: str = MODE_FOCUS) -> int:
+        return int(self._durations.get(mode, DEFAULT_DURATIONS.get(mode, 25)))
+
     @property
     def is_pomodoro_collapsed(self) -> bool:
         return self._pomodoro_collapsed
