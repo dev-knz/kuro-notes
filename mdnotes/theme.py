@@ -226,14 +226,19 @@ def stylesheet(p: Palette) -> str:
     view_tab_bar_bg = "#233343" if is_blue else ("#15181F" if is_dark else "#EAE7DF")
     view_tab_active_bg = "#354B60" if is_blue else ("#2A2F3B" if is_dark else "#FFFFFF")
     tab_hover_bg = (
-        "rgba(255, 255, 255, 0.06)" if is_dark else "rgba(24, 26, 31, 0.045)"
+        "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(24, 26, 31, 0.045)"
     )
-    tab_active_bg = (
-        "rgba(255, 255, 255, 0.09)"
+    tab_active_bg = "#364A5E" if is_blue else ("#282C36" if is_dark else "#FFFFFF")
+    tab_active_border = (
+        "rgba(255, 255, 255, 0.11)"
         if is_blue
-        else ("rgba(255, 255, 255, 0.065)" if is_dark else "rgba(255, 255, 255, 0.78)")
+        else ("rgba(255, 255, 255, 0.09)" if is_dark else "rgba(24, 26, 31, 0.10)")
     )
-    tab_accent = p.accent if is_blue else settings_accent
+    tab_inactive_split_bg = (
+        "rgba(255, 255, 255, 0.05)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.04)" if is_dark else "rgba(255, 255, 255, 0.55)")
+    )
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -506,32 +511,31 @@ QWidget#DocumentTabBar, QScrollArea#DocumentTabScroll, QWidget#DocumentTabContai
 }}
 QFrame#DocumentTab {{
     background: transparent;
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 6px 6px 0px 0px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    margin: 3px 0px;
 }}
 QWidget#DocumentTabBar[inline="true"] QFrame#DocumentTab {{
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 6px 6px 0px 0px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    margin: 3px 0px;
 }}
 QFrame#DocumentTab[hovered="true"][active="false"] {{
     background: {tab_hover_bg};
 }}
 QFrame#DocumentTab[active="true"] {{
     background: {tab_active_bg};
-    border: none;
-    border-bottom: 2px solid {tab_accent};
-    border-radius: 6px 6px 0px 0px;
+    border: 1px solid {tab_active_border};
+    border-radius: 6px;
 }}
 QWidget#DocumentTabBar[inline="true"] QFrame#DocumentTab[active="true"] {{
     background: {tab_active_bg};
-    border: none;
-    border-bottom: 2px solid {tab_accent};
-    border-radius: 6px 6px 0px 0px;
+    border: 1px solid {tab_active_border};
+    border-radius: 6px;
 }}
 QFrame#DocumentPane[splitOpen="true"][active="false"] QFrame#DocumentTab[active="true"] {{
-    border-bottom: 2px solid {p.border};
+    background: {tab_inactive_split_bg};
+    border: 1px solid transparent;
 }}
 QLabel#DocumentTabIcon {{
     background: transparent;

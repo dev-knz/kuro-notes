@@ -97,7 +97,6 @@ class AppAndUiTests(unittest.TestCase):
             self.assertIn("QFrame#RightSidebar", qss)
             self.assertIn("QListWidget#TaskList", qss)
             self.assertIn("QFrame#ViewTabBar", qss)
-            expected_accent = "#7B98BA" if name == theme.DARK else "#2B5B84"
             view_tab_checked = qss.split("QPushButton#ViewTabBtn:checked {", 1)[1].split("}", 1)[0]
             doc_tab_base = qss.split("QFrame#DocumentTab {", 1)[1].split("}", 1)[0]
             doc_tab_active = qss.split('QFrame#DocumentTab[active="true"] {', 1)[1].split("}", 1)[0]
@@ -105,9 +104,12 @@ class AppAndUiTests(unittest.TestCase):
                 "QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {", 1
             )[1].split("}", 1)[0]
             self.assertNotIn("border-top:", view_tab_checked)
-            self.assertIn("border-bottom: 2px solid transparent;", doc_tab_base)
+            self.assertIn("border-radius: 6px;", doc_tab_base)
+            self.assertNotIn("border-bottom:", doc_tab_base)
             self.assertNotIn("border-right:", doc_tab_base)
-            self.assertIn(f"border-bottom: 2px solid {expected_accent};", doc_tab_active)
+            self.assertIn("border-radius: 6px;", doc_tab_active)
+            self.assertIn("border: 1px solid ", doc_tab_active)
+            self.assertNotIn("border-bottom:", doc_tab_active)
             self.assertNotIn("border-left:", doc_tab_active)
             self.assertNotIn("border-right:", doc_tab_active)
             self.assertNotIn("border-left:", tree_selected)

@@ -187,7 +187,7 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         self.assertTrue(tab1.close_btn.isHidden())
 
         # Nos 3 temas (claro, escuro e azul-ardósia), TopBar e DrawToolbar usam o mesmo fundo
-        # e DocumentTab não possui bordas laterais pesadas.
+        # e a aba ativa usa pill neutra elevada (sem sublinhado azul nem bordas laterais pesadas).
         for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
             qss = theme.stylesheet(theme.palette(theme_name))
             topbar_block = _extract_qss_block(qss, "QFrame#TopBar")
@@ -196,12 +196,17 @@ class FocusModeAndTopbarTests(unittest.TestCase):
 
             tb_bg = re.search(r"background:\s*([^;]+);", topbar_block)
             dt_bg = re.search(r"background:\s*([^;]+);", draw_block)
+            tab_bg = re.search(r"background:\s*([^;]+);", tab_active_block)
             self.assertIsNotNone(tb_bg, msg=f"TopBar sem background no tema {theme_name}")
             self.assertIsNotNone(dt_bg, msg=f"DrawToolbar sem background no tema {theme_name}")
+            self.assertIsNotNone(tab_bg, msg=f"DocumentTab ativa sem background no tema {theme_name}")
             self.assertEqual(tb_bg.group(1).strip(), dt_bg.group(1).strip())
+            self.assertNotEqual(tab_bg.group(1).strip(), tb_bg.group(1).strip())
             self.assertNotIn("border-left:", tab_active_block)
             self.assertNotIn("border-right:", tab_active_block)
-            self.assertIn("border-bottom:", tab_active_block)
+            self.assertNotIn("border-bottom:", tab_active_block)
+            self.assertIn("border-radius: 6px;", tab_active_block)
+            self.assertIn("border: 1px solid ", tab_active_block)
 
     def test_focus_mode_i18n_parity_and_live_retranslate(self) -> None:
         for key in ("draw.action.focus_mode", "draw.action.focus_mode_exit"):
