@@ -324,6 +324,7 @@ class DrawingView(QWidget):
     pageCountMismatch = Signal(int, int)
     createFlashcardRequested = Signal(str, int)  # (texto_selecionado, página_1based)
     createFlashcardImageRequested = Signal(object, int)  # (QImage_recorte, página_1based_ou_0)
+    focusModeToggled = Signal(bool)
 
     def __init__(
         self,
@@ -340,6 +341,7 @@ class DrawingView(QWidget):
         self._settings = settings if settings is not None else QSettings()
         self._view_state_prefix = view_state_prefix
         self._read_only: bool = False
+        self._focus_mode_active: bool = False
         self._tool_before_read_only: str = TOOL_PEN
         self._path: Path | None = None
         self._source_page_count: int | None = None
@@ -832,6 +834,16 @@ class DrawingView(QWidget):
         doc_row.addWidget(self.reset_zoom_btn)
         row.addWidget(self._doc_group_frame)
         row.addStretch(1)
+
+        self.focus_mode_btn = self._tool_button(
+            i18n.tr("draw.action.focus_mode"),
+            checkable=True,
+            parent=self._toolbar,
+        )
+        self.focus_mode_btn.clicked.connect(
+            lambda checked=False: self.focusModeToggled.emit(bool(checked))
+        )
+        row.addWidget(self.focus_mode_btn)
 
         self._undo.canUndoChanged.connect(self.undo_btn.setEnabled)
         self._undo.canRedoChanged.connect(self.redo_btn.setEnabled)
@@ -3609,6 +3621,7 @@ class DrawingView(QWidget):
         self.pdf_search_btn.setIcon(icons.icon("search", strong, size=18))
         self.export_pdf_btn.setIcon(icons.icon("download", strong, size=18))
         self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted, size=14))
+        self._refresh_focus_mode_btn()
         self.selection_copy_btn.setIcon(icons.icon("copy", strong, size=14))
         self.selection_duplicate_btn.setIcon(icons.icon("copy_plus", strong, size=14))
         self.selection_flashcard_btn.setIcon(icons.icon("flashcards", strong, size=14))
@@ -3639,6 +3652,30 @@ class DrawingView(QWidget):
                 self.color_popover.set_color(resolved, emit=False)
         self._update_bg_tooltip()
         self._reposition_toolbar()
+
+    def set_focus_mode_active(self, active: bool) -> None:
+        self._focus_mode_active = bool(active)
+        self._refresh_focus_mode_btn()
+
+    def _refresh_focus_mode_btn(self) -> None:
+        if not hasattr(self, "focus_mode_btn"):
+            return
+        self.focus_mode_btn.blockSignals(True)
+        self.focus_mode_btn.setChecked(self._focus_mode_active)
+        self.focus_mode_btn.blockSignals(False)
+        self.focus_mode_btn.setToolTip(
+            i18n.tr("draw.action.focus_mode_exit")
+            if self._focus_mode_active
+            else i18n.tr("draw.action.focus_mode")
+        )
+        p = self._palette
+        color = (
+            (p.text_strong if self._focus_mode_active else p.muted)
+            if p is not None
+            else "#686762"
+        )
+        icon_name = "minimize" if self._focus_mode_active else "maximize"
+        self.focus_mode_btn.setIcon(icons.icon(icon_name, color, size=16))
 
     def retranslate_ui(self) -> None:
         self.pen_btn.setToolTip(i18n.tr("draw.tool.pen"))
@@ -3680,6 +3717,7 @@ class DrawingView(QWidget):
         self.pdf_search_btn.setToolTip(i18n.tr("draw.action.pdf_search"))
         self.export_pdf_btn.setToolTip(i18n.tr("draw.action.export_pdf"))
         self.reset_zoom_btn.setToolTip(i18n.tr("draw.action.reset_zoom"))
+        self._refresh_focus_mode_btn()
 
         if hasattr(self, "minimap_toggle_btn"):
             self.minimap_toggle_btn.setToolTip(

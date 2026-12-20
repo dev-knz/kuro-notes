@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
-from PySide6.QtGui import QMouseEvent, QWheelEvent
+from PySide6.QtGui import QFontMetrics, QMouseEvent, QPainter, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -57,6 +57,34 @@ def _relative_tooltip(path: Path, workspace: Path | None) -> str:
     return str(path)
 
 
+class _ElidedTabLabel(QLabel):
+    """Título de aba com elide à direita preservando `text()` integral."""
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        rect = self.contentsRect()
+        elided = QFontMetrics(self.font()).elidedText(
+            self.text(),
+            Qt.TextElideMode.ElideRight,
+            max(0, rect.width()),
+        )
+        style = self.style()
+        flags = int(self.alignment() | Qt.AlignmentFlag.AlignVCenter)
+        if style is not None:
+            style.drawItemText(
+                painter,
+                rect,
+                flags,
+                self.palette(),
+                self.isEnabled(),
+                elided,
+                self.foregroundRole(),
+            )
+        else:
+            painter.drawText(rect, flags, elided)
+        painter.end()
+
+
 class DocumentTabItem(QFrame):
     """Aba individual de documento dentro da DocumentTabBar de um painel."""
 
@@ -89,18 +117,18 @@ class DocumentTabItem(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(34)
-        self.setMinimumWidth(96)
-        self.setMaximumWidth(185)
+        self.setMinimumWidth(124)
+        self.setMaximumWidth(210)
 
         self.icon_label = QLabel(self)
         self.icon_label.setObjectName("DocumentTabIcon")
         self.icon_label.setFixedSize(14, 14)
         self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.title_label = QLabel(_short_tab_label(self.path), self)
+        self.title_label = _ElidedTabLabel(_short_tab_label(self.path), self)
         self.title_label.setObjectName("DocumentTabTitle")
-        self.title_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        self.title_label.setMinimumWidth(0)
+        self.title_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.title_label.setMinimumWidth(24)
 
         self.read_only_badge = QLabel("Somente leitura", self)
         self.read_only_badge.setObjectName("DocumentTabReadOnlyBadge")
@@ -130,10 +158,10 @@ class DocumentTabItem(QFrame):
         self.close_btn.clicked.connect(lambda _=False: self.closeRequested.emit(self.path))
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 5, 10, 5)
+        layout.setContentsMargins(10, 4, 8, 4)
         layout.setSpacing(6)
         layout.addWidget(self.icon_label)
-        layout.addWidget(self.title_label)
+        layout.addWidget(self.title_label, 1)
         layout.addWidget(self.read_only_badge)
         layout.addWidget(self.dirty_dot)
         layout.addWidget(self.close_btn)
@@ -283,7 +311,7 @@ class DocumentTabBar(QWidget):
         self._container.setObjectName("DocumentTabContainer")
         self._container_layout = QHBoxLayout(self._container)
         self._container_layout.setContentsMargins(0, 0, 0, 0)
-        self._container_layout.setSpacing(0)
+        self._container_layout.setSpacing(2)
         self._container_layout.addStretch(1)
 
         self._scroll.setWidget(self._container)
@@ -508,7 +536,13 @@ class DocumentTabBar(QWidget):
     def wheelEvent(self, event: QWheelEvent) -> None:
         bar = self._scroll.horizontalScrollBar()
         if bar is not None and bar.maximum() > 0:
-            delta = event.angleDelta().y() or event.angleDelta().x()
+            pixel = event.pixelDelta()
+            px = pixel.x() or pixel.y()
+            if px:
+                bar.setValue(bar.value() - px)
+                event.accept()
+                return
+            delta = event.angleDelta().x() or event.angleDelta().y()
             if delta:
                 bar.setValue(bar.value() - delta // 2)
                 event.accept()

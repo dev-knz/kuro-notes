@@ -100,6 +100,8 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._closing_split = False
         self._restoring_tabs = False
+        self._focus_mode = False
+        self._pre_focus_topbar_visible = True
         self._sidebar_width = int(self.settings.value("sidebarWidth", DEFAULT_SIDEBAR_WIDTH))
         self._right_sidebar_width = int(
             self.settings.value("rightSidebarWidth", DEFAULT_RIGHT_SIDEBAR_WIDTH)
@@ -198,7 +200,10 @@ class MainWindow(QMainWindow):
 
     def _create_drawing_view(self, *, is_secondary: bool = False) -> DrawingView:
         prefix = SECONDARY_VIEW_STATE_PREFIX if is_secondary else VIEW_STATE_PREFIX
-        return DrawingView(settings=self.settings, view_state_prefix=prefix)
+        view = DrawingView(settings=self.settings, view_state_prefix=prefix)
+        view.set_focus_mode_active(self._focus_mode)
+        view.focusModeToggled.connect(self.set_focus_mode)
+        return view
 
     def _connect_pane(self, pane: DocumentPane) -> None:
         pane.activated.connect(self._on_pane_activated)
@@ -308,13 +313,15 @@ class MainWindow(QMainWindow):
 
         self.stats_label = QLabel("")
         self.stats_label.setObjectName("StatsLabel")
+        self.stats_label.hide()
 
         self.status_container = QWidget()
+        self.status_container.setObjectName("StatusIndicator")
         status_layout = QHBoxLayout(self.status_container)
-        status_layout.setContentsMargins(0, 0, 0, 0)
-        status_layout.setSpacing(6)
+        status_layout.setContentsMargins(4, 4, 4, 4)
+        status_layout.setSpacing(0)
         status_layout.addWidget(self.status_dot, 0, Qt.AlignmentFlag.AlignVCenter)
-        status_layout.addWidget(self.stats_label)
+        self.status_container.hide()
 
         self.toc_btn = QToolButton()
         self.toc_btn.setIconSize(QSize(15, 15))
@@ -406,12 +413,12 @@ class MainWindow(QMainWindow):
         self.title_label.hide()
         self.editor_topbar_tools = QWidget()
         editor_tools_layout = QHBoxLayout(self.editor_topbar_tools)
-        editor_tools_layout.setContentsMargins(8, 0, 2, 0)
-        editor_tools_layout.setSpacing(6)
+        editor_tools_layout.setContentsMargins(4, 0, 2, 0)
+        editor_tools_layout.setSpacing(4)
         editor_tools_layout.addWidget(self.status_container)
-        editor_tools_layout.addSpacing(8)
+        editor_tools_layout.addSpacing(2)
         editor_tools_layout.addWidget(self.create_card_btn)
-        editor_tools_layout.addSpacing(6)
+        editor_tools_layout.addSpacing(4)
         editor_tools_layout.addWidget(self.toc_btn)
         editor_tools_layout.addWidget(self.source_btn)
         editor_tools_layout.addWidget(self.export_btn)
@@ -584,6 +591,7 @@ class MainWindow(QMainWindow):
         sc(["Ctrl+=", "Ctrl++"], lambda: self._zoom(+0.1))
         sc("Ctrl+-", lambda: self._zoom(-0.1))
         sc("Ctrl+0", lambda: self._zoom(None))
+        sc("F11", self.toggle_focus_mode)
 
     # ------------------------------------------------------------------ #
     # Inicialização                                                      #
@@ -1185,11 +1193,42 @@ class MainWindow(QMainWindow):
             "Fechar tela dividida  (Ctrl+\\)" if is_open else "Dividir tela  (Ctrl+\\)"
         )
 
+    @property
+    def is_focus_mode(self) -> bool:
+        return self._focus_mode
+
+    def set_focus_mode(self, enabled: bool) -> None:
+        """Ativa/desativa o Modo Foco ocultando apenas a faixa superior da janela."""
+        target = bool(enabled)
+        if target == self._focus_mode:
+            return
+        if target:
+            self._pre_focus_topbar_visible = not self.topbar.isHidden()
+            self._focus_mode = True
+            self.topbar.hide()
+        else:
+            self._focus_mode = False
+            self.topbar.setVisible(self._pre_focus_topbar_visible)
+        self._sync_focus_mode_buttons()
+
+    def toggle_focus_mode(self) -> None:
+        self.set_focus_mode(not self._focus_mode)
+
+    def _sync_focus_mode_buttons(self) -> None:
+        for pane in self._panes():
+            if pane.is_initialized:
+                pane.drawing_view.set_focus_mode_active(self._focus_mode)
+
     def _set_topbar_status(self, text: str, tooltip: str = "") -> None:
+        full_tip = f"{text}\n{tooltip}" if (text and tooltip and tooltip != text) else (text or tooltip)
         self.stats_label.setText(text)
-        self.stats_label.setToolTip(tooltip)
+        self.stats_label.setToolTip(full_tip)
+        self.stats_label.hide()
+        self.status_dot.setToolTip(full_tip)
+        self.status_container.setToolTip(full_tip)
         if not text:
             self.status_dot.hide()
+            self.status_container.hide()
             return
         lower = text.lower()
         if "somente leitura" in lower or "read-only" in lower:
@@ -1205,6 +1244,7 @@ class MainWindow(QMainWindow):
                 style.unpolish(self.status_dot)
                 style.polish(self.status_dot)
         self.status_dot.show()
+        self.status_container.show()
 
     def _sync_topbar_from_active_pane(self) -> None:
         pane = self.active_pane

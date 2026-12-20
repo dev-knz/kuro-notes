@@ -216,6 +216,24 @@ def stylesheet(p: Palette) -> str:
     settings_row_bg = "#1D212A" if is_dark else "#F1EFE8"
     settings_kbd_bg = "#2A2F3B" if is_dark else "#FFFFFF"
     settings_kbd_border = "#3A4152" if is_dark else "#D6D3C9"
+    chrome_bg = "#2C3E50" if is_blue else ("#1D2027" if is_dark else "#F4F3EE")
+    chrome_divider = (
+        "rgba(255, 255, 255, 0.06)" if is_dark else "rgba(24, 26, 31, 0.07)"
+    )
+    topbar_vdiv = (
+        "rgba(255, 255, 255, 0.12)" if is_dark else "rgba(24, 26, 31, 0.12)"
+    )
+    view_tab_bar_bg = "#233343" if is_blue else ("#15181F" if is_dark else "#EAE7DF")
+    view_tab_active_bg = "#354B60" if is_blue else ("#2A2F3B" if is_dark else "#FFFFFF")
+    tab_hover_bg = (
+        "rgba(255, 255, 255, 0.06)" if is_dark else "rgba(24, 26, 31, 0.045)"
+    )
+    tab_active_bg = (
+        "rgba(255, 255, 255, 0.09)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.065)" if is_dark else "rgba(255, 255, 255, 0.78)")
+    )
+    tab_accent = p.accent if is_blue else settings_accent
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -370,9 +388,9 @@ QListWidget#NoteList QLineEdit, QTreeWidget#NoteTree QLineEdit {{
 
 /* ---------- Barra superior do editor e busca local (Ctrl+F) ---------- */
 QFrame#TopBar {{
-    background: {'#2C3E50' if is_blue else ('#1B1E25' if is_dark else '#F0EEE8')};
+    background: {chrome_bg};
     border: none;
-    border-bottom: 1px solid {p.border if is_blue else ('#2A2F3C' if is_dark else '#D8D4CA')};
+    border-bottom: 1px solid {chrome_divider};
 }}
 QLabel#TitleLabel {{
     color: {p.muted};
@@ -411,7 +429,7 @@ QLineEdit#FindInput {{
     font-size: 12.5px;
 }}
 QFrame#ViewTabBar {{
-    background: {'#1B1E26' if is_dark else '#E8E5DC'};
+    background: {view_tab_bar_bg};
     border: none;
     border-radius: 7px;
     padding: 0px;
@@ -430,7 +448,7 @@ QPushButton#ViewTabBtn:hover {{
     background: {'rgba(255, 255, 255, 0.04)' if is_dark else 'rgba(24, 26, 31, 0.04)'};
 }}
 QPushButton#ViewTabBtn:checked {{
-    background: {'#2B303C' if is_dark else '#FFFFFF'};
+    background: {view_tab_active_bg};
     color: {p.text_strong};
     border: none;
     font-weight: 600;
@@ -469,18 +487,18 @@ QFrame#DocumentPane[splitOpen="true"][active="false"] {{
     border-top: 2px solid transparent;
 }}
 QFrame#TopBarDivider {{
-    background: {'#353B4B' if is_dark else '#CFCAC0'};
+    background: {topbar_vdiv};
     border: none;
-    margin: 0px 8px;
+    margin: 0px 6px;
 }}
 QWidget#InlineTabHost {{
     background: transparent;
     border: none;
 }}
 QFrame#PaneHeader {{
-    background: {'#1B1E25' if is_dark else '#F0EEE8'};
+    background: {chrome_bg};
     border: none;
-    border-bottom: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
+    border-bottom: 1px solid {chrome_divider};
 }}
 QWidget#DocumentTabBar, QScrollArea#DocumentTabScroll, QWidget#DocumentTabContainer {{
     background: transparent;
@@ -489,35 +507,31 @@ QWidget#DocumentTabBar, QScrollArea#DocumentTabScroll, QWidget#DocumentTabContai
 QFrame#DocumentTab {{
     background: transparent;
     border: none;
-    border-top: 2px solid transparent;
-    border-right: 1px solid {'#242833' if is_dark else '#E2DFD7'};
-    border-radius: 0px;
+    border-bottom: 2px solid transparent;
+    border-radius: 6px 6px 0px 0px;
 }}
 QWidget#DocumentTabBar[inline="true"] QFrame#DocumentTab {{
     border: none;
-    border-top: 2px solid transparent;
-    border-right: 1px solid {'#242833' if is_dark else '#E2DFD7'};
-    border-radius: 0px;
+    border-bottom: 2px solid transparent;
+    border-radius: 6px 6px 0px 0px;
 }}
 QFrame#DocumentTab[hovered="true"][active="false"] {{
-    background: {'#222630' if is_dark else '#E7E4DC'};
+    background: {tab_hover_bg};
 }}
 QFrame#DocumentTab[active="true"] {{
-    background: {'#252932' if is_dark else '#FAF9F6'};
+    background: {tab_active_bg};
     border: none;
-    border-top: 2px solid {settings_accent};
-    border-left: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
-    border-right: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
+    border-bottom: 2px solid {tab_accent};
+    border-radius: 6px 6px 0px 0px;
 }}
 QWidget#DocumentTabBar[inline="true"] QFrame#DocumentTab[active="true"] {{
-    background: {'#252932' if is_dark else '#FAF9F6'};
+    background: {tab_active_bg};
     border: none;
-    border-top: 2px solid {settings_accent};
-    border-left: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
-    border-right: 1px solid {'#2C313E' if is_dark else '#D8D4CA'};
+    border-bottom: 2px solid {tab_accent};
+    border-radius: 6px 6px 0px 0px;
 }}
 QFrame#DocumentPane[splitOpen="true"][active="false"] QFrame#DocumentTab[active="true"] {{
-    border-top: 2px solid {'#333846' if is_dark else '#D8D4CA'};
+    border-bottom: 2px solid {p.border};
 }}
 QLabel#DocumentTabIcon {{
     background: transparent;
@@ -1633,12 +1647,12 @@ QGraphicsView#DrawCanvas {{
     background: {'#13151A' if is_dark else '#E5E4DF'};
 }}
 QFrame#DrawToolbar {{
-    background: {'#2C3E50' if is_blue else ('#20242C' if is_dark else '#FAF9F6')};
+    background: {chrome_bg};
     border: none;
     border-radius: 0px;
 }}
 QFrame#DrawToolbarDivider {{
-    background: {p.border if is_blue else ('#2E3340' if is_dark else '#D5D1C8')};
+    background: {chrome_divider};
     border: none;
     min-height: 1px;
     max-height: 1px;

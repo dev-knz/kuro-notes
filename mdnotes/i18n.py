@@ -151,6 +151,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "draw.action.pdf_search": "Find text in PDF  (Ctrl+F)",
         "draw.action.export_pdf": "Export notebook as annotated PDF  (Ctrl+Shift+E)",
         "draw.action.reset_zoom": "Reset normal page view  (Ctrl+0)",
+        "draw.action.focus_mode": "Focus mode — hide top bar  (F11)",
+        "draw.action.focus_mode_exit": "Exit focus mode — show top bar  (F11)",
         "draw.minimap.hide": "Hide navigation minimap",
         "draw.minimap.show": "Show navigation minimap",
         # Pen settings popover
@@ -461,6 +463,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "draw.action.pdf_search": "Buscar texto no PDF  (Ctrl+F)",
         "draw.action.export_pdf": "Exportar caderno como PDF anotado  (Ctrl+Shift+E)",
         "draw.action.reset_zoom": "Resetar visualização normal da página  (Ctrl+0)",
+        "draw.action.focus_mode": "Modo Foco — ocultar barra superior  (F11)",
+        "draw.action.focus_mode_exit": "Sair do Modo Foco — mostrar barra superior  (F11)",
         "draw.minimap.hide": "Ocultar minimapa de navegação",
         "draw.minimap.show": "Mostrar minimapa de navegação",
         # Popover de configurações da caneta

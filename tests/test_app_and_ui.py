@@ -105,8 +105,11 @@ class AppAndUiTests(unittest.TestCase):
                 "QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {", 1
             )[1].split("}", 1)[0]
             self.assertNotIn("border-top:", view_tab_checked)
-            self.assertIn("border-radius: 0px;", doc_tab_base)
-            self.assertIn(f"border-top: 2px solid {expected_accent};", doc_tab_active)
+            self.assertIn("border-bottom: 2px solid transparent;", doc_tab_base)
+            self.assertNotIn("border-right:", doc_tab_base)
+            self.assertIn(f"border-bottom: 2px solid {expected_accent};", doc_tab_active)
+            self.assertNotIn("border-left:", doc_tab_active)
+            self.assertNotIn("border-right:", doc_tab_active)
             self.assertNotIn("border-left:", tree_selected)
             self.assertIn("QWidget#CalendarView", qss)
             self.assertIn("QFrame#CalendarGridCard", qss)
