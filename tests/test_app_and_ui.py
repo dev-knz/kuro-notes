@@ -972,10 +972,10 @@ class AppAndUiTests(unittest.TestCase):
         self.assertEqual(sidebar.new_btn.text(), "")
         self.assertFalse(sidebar.new_btn.icon().isNull())
 
-        # Branding Tae Notes no cabeçalho com monograma 20x20px e tooltip da pasta
-        self.assertEqual(sidebar.folder_label.text(), "Tae Notes")
-        self.assertEqual(sidebar.folder_label.accessibleName(), "Tae Notes")
-        self.assertIn("Tae Notes", sidebar.folder_label.toolTip())
+        # Branding Kuro Notes no cabeçalho com monograma 20x20px e tooltip da pasta
+        self.assertEqual(sidebar.folder_label.text(), "Kuro Notes")
+        self.assertEqual(sidebar.folder_label.accessibleName(), "Kuro Notes")
+        self.assertIn("Kuro Notes", sidebar.folder_label.toolTip())
         self.assertIn(str(self.root), sidebar.folder_label.toolTip())
         self.assertEqual(sidebar.brand_icon_label.width(), 20)
         self.assertEqual(sidebar.brand_icon_label.height(), 20)

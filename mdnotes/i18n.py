@@ -1,4 +1,4 @@
-"""Sistema leve de internacionalização (i18n) em Python puro para o Tae Notes.
+"""Sistema leve de internacionalização (i18n) em Python puro para o Kuro Notes.
 
 Idioma padrão: Inglês (``"en"``). Idioma secundário: Português do Brasil (``"pt_BR"``).
 """

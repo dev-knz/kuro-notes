@@ -41,13 +41,13 @@ def migrate_legacy_settings(
 
 
 def install_desktop_entry() -> int:
-    """Instala o ícone e o atalho tae-notes.desktop em ~/.local/share/."""
+    """Instala o ícone e o atalho kuro-notes.desktop em ~/.local/share/."""
     apps_dir = Path.home() / ".local" / "share" / "applications"
     icons_dir = Path.home() / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps"
     apps_dir.mkdir(parents=True, exist_ok=True)
     icons_dir.mkdir(parents=True, exist_ok=True)
 
-    icon_dest = icons_dir / "tae-notes.svg"
+    icon_dest = icons_dir / "kuro-notes.svg"
     shutil.copy2(ICON_PATH, icon_dest)
 
     exec_cmd = f'"{sys.executable}" "{MAIN_SCRIPT}" %f'
@@ -65,10 +65,10 @@ def install_desktop_entry() -> int:
         "Terminal=false\n"
         "Categories=Utility;TextEditor;Office;\n"
         "MimeType=text/markdown;text/x-markdown;\n"
-        "StartupWMClass=tae-notes\n"
+        "StartupWMClass=kuro-notes\n"
         "Keywords=markdown;notes;notas;editor;typora;notion;\n"
     )
-    desktop_file = apps_dir / "tae-notes.desktop"
+    desktop_file = apps_dir / "kuro-notes.desktop"
     desktop_file.write_text(desktop_content, encoding="utf-8")
     desktop_file.chmod(0o755)
     print(f"Atalho instalado em: {desktop_file}")
@@ -77,19 +77,17 @@ def install_desktop_entry() -> int:
 
 
 def uninstall_desktop_entry() -> int:
-    """Remove o atalho tae-notes.desktop e o ícone do usuário."""
-    desktop_file = Path.home() / ".local" / "share" / "applications" / "tae-notes.desktop"
-    icon_dest = (
-        Path.home()
-        / ".local"
-        / "share"
-        / "icons"
-        / "hicolor"
-        / "scalable"
-        / "apps"
-        / "tae-notes.svg"
+    """Remove o atalho kuro-notes.desktop e o ícone do usuário."""
+    apps_dir = Path.home() / ".local" / "share" / "applications"
+    icons_dir = (
+        Path.home() / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps"
     )
-    for target in (desktop_file, icon_dest):
+    for target in (
+        apps_dir / "kuro-notes.desktop",
+        icons_dir / "kuro-notes.svg",
+        apps_dir / "tae-notes.desktop",
+        icons_dir / "tae-notes.svg",
+    ):
         if target.exists():
             target.unlink()
             print(f"Removido: {target}")
@@ -100,11 +98,11 @@ SUPPORTED_CLI_SUFFIXES: tuple[str, ...] = (".md", ".taedraw", ".pdf", ".epub", "
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    """Constrói o parser de argumentos de linha de comando do Tae Notes."""
+    """Constrói o parser de argumentos de linha de comando do Kuro Notes."""
     parser = argparse.ArgumentParser(
-        prog="tae-notes",
+        prog="kuro-notes",
         description=(
-            "Tae Notes — aplicativo minimalista para anotações em Markdown (.md), "
+            "Kuro Notes — aplicativo minimalista para anotações em Markdown (.md), "
             "cadernos de desenho (.taedraw), PDFs (.pdf) e e-books (.epub, .fb2, .cbz)"
         ),
         add_help=True,
@@ -119,7 +117,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--version",
         action="version",
         version=f"{__app_name__} {__version__}",
-        help="Exibe a versão instalada do Tae Notes e encerra",
+        help="Exibe a versão instalada do Kuro Notes e encerra",
     )
     parser.add_argument(
         "--install-desktop",
@@ -168,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app = QApplication([sys.argv[0], *qt_extra])
     app.setApplicationDisplayName(__app_name__)
-    app.setDesktopFileName("tae-notes")
+    app.setDesktopFileName("kuro-notes")
     app.setStyle("Fusion")
     if ICON_PATH.exists():
         app.setWindowIcon(QIcon(str(ICON_PATH)))

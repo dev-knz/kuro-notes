@@ -1,6 +1,6 @@
-# Welcome to Tae Notes
+# Welcome to Kuro Notes
 
-This is the demo notebook for **Tae Notes v1.0.0** — a minimalist, ==100% offline== desktop app for Markdown notes, freehand vector notebooks, PDF annotation, and spaced-repetition flashcards (SM-2).
+This is the demo notebook for **Kuro Notes v1.0.0** — a minimalist, ==100% offline== desktop app for Markdown notes, freehand vector notebooks, PDF annotation, and spaced-repetition flashcards (SM-2).
 
 > Tip: you can open this folder at any time by running `python main.py demo`.
 
@@ -15,7 +15,7 @@ This is the demo notebook for **Tae Notes v1.0.0** — a minimalist, ==100% offl
 
 ### Sample Task List
 
-- [x] Open the `demo/` folder in Tae Notes
+- [x] Open the `demo/` folder in Kuro Notes
 - [x] Explore the `==highlight==` in Light and Dark mode (`Ctrl+Shift+L`)
 - [ ] Open the [Sketch](Sketch.taedraw) vector notebook in the sidebar
 - [ ] Try the **Flashcards** tab (`Ctrl+3`) and the **Calendar** (`Ctrl+2`)

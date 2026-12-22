@@ -1,4 +1,4 @@
-"""Aba de Calendário minimalista integrada à paleta do Tae Notes com marcação de tarefas por dia."""
+"""Aba de Calendário minimalista integrada à paleta do Kuro Notes com marcação de tarefas por dia."""
 
 from __future__ import annotations
 

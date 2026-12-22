@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Executa o Tae Notes:  python main.py"""
+"""Executa o Kuro Notes:  python main.py"""
 
 import sys
 

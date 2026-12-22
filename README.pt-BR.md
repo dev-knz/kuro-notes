@@ -1,4 +1,4 @@
-# Tae Notes
+# Kuro Notes
 
 Aplicativo desktop minimalista e 100% offline em **Python + PySide6** focado em **anotações em Markdown (`.md`)**, integrado a **cadernos de desenho e anotação de PDFs (`.taedraw`)**, **flashcards com repetição espaçada (estilo Anki)**, **calendário com tarefas**, **timer Pomodoro** e **calculadora**.
 
@@ -17,7 +17,7 @@ Aplicativo desktop minimalista e 100% offline em **Python + PySide6** focado em 
 - **Toolbar flutuante ao selecionar texto (Bubble Tooltip)**:
   - Aplique **Negrito** (`Ctrl+B`), *Itálico* (`Ctrl+I`), ~~Tachado~~, **Grifo `==destaque==`** (`Ctrl+Shift+H`, com paleta dedicada nos temas Claro e Escuro), `Código inline` (`Ctrl+E`) ou insira/edite/remova **Links** (`Ctrl+K`).
 - **Links internos entre notas (`.md`)**:
-  - Links locais para outras notas (ex.: `[Ideias](ideias.md)` ou `[Projeto](subpasta/projeto.md)`) abrem diretamente no **Tae Notes** com `Ctrl+Clique` (e oferecem criar a nota caso ainda não exista).
+  - Links locais para outras notas (ex.: `[Ideias](ideias.md)` ou `[Projeto](subpasta/projeto.md)`) abrem diretamente no **Kuro Notes** com `Ctrl+Clique` (e oferecem criar a nota caso ainda não exista).
 - **Syntax Highlighting interativo e Tabelas GFM**:
   - Realce de sintaxe (`highlight.js`) com seletor de linguagem e botão **Copiar** em cada bloco de código, além de barra flutuante para adicionar/remover linhas, colunas e alinhamento em tabelas.
 - **Imagens locais (`Ctrl+V` / Drag & Drop)**:
@@ -69,8 +69,8 @@ Aplicativo desktop minimalista e 100% offline em **Python + PySide6** focado em 
 ### 1. Clonar o repositório e entrar na pasta
 
 ```bash
-git clone https://github.com/dev-knz/tae-notes.git
-cd tae-notes
+git clone https://github.com/dev-knz/kuro-notes.git
+cd kuro-notes
 ```
 
 ### 2. Instalar as dependências
@@ -91,7 +91,7 @@ pip install -e .
 
 ### 3. Executar o aplicativo
 
-Dentro da pasta `tae-notes`:
+Dentro da pasta `kuro-notes`:
 
 ```bash
 python main.py
@@ -107,7 +107,7 @@ python main.py ~/Notas/ideias.md
 
 ### Instalar no menu de aplicativos do Linux (`.desktop`)
 
-Ainda dentro da pasta `tae-notes`:
+Ainda dentro da pasta `kuro-notes`:
 
 ```bash
 python main.py --install-desktop

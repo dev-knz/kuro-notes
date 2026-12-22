@@ -651,7 +651,7 @@ def loads_document(text: str) -> Drawing:
     except ValueError as exc:
         raise DrawingFormatError(f"JSON inválido: {exc}") from exc
     if not isinstance(doc, dict) or doc.get("formato") != FORMAT_NAME:
-        raise DrawingFormatError("O arquivo não é um desenho do Tae Notes.")
+        raise DrawingFormatError("O arquivo não é um desenho do Kuro Notes.")
 
     background = doc.get("fundo", DEFAULT_BACKGROUND)
     if background not in BACKGROUNDS:

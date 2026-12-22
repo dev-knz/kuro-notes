@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "tae-notes"
+name = "kuro-notes"
 version = "1.0.0"
 description = "Aplicativo desktop minimalista em PySide6 para anotações em Markdown (.md), inspirado no Notion e Typora."
 readme = "README.md"
@@ -18,10 +18,10 @@ dependencies = [
 ]
 
 [project.scripts]
-tae-notes = "mdnotes.app:main"
+kuro-notes = "mdnotes.app:main"
 
 [project.gui-scripts]
-tae-notes-gui = "mdnotes.app:main"
+kuro-notes-gui = "mdnotes.app:main"
 
 [tool.setuptools.packages.find]
 include = ["mdnotes*"]

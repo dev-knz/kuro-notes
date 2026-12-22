@@ -1,1 +1,1 @@
-"""Suíte de testes automatizados do Tae Notes."""
+"""Suíte de testes automatizados do Kuro Notes."""

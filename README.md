@@ -1,4 +1,4 @@
-# Tae Notes
+# Kuro Notes
 
 **English** · [Português](README.pt-BR.md)
 
@@ -18,7 +18,7 @@ A minimalist, 100% offline desktop app built with **Python + PySide6**, focused 
 - **Floating toolbar on text selection (bubble tooltip)**:
   - Apply **Bold** (`Ctrl+B`), *Italic* (`Ctrl+I`), ~~Strikethrough~~, **`==highlight==`** (`Ctrl+Shift+H`, with a dedicated palette in both Light and Dark themes), `Inline code` (`Ctrl+E`), or insert/edit/remove **Links** (`Ctrl+K`).
 - **Internal links between notes (`.md`)**:
-  - Local links to other notes (e.g. `[Ideas](ideas.md)` or `[Project](subfolder/project.md)`) open directly in **Tae Notes** with `Ctrl+Click` (and offer to create the note if it doesn't exist yet).
+  - Local links to other notes (e.g. `[Ideas](ideas.md)` or `[Project](subfolder/project.md)`) open directly in **Kuro Notes** with `Ctrl+Click` (and offer to create the note if it doesn't exist yet).
 - **Interactive syntax highlighting and GFM tables**:
   - Syntax highlighting (`highlight.js`) with a language selector and a **Copy** button on every code block, plus a floating bar to add/remove rows and columns and set alignment in tables.
 - **Local images (`Ctrl+V` / drag & drop)**:
@@ -70,8 +70,8 @@ A minimalist, 100% offline desktop app built with **Python + PySide6**, focused 
 ### 1. Clone the repository and enter the folder
 
 ```bash
-git clone https://github.com/dev-knz/tae-notes.git
-cd tae-notes
+git clone https://github.com/dev-knz/kuro-notes.git
+cd kuro-notes
 ```
 
 ### 2. Install the dependencies
@@ -92,7 +92,7 @@ pip install -e .
 
 ### 3. Run the app
 
-From inside the `tae-notes` folder:
+From inside the `kuro-notes` folder:
 
 ```bash
 python main.py
@@ -108,7 +108,7 @@ python main.py ~/Notes/ideas.md
 
 ### Install in the Linux application menu (`.desktop`)
 
-Still inside the `tae-notes` folder:
+Still inside the `kuro-notes` folder:
 
 ```bash
 python main.py --install-desktop

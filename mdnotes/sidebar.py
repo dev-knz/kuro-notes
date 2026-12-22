@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import i18n, icons, storage
+from . import __app_name__, i18n, icons, storage
 from .theme import DARK, Palette, create_mono_font
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -29,7 +29,7 @@ IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 def _brand_mark_pixmap(is_dark: bool) -> QPixmap:
-    """Renderiza a logo minimalista 20x20px do Tae Notes em HiDPI 2x com contraste monocromático."""
+    """Renderiza a logo minimalista 20x20px do Kuro Notes em HiDPI 2x com contraste monocromático."""
     size = 20
     pm = QPixmap(size * 2, size * 2)
     pm.setDevicePixelRatio(2.0)
@@ -243,18 +243,18 @@ class Sidebar(QFrame):
         self._search_timer = QTimer(self, singleShot=True, interval=130)
         self._search_timer.timeout.connect(self._rebuild_tree)
 
-        # Cabeçalho: marca Tae Notes (ícone 20x20 + rótulo) + criar (+) + nova pasta + ordenar + trocar pasta
+        # Cabeçalho: marca Kuro Notes (ícone 20x20 + rótulo) + criar (+) + nova pasta + ordenar + trocar pasta
         self.brand_icon_label = QLabel()
         self.brand_icon_label.setObjectName("BrandIcon")
         self.brand_icon_label.setFixedSize(20, 20)
         self.brand_icon_label.setPixmap(_brand_mark_pixmap(is_dark=False))
-        self.brand_icon_label.setToolTip("Tae Notes")
-        self.brand_icon_label.setAccessibleName("Tae Notes")
+        self.brand_icon_label.setToolTip(__app_name__)
+        self.brand_icon_label.setAccessibleName(__app_name__)
 
-        self.folder_label = QLabel("Tae Notes")
+        self.folder_label = QLabel(__app_name__)
         self.folder_label.setObjectName("FolderLabel")
-        self.folder_label.setToolTip("Tae Notes")
-        self.folder_label.setAccessibleName("Tae Notes")
+        self.folder_label.setToolTip(__app_name__)
+        self.folder_label.setAccessibleName(__app_name__)
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.brand_label = self.folder_label
 
@@ -416,7 +416,7 @@ class Sidebar(QFrame):
         self._root_folder = folder
         self._expanded_dirs.clear()
         self._last_tree_signature = None
-        tip = f"Tae Notes — {folder}" if folder else "Tae Notes"
+        tip = f"{__app_name__} — {folder}" if folder else __app_name__
         self.folder_label.setToolTip(tip)
         self.brand_icon_label.setToolTip(tip)
         self._update_new_folder_tooltip()
