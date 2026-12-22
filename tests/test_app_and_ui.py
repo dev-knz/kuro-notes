@@ -972,26 +972,15 @@ class AppAndUiTests(unittest.TestCase):
         self.assertEqual(sidebar.new_btn.text(), "")
         self.assertFalse(sidebar.new_btn.icon().isNull())
 
-        # Branding Kuro Notes no cabeçalho com monograma 20x20px e tooltip da pasta
+        # Branding Kuro Notes no cabeçalho sem a logo antiga do monograma "T"
         self.assertEqual(sidebar.folder_label.text(), "Kuro Notes")
         self.assertEqual(sidebar.folder_label.accessibleName(), "Kuro Notes")
         self.assertIn("Kuro Notes", sidebar.folder_label.toolTip())
         self.assertIn(str(self.root), sidebar.folder_label.toolTip())
-        self.assertEqual(sidebar.brand_icon_label.width(), 20)
-        self.assertEqual(sidebar.brand_icon_label.height(), 20)
-        self.assertFalse(sidebar.brand_icon_label.pixmap().isNull())
-        light_logo = sidebar.brand_icon_label.pixmap().toImage()
-        sidebar.apply_theme(theme.palette(theme.DARK), is_dark=True)
-        dark_logo = sidebar.brand_icon_label.pixmap().toImage()
-        self.assertNotEqual(light_logo, dark_logo)
-        sidebar.apply_theme(theme.palette(theme.LIGHT), is_dark=False)
+        self.assertFalse(hasattr(sidebar, "brand_icon_label"))
 
         # Botão "+" no canto superior direito do cabeçalho, alinhado com marca e ícones
         header_center_y = sidebar.folder_label.geometry().center().y()
-        self.assertLessEqual(
-            abs(sidebar.brand_icon_label.geometry().center().y() - header_center_y),
-            2,
-        )
         for tool_btn in (sidebar.new_btn, sidebar.new_folder_btn, sidebar.sort_btn, sidebar.folder_btn):
             self.assertLessEqual(abs(tool_btn.geometry().center().y() - header_center_y), 3)
             self.assertLess(tool_btn.geometry().bottom(), sidebar.search_input.geometry().top())

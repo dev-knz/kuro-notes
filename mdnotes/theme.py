@@ -255,9 +255,6 @@ QFrame#Sidebar {{
     border: none;
     border-right: 1px solid {p.border};
 }}
-QLabel#BrandIcon {{
-    background: transparent;
-}}
 QLabel#FolderLabel {{
     color: {p.text_strong};
     font-size: 13.5px;

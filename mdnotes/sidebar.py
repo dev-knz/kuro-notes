@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QDropEvent, QMouseEvent, QPainter, QPen, QPixmap
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QDropEvent, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -26,46 +26,6 @@ from .theme import DARK, Palette, create_mono_font
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
-
-
-def _brand_mark_pixmap(is_dark: bool) -> QPixmap:
-    """Renderiza a logo minimalista 20x20px do Kuro Notes em HiDPI 2x com contraste monocromático."""
-    size = 20
-    pm = QPixmap(size * 2, size * 2)
-    pm.setDevicePixelRatio(2.0)
-    pm.fill(Qt.GlobalColor.transparent)
-
-    painter = QPainter(pm)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-    if is_dark:
-        bg_color = QColor("#EAE7DF")
-        border_color = QColor("#D5D1C6")
-        fg_color = QColor("#1F232A")
-        dot_color = QColor("#4A5160")
-    else:
-        bg_color = QColor("#1F232A")
-        border_color = QColor("#16191F")
-        fg_color = QColor("#F8F6F1")
-        dot_color = QColor("#CFCAC0")
-
-    badge = QRectF(0.5, 0.5, size - 1.0, size - 1.0)
-    painter.setPen(QPen(border_color, 0.8))
-    painter.setBrush(bg_color)
-    painter.drawRoundedRect(badge, 5.0, 5.0)
-
-    # Monograma "T" limpo e centralizado com bom respiro interno + ponto de assinatura
-    pen = QPen(fg_color, 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-    painter.setPen(pen)
-    painter.drawLine(QPointF(5.5, 6.4), QPointF(14.5, 6.4))
-    painter.drawLine(QPointF(10.0, 6.4), QPointF(10.0, 14.0))
-
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(dot_color)
-    painter.drawEllipse(QPointF(14.0, 13.8), 1.1, 1.1)
-
-    painter.end()
-    return pm
 
 
 class _RenameDelegate(QStyledItemDelegate):
@@ -243,14 +203,7 @@ class Sidebar(QFrame):
         self._search_timer = QTimer(self, singleShot=True, interval=130)
         self._search_timer.timeout.connect(self._rebuild_tree)
 
-        # Cabeçalho: marca Kuro Notes (ícone 20x20 + rótulo) + criar (+) + nova pasta + ordenar + trocar pasta
-        self.brand_icon_label = QLabel()
-        self.brand_icon_label.setObjectName("BrandIcon")
-        self.brand_icon_label.setFixedSize(20, 20)
-        self.brand_icon_label.setPixmap(_brand_mark_pixmap(is_dark=False))
-        self.brand_icon_label.setToolTip(__app_name__)
-        self.brand_icon_label.setAccessibleName(__app_name__)
-
+        # Cabeçalho: marca Kuro Notes + criar (+) + nova pasta + ordenar + trocar pasta
         self.folder_label = QLabel(__app_name__)
         self.folder_label.setObjectName("FolderLabel")
         self.folder_label.setToolTip(__app_name__)
@@ -261,7 +214,6 @@ class Sidebar(QFrame):
         brand_row = QHBoxLayout()
         brand_row.setContentsMargins(0, 0, 0, 0)
         brand_row.setSpacing(6)
-        brand_row.addWidget(self.brand_icon_label, 0, Qt.AlignmentFlag.AlignVCenter)
         brand_row.addWidget(self.folder_label, 1, Qt.AlignmentFlag.AlignVCenter)
 
         self.new_menu = QMenu(self)
@@ -418,7 +370,6 @@ class Sidebar(QFrame):
         self._last_tree_signature = None
         tip = f"{__app_name__} — {folder}" if folder else __app_name__
         self.folder_label.setToolTip(tip)
-        self.brand_icon_label.setToolTip(tip)
         self._update_new_folder_tooltip()
 
     def set_sort_order(self, sort_by: str) -> None:
@@ -748,7 +699,6 @@ class Sidebar(QFrame):
     def apply_theme(self, p: Palette, is_dark: bool) -> None:
         self._palette = p
         self._is_dark = bool(is_dark)
-        self.brand_icon_label.setPixmap(_brand_mark_pixmap(is_dark=is_dark))
         draw_color, _doc_color, md_color = self._semantic_icon_colors()
         action_icon_color = "#C0C7D4" if is_dark else "#57544D"
         self.folder_btn.setIcon(icons.icon("folder", p.muted))
