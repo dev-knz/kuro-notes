@@ -354,6 +354,7 @@ class DrawingView(QWidget):
         self._chalk_btn_arrow_clicked = False
         self._color_slots: list[str] = self._load_color_palette()
         self._pen_presets: list[PenPreset] = self._load_pen_presets()
+        self._pen_preset_dock_enabled: bool = False
         self._active_color_slot: int = 0
         self._editing_color_slot: int = 0
         self._color_popover_mode: str = "slot"  # "slot" ou "paper"
@@ -859,7 +860,10 @@ class DrawingView(QWidget):
         self.pen_preset_dock.savePresetRequested.connect(self.save_current_to_preset_slot)
         self.pen_preset_dock.resetPresetRequested.connect(self.reset_preset_slot)
         self.pen_preset_dock.collapsedChanged.connect(self._on_pen_dock_collapsed_changed)
-        self.pen_preset_dock.raise_()
+        if not self._pen_preset_dock_enabled:
+            self.pen_preset_dock.hide()
+        else:
+            self.pen_preset_dock.raise_()
         self._sync_canvas_left_padding()
 
     def _build_selection_bar(self) -> None:
@@ -1144,7 +1148,7 @@ class DrawingView(QWidget):
     def _position_pen_dock(self) -> None:
         if not hasattr(self, "pen_preset_dock"):
             return
-        if self._read_only:
+        if self._read_only or not self._pen_preset_dock_enabled:
             self.pen_preset_dock.hide()
             return
         canvas_left = self.canvas.x() if hasattr(self, "canvas") else 0
@@ -1863,9 +1867,20 @@ class DrawingView(QWidget):
         self._settings.setValue(PEN_PRESETS_SETTINGS_KEY, dumps_pen_presets(self._pen_presets))
         self._settings.sync()
 
+    @property
+    def is_pen_preset_dock_visible(self) -> bool:
+        return self._pen_preset_dock_enabled
+
+    def set_pen_preset_dock_visible(self, visible: bool) -> None:
+        """Ativa ou oculta a pílula lateral de presets sem destruir o widget."""
+        self._pen_preset_dock_enabled = bool(visible)
+        self._sync_canvas_left_padding()
+        self._position_pen_dock()
+
     def _sync_canvas_left_padding(self) -> None:
         dock_expanded = (
-            hasattr(self, "pen_preset_dock")
+            self._pen_preset_dock_enabled
+            and hasattr(self, "pen_preset_dock")
             and not self._read_only
             and not self.pen_preset_dock.is_collapsed
         )

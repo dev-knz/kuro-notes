@@ -76,6 +76,11 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             self._app.processEvents()
 
             dock = view.pen_preset_dock
+            self.assertFalse(view.is_pen_preset_dock_visible)
+            self.assertTrue(dock.isHidden())
+            self.assertEqual(view.canvas.left_dock_padding, 0.0)
+            view.set_pen_preset_dock_visible(True)
+            self._app.processEvents()
             self.assertFalse(dock.isHidden())
             self.assertEqual(len(dock.slot_buttons), 5)
 
@@ -159,6 +164,7 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             self.assertTrue(bool(settings.value(PEN_PRESETS_SETTINGS_KEY, "", str)))
 
             # Recolher dock pela lingueta discreta persiste em QSettings e remove padding esquerdo
+            view.set_pen_preset_dock_visible(True)
             self.assertEqual(view.canvas.left_dock_padding, 64.0)
             view.pen_preset_dock.collapse_btn.click()
             self.assertTrue(view.pen_preset_dock.is_collapsed)
@@ -174,6 +180,7 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view2 = DrawingView(autosave_ms=50, settings=settings2)
             view2.resize(1000, 720)
             view2.apply_theme(theme.palette(theme.DARK))
+            view2.set_pen_preset_dock_visible(True)
             self.assertEqual(view2.pen_presets[2].color, "#0ea5e9")
             self.assertAlmostEqual(view2.pen_presets[2].width, 3.6, places=2)
             self.assertTrue(view2.pen_preset_dock.is_collapsed)
@@ -206,6 +213,7 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.apply_theme(theme.palette(theme.DARK))
             view.load_file(drawing_path)
             view.show()
+            view.set_pen_preset_dock_visible(True)
             self._app.processEvents()
             view.canvas.reset_view(scroll_to_top=True)
             self._app.processEvents()
@@ -432,6 +440,7 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.apply_theme(theme.palette(theme.LIGHT))
             view.load_file(drawing_path)
             view.show()
+            view.set_pen_preset_dock_visible(True)
             self._app.processEvents()
 
             dock = view.pen_preset_dock
