@@ -652,11 +652,61 @@ QToolButton#PaneCloseBtn:pressed {{
     background: {p.selected};
 }}
 
-/* ---------- Barra lateral direita (Pomodoro e Tarefas) ---------- */
+/* ---------- Barra lateral direita (Timer, Tarefas e Calculadora) ---------- */
 QFrame#RightSidebar {{
     background: {p.sidebar_bg};
     border: none;
     border-left: 1px solid {p.border};
+}}
+QFrame#RightToolTabBar {{
+    background: {p.hover};
+    border: none;
+    border-radius: 7px;
+}}
+QPushButton#RightToolTabBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 2px 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+}}
+QPushButton#RightToolTabBtn:hover {{
+    color: {p.text_strong};
+}}
+QPushButton#RightToolTabBtn:checked {{
+    background: {p.input_bg};
+    color: {p.text_strong};
+    border: 1px solid {p.border};
+    font-weight: 600;
+}}
+QFrame#PomodoroMiniBar {{
+    background: {p.input_bg};
+    border: none;
+    border-bottom: 1px solid {p.border};
+}}
+QLabel#PomodoroMiniMode {{
+    color: {p.muted};
+    font-size: 11px;
+    font-weight: 500;
+    background: transparent;
+}}
+QLabel#PomodoroMiniTime {{
+    color: {p.text_strong};
+    font-family: {MONO_FONT};
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+}}
+QToolButton#PomodoroMiniBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    padding: 2px;
+}}
+QToolButton#PomodoroMiniBtn:hover {{
+    background: {p.hover};
 }}
 QLabel#PanelTitle {{
     color: {p.text_strong};
@@ -686,20 +736,20 @@ QFrame#SidebarDivider {{
 QFrame#PomodoroCard {{
     background: {p.input_bg};
     border: 1px solid {p.border};
-    border-radius: 12px;
+    border-radius: 10px;
 }}
 QFrame#PomodoroModeBar {{
     background: {p.hover};
-    border: 1px solid {p.border};
-    border-radius: 8px;
+    border: none;
+    border-radius: 7px;
 }}
 QPushButton#PomodoroModeBtn {{
     background: transparent;
     color: {p.muted};
     border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 4px 8px;
-    font-size: 12px;
+    border-radius: 5px;
+    padding: 4px 6px;
+    font-size: 11.5px;
     font-weight: 500;
 }}
 QPushButton#PomodoroModeBtn:hover {{
@@ -714,9 +764,9 @@ QPushButton#PomodoroModeBtn:checked {{
 QLabel#PomodoroTime {{
     color: {p.text_strong};
     font-family: {MONO_FONT};
-    font-size: 28px;
+    font-size: 24px;
     font-weight: 700;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.4px;
     background: transparent;
 }}
 QLabel#PomodoroStatus {{
@@ -956,7 +1006,7 @@ QPushButton#CalcBaseBtn:pressed {{
 QPushButton#CalcBitBtn, QPushButton#CalcSciBtn {{
     background: {p.hover};
     color: {p.muted};
-    border: 1px solid {p.border};
+    border: 1px solid transparent;
     border-radius: 5px;
     padding: 2px 2px;
     font-family: {MONO_FONT};
@@ -966,7 +1016,6 @@ QPushButton#CalcBitBtn, QPushButton#CalcSciBtn {{
 QPushButton#CalcBitBtn:hover, QPushButton#CalcSciBtn:hover {{
     background: {p.selected};
     color: {p.text_strong};
-    border-color: {p.accent};
 }}
 QPushButton#CalcBitBtn:pressed, QPushButton#CalcSciBtn:pressed {{
     background: {p.selected};
@@ -974,7 +1023,7 @@ QPushButton#CalcBitBtn:pressed, QPushButton#CalcSciBtn:pressed {{
 QPushButton#CalcAngleBtn {{
     background: {p.sidebar_bg};
     color: {p.text_strong};
-    border: 1px solid {p.accent};
+    border: 1px solid {p.border};
     border-radius: 5px;
     padding: 2px 2px;
     font-family: {MONO_FONT};
@@ -983,7 +1032,7 @@ QPushButton#CalcAngleBtn {{
 }}
 QPushButton#CalcAngleBtn:hover {{
     background: {p.hover};
-    border-color: {p.text_strong};
+    border-color: {p.accent};
 }}
 QPushButton#CalcAngleBtn:pressed {{
     background: {p.selected};
@@ -991,7 +1040,7 @@ QPushButton#CalcAngleBtn:pressed {{
 QPushButton#CalcDigitBtn {{
     background: {p.sidebar_bg};
     color: {p.text_strong};
-    border: 1px solid {p.border};
+    border: 1px solid transparent;
     border-radius: 6px;
     padding: 2px 0;
     font-size: 12.5px;
@@ -999,7 +1048,6 @@ QPushButton#CalcDigitBtn {{
 }}
 QPushButton#CalcDigitBtn:hover {{
     background: {p.hover};
-    border-color: {p.accent};
 }}
 QPushButton#CalcDigitBtn:pressed {{
     background: {p.selected};
@@ -1007,7 +1055,7 @@ QPushButton#CalcDigitBtn:pressed {{
 QPushButton#CalcOpBtn {{
     background: {p.hover};
     color: {p.text};
-    border: 1px solid {p.border};
+    border: 1px solid transparent;
     border-radius: 6px;
     padding: 2px 0;
     font-size: 12.5px;
@@ -1016,7 +1064,6 @@ QPushButton#CalcOpBtn {{
 QPushButton#CalcOpBtn:hover {{
     background: {p.selected};
     color: {p.text_strong};
-    border-color: {p.accent};
 }}
 QPushButton#CalcOpBtn:pressed {{
     background: {p.selected};
@@ -1024,7 +1071,7 @@ QPushButton#CalcOpBtn:pressed {{
 QPushButton#CalcEqualsBtn {{
     background: {p.selected};
     color: {p.text_strong};
-    border: 1px solid {p.accent};
+    border: 1px solid transparent;
     border-radius: 6px;
     padding: 2px 0;
     font-size: 13px;
@@ -1032,7 +1079,7 @@ QPushButton#CalcEqualsBtn {{
 }}
 QPushButton#CalcEqualsBtn:hover {{
     background: {p.hover};
-    border-color: {p.text_strong};
+    border-color: {p.accent};
 }}
 QPushButton#CalcEqualsBtn:pressed {{
     background: {p.selected};

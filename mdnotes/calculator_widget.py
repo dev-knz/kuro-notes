@@ -204,6 +204,8 @@ class StudyCalculatorWidget(QWidget):
         # Cabeçalho seguindo exatamente a hierarquia de Pomodoro e Tarefas
         self.title_label = QLabel("Calculadora")
         self.title_label.setObjectName("PanelTitle")
+        self.title_label.setMinimumWidth(0)
+        self.title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.title_label.setToolTip("Recolher / expandir calculadora")
         self.title_label.installEventFilter(self)
@@ -233,6 +235,7 @@ class StudyCalculatorWidget(QWidget):
         self.scientific_toggle_btn.toggled.connect(self.set_scientific_visible)
 
         self.collapse_btn = QToolButton()
+        self.collapse_btn.setFixedSize(24, 24)
         self.collapse_btn.setIconSize(QSize(14, 14))
         self.collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -240,8 +243,8 @@ class StudyCalculatorWidget(QWidget):
 
         self._header_widget = QWidget(self)
         header = QHBoxLayout(self._header_widget)
-        header.setContentsMargins(14, 8, 10, 6)
-        header.setSpacing(3)
+        header.setContentsMargins(12, 8, 10, 6)
+        header.setSpacing(4)
         header.addWidget(self.title_label, 1)
         header.addWidget(self.bitwise_toggle_btn)
         header.addWidget(self.scientific_toggle_btn)
@@ -287,8 +290,8 @@ class StudyCalculatorWidget(QWidget):
         self.display.setObjectName("CalcDisplay")
         self.display.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.display.setPlaceholderText("0")
-        self.display.setMinimumHeight(28)
-        self.display.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.display.setMinimumSize(0, 28)
+        self.display.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.display.textEdited.connect(self._on_display_edited)
         self.display.installEventFilter(self)
 
@@ -370,7 +373,7 @@ class StudyCalculatorWidget(QWidget):
             btn = QPushButton(label, self.bitwise_row_widget)
             btn.setObjectName("CalcBitBtn")
             btn.setMinimumSize(0, 22)
-            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.clicked.connect(lambda _=False, t=token: self._on_token_clicked(t))
@@ -398,7 +401,7 @@ class StudyCalculatorWidget(QWidget):
             btn = QPushButton(label, self.scientific_row_widget)
             btn.setObjectName("CalcSciBtn")
             btn.setMinimumSize(0, 22)
-            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setToolTip(tip)
@@ -410,7 +413,7 @@ class StudyCalculatorWidget(QWidget):
         self.angle_mode_btn.setObjectName("CalcAngleBtn")
         self.angle_mode_btn.setMinimumSize(0, 22)
         self.angle_mode_btn.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding
         )
         self.angle_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.angle_mode_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -427,7 +430,7 @@ class StudyCalculatorWidget(QWidget):
             btn = QPushButton(label, self.scientific_row_widget)
             btn.setObjectName("CalcSciBtn")
             btn.setMinimumSize(0, 22)
-            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setToolTip(tip)
@@ -459,7 +462,7 @@ class StudyCalculatorWidget(QWidget):
                 btn = QPushButton(label, self.card)
                 btn.setObjectName(obj_name)
                 btn.setMinimumSize(0, 26)
-                btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+                btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 if action == "CLEAR":

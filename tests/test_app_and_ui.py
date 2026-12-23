@@ -23,6 +23,9 @@ from mdnotes.right_sidebar import (
     MODE_FOCUS,
     MODE_LONG_BREAK,
     MODE_SHORT_BREAK,
+    TOOL_CALCULATOR,
+    TOOL_POMODORO,
+    TOOL_TASKS,
     RightSidebar,
 )
 from mdnotes.sidebar import PATH_ROLE, Sidebar
@@ -458,6 +461,7 @@ class AppAndUiTests(unittest.TestCase):
         # Números de 16 e 32 bits devem aparecer inteiros nas badges BIN/HEX sem corte com '...'
         app = QApplication.instance()
         app.setStyleSheet(theme.stylesheet(theme.palette(theme.LIGHT)))
+        panel.set_active_tool(TOOL_CALCULATOR)
         panel.resize(270, 900)
         panel.show()
         app.processEvents()
@@ -491,18 +495,14 @@ class AppAndUiTests(unittest.TestCase):
         self.assertLessEqual(calc.minimumSizeHint().width(), 220)
         self.assertEqual(calc.minimumSizeHint().width(), width_before)
 
-        # QSplitter vertical entre Tarefas e Calculadora mantém histórico compacto e expande visor + botões
-        self.assertEqual(panel.sections_splitter.orientation(), Qt.Orientation.Vertical)
-        self.assertIs(panel.sections_splitter.widget(0), panel.tasks_section)
-        self.assertIs(panel.sections_splitter.widget(1), panel.calculator)
-        total_split = sum(panel.sections_splitter.sizes())
-        panel.sections_splitter.setSizes([total_split - 300, 300])
+        # Redimensionamento vertical da barra mantém histórico compacto e expande visor + botões
+        panel.resize(270, 380)
         app.processEvents()
         disp_h_before = calc.display.height()
         key_h_before = calc.keypad_buttons["7"].height()
         bit_h_before = calc.bitwise_buttons["AND"].height()
 
-        panel.sections_splitter.setSizes([100, total_split - 100])
+        panel.resize(270, 760)
         app.processEvents()
         self.assertLessEqual(calc.history_container.height(), 65)
         self.assertGreater(calc.display.height(), disp_h_before + 6)
@@ -515,12 +515,11 @@ class AppAndUiTests(unittest.TestCase):
         panel.apply_theme(theme.palette(theme.DARK))
         panel.grab()
 
-        # Recolher calculadora e validar persistência em QSettings e ajuste do splitter
+        # Recolher calculadora e validar persistência em QSettings
         calc.collapse_btn.click()
         app.processEvents()
         self.assertTrue(calc.is_collapsed)
         self.assertFalse(calc.card_wrap_widget.isVisibleTo(calc))
-        self.assertLessEqual(panel.sections_splitter.sizes()[1], 45)
 
         panel2 = self._track(RightSidebar(settings=settings))
         self.assertTrue(panel2.calculator.is_collapsed)
@@ -618,15 +617,14 @@ class AppAndUiTests(unittest.TestCase):
         calc.evaluate()
         self.assertEqual(calc.display.text(), "0")
 
-        # Expansão vertical via QSplitter também amplia botões científicos e numéricos
+        # Expansão vertical amplia botões científicos e numéricos
         app = QApplication.instance()
+        panel.set_active_tool(TOOL_CALCULATOR)
+        panel.resize(270, 420)
         panel.show()
         app.processEvents()
-        total_split = sum(panel.sections_splitter.sizes())
-        panel.sections_splitter.setSizes([total_split - 340, 340])
-        app.processEvents()
         sci_h_before = calc.scientific_buttons["sin"].height()
-        panel.sections_splitter.setSizes([100, total_split - 100])
+        panel.resize(270, 780)
         app.processEvents()
         self.assertLessEqual(calc.history_container.height(), 65)
         self.assertGreater(calc.scientific_buttons["sin"].height(), sci_h_before + 4)
@@ -648,6 +646,93 @@ class AppAndUiTests(unittest.TestCase):
         panel2.calculator.scientific_toggle_btn.click()
         self.assertEqual(panel2.calculator.calc_mode, "basic")
         self.assertFalse(panel2.calculator.scientific_row_widget.isVisibleTo(panel2.calculator))
+
+    def test_right_sidebar_tabs_mini_pomodoro_and_i18n_parity(self) -> None:
+        from mdnotes import i18n
+
+        settings_ini = self.root / "right_tabs.ini"
+        settings = QSettings(str(settings_ini), QSettings.Format.IniFormat)
+        panel = self._track(RightSidebar(settings=settings))
+        panel.apply_theme(theme.palette(theme.LIGHT))
+        panel.resize(panel.minimumWidth(), 700)
+        panel.show()
+        self._app.processEvents()
+
+        # 1) Padrão inicia na aba Timer (Pomodoro) e exibe apenas uma ferramenta por vez
+        self.assertEqual(panel.active_tool, TOOL_POMODORO)
+        self.assertIs(panel.tool_stack.currentWidget(), panel.pomo_page)
+        self.assertTrue(panel.tab_pomodoro_btn.isChecked())
+        self.assertFalse(panel.pomo_mini_bar.isVisible())
+        self.assertEqual(panel.calculator.calc_mode, "basic")
+
+        # 2) Alternância entre as 3 abas e persistência em QSettings
+        panel.tab_tasks_btn.click()
+        self.assertEqual(panel.active_tool, TOOL_TASKS)
+        self.assertIs(panel.tool_stack.currentWidget(), panel.tasks_section)
+        self.assertTrue(panel.tab_tasks_btn.isChecked())
+        self.assertFalse(panel.pomo_mini_bar.isVisible())
+
+        panel.tab_calc_btn.click()
+        self.assertEqual(panel.active_tool, TOOL_CALCULATOR)
+        self.assertIs(panel.tool_stack.currentWidget(), panel.calc_page)
+        self.assertTrue(panel.tab_calc_btn.isChecked())
+        self.assertFalse(panel.pomo_mini_bar.isVisible())
+
+        panel2 = self._track(RightSidebar(settings=settings))
+        self.assertEqual(panel2.active_tool, TOOL_CALCULATOR)
+        self.assertIs(panel2.tool_stack.currentWidget(), panel2.calc_page)
+
+        # 3) Abertura direta em Tarefas via focus_task_input (usado por Ctrl+Shift+T)
+        panel.focus_task_input()
+        self.assertEqual(panel.active_tool, TOOL_TASKS)
+        self.assertIs(panel.tool_stack.currentWidget(), panel.tasks_section)
+
+        # 4) Faixa compacta de 1 linha aparece quando Pomodoro está ativo em outra aba
+        panel.set_active_tool(TOOL_POMODORO)
+        panel.start_pomodoro()
+        self.assertFalse(panel.pomo_mini_bar.isVisible())
+
+        panel.set_active_tool(TOOL_TASKS)
+        self._app.processEvents()
+        self.assertTrue(panel.pomo_mini_bar.isVisible())
+        self.assertEqual(panel.pomo_mini_time_label.text(), panel.format_remaining_time())
+
+        # Pausar e retomar pela faixa compacta sem voltar para a aba Timer
+        panel.pomo_mini_toggle_btn.click()
+        self.assertFalse(panel.is_pomodoro_running)
+        self.assertEqual(panel.active_tool, TOOL_TASKS)
+
+        panel.pomo_mini_toggle_btn.click()
+        self.assertTrue(panel.is_pomodoro_running)
+        self.assertTrue(panel.pomo_mini_bar.isVisible())
+
+        # Voltar para a aba Timer oculta a faixa compacta
+        panel.set_active_tool(TOOL_POMODORO)
+        self.assertFalse(panel.pomo_mini_bar.isVisible())
+        panel.reset_pomodoro()
+
+        # 5) Sem clipping horizontal na largura mínima nas 3 abas
+        for tool_key in (TOOL_POMODORO, TOOL_TASKS, TOOL_CALCULATOR):
+            panel.set_active_tool(tool_key)
+            self._app.processEvents()
+            self.assertLessEqual(
+                panel.collapse_sidebar_btn.geometry().right(),
+                panel.width(),
+            )
+
+        # 6) Paridade de i18n para as novas chaves em en e pt_BR
+        for key in (
+            "right_sidebar.tab.timer",
+            "right_sidebar.tab.timer_tooltip",
+            "right_sidebar.tab.tasks",
+            "right_sidebar.tab.tasks_tooltip",
+            "right_sidebar.tab.calc",
+            "right_sidebar.tab.calc_tooltip",
+        ):
+            self.assertIn(key, i18n.TRANSLATIONS["en"])
+            self.assertIn(key, i18n.TRANSLATIONS["pt_BR"])
+            self.assertTrue(i18n.TRANSLATIONS["en"][key])
+            self.assertTrue(i18n.TRANSLATIONS["pt_BR"][key])
 
     def test_cli_version_flags(self) -> None:
         expected = f"{__app_name__} {__version__}"

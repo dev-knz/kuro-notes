@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSizePolicy,
-    QSplitter,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -34,6 +34,11 @@ from .tasks import TaskStore, format_day_heading, format_short_date_badge, parse
 from .theme import DARK, Palette, create_mono_font
 
 TASK_ID_ROLE = Qt.ItemDataRole.UserRole
+
+TOOL_POMODORO = "pomodoro"
+TOOL_TASKS = "tasks"
+TOOL_CALCULATOR = "calculator"
+RIGHT_SIDEBAR_TOOL_KEY = "ui/right_sidebar_tool"
 
 MODE_FOCUS = "focus"
 MODE_SHORT_BREAK = "short_break"
@@ -80,7 +85,7 @@ class _PomodoroRingDial(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setFixedSize(156, 156)
+        self.setFixedSize(136, 136)
         self._progress: float = 0.0
         self._running: bool = False
         self._mode: str = MODE_FOCUS
@@ -88,7 +93,7 @@ class _PomodoroRingDial(QWidget):
         self._palette: Palette | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 34, 20, 38)
+        layout.setContentsMargins(16, 28, 16, 32)
         layout.setSpacing(1)
         layout.addStretch(1)
         layout.addWidget(status_label, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -119,7 +124,7 @@ class _PomodoroRingDial(QWidget):
         h = float(self.height())
         cx = w / 2.0
         cy = h / 2.0
-        radius = min(w, h) / 2.0 - 9.0
+        radius = min(w, h) / 2.0 - 8.0
         rect = QRectF(cx - radius, cy - radius, radius * 2.0, radius * 2.0)
 
         track_hex = self._palette.hover if self._palette else "#ecebe8"
@@ -128,13 +133,13 @@ class _PomodoroRingDial(QWidget):
 
         # Halo interno sutil
         inner_bg = QColor(track_hex)
-        inner_bg.setAlpha(75)
+        inner_bg.setAlpha(55)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(inner_bg)
-        painter.drawEllipse(QPointF(cx, cy), radius - 5.0, radius - 5.0)
+        painter.drawEllipse(QPointF(cx, cy), radius - 4.0, radius - 4.0)
 
         # Trilho circular
-        track_pen = QPen(QColor(border_hex), 5.5)
+        track_pen = QPen(QColor(border_hex), 4.5)
         track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(track_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -145,16 +150,16 @@ class _PomodoroRingDial(QWidget):
         if not self._running and self._progress <= 0.0:
             # No estado inicial em repouso, desenha um anel translúcido suave + marcador no topo
             idle_color = QColor(accent_color)
-            idle_color.setAlpha(55)
-            idle_pen = QPen(idle_color, 5.5)
+            idle_color.setAlpha(50)
+            idle_pen = QPen(idle_color, 4.5)
             painter.setPen(idle_pen)
             painter.drawEllipse(rect)
 
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(accent_color)
-            painter.drawEllipse(QPointF(cx, cy - radius), 3.2, 3.2)
+            painter.drawEllipse(QPointF(cx, cy - radius), 2.8, 2.8)
         else:
-            arc_pen = QPen(accent_color, 5.5)
+            arc_pen = QPen(accent_color, 4.5)
             arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(arc_pen)
             span_deg = max(4.0, self._progress * 360.0)
@@ -167,9 +172,9 @@ class _PomodoroRingDial(QWidget):
         else:
             filled_dots = self._completed_cycles % 4
 
-        dot_spacing = 12.0
+        dot_spacing = 10.0
         start_x = cx - (dot_spacing * (dots_total - 1)) / 2.0
-        dot_y = cy + 37.0
+        dot_y = cy + 31.0
 
         for i in range(dots_total):
             dx = start_x + i * dot_spacing
@@ -177,17 +182,17 @@ class _PomodoroRingDial(QWidget):
             if i < filled_dots:
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(accent_color)
-                painter.drawEllipse(QPointF(dx, dot_y), 3.3, 3.3)
+                painter.drawEllipse(QPointF(dx, dot_y), 3.0, 3.0)
             elif is_active_dot:
-                active_pen = QPen(accent_color, 1.5)
+                active_pen = QPen(accent_color, 1.4)
                 painter.setPen(active_pen)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawEllipse(QPointF(dx, dot_y), 3.3, 3.3)
+                painter.drawEllipse(QPointF(dx, dot_y), 3.0, 3.0)
             else:
                 empty_color = QColor(border_hex)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(empty_color)
-                painter.drawEllipse(QPointF(dx, dot_y), 2.8, 2.8)
+                painter.drawEllipse(QPointF(dx, dot_y), 2.5, 2.5)
 
         painter.end()
 
@@ -320,12 +325,13 @@ _TaskRowWidget = TaskRowWidget
 
 
 class RightSidebar(QFrame):
-    """Painel lateral direito com Timer Pomodoro circular e Lista de Tarefas."""
+    """Painel lateral direito com abas compactas para Pomodoro, Tarefas e Calculadora."""
 
     pomodoroPhaseFinished = Signal(str, int)  # (modo_encerrado, ciclos_concluidos)
     pomodoroTick = Signal(str, int, bool)     # (modo_atual, segundos_restantes, rodando)
     pomodoroCollapsedChanged = Signal(bool)
     pomodoroSoundEnabledChanged = Signal(bool)
+    activeToolChanged = Signal(str)           # TOOL_POMODORO | TOOL_TASKS | TOOL_CALCULATOR
     collapseSidebarRequested = Signal()
     tasksChanged = Signal()
     openDateInCalendarRequested = Signal(str)  # data ISO 'YYYY-MM-DD'
@@ -340,7 +346,7 @@ class RightSidebar(QFrame):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("RightSidebar")
-        self.setMinimumWidth(240)
+        self.setMinimumWidth(264)
         self._settings = settings if settings is not None else QSettings()
         self._palette: Palette | None = None
         self._pending_select_id: str | None = None
@@ -364,6 +370,15 @@ class RightSidebar(QFrame):
             chime_player if chime_player is not None else PomodoroChimePlayer(self)
         )
 
+        raw_tool = str(
+            self._settings.value(RIGHT_SIDEBAR_TOOL_KEY, TOOL_POMODORO, str) or TOOL_POMODORO
+        ).lower()
+        self._active_tool: str = (
+            raw_tool
+            if raw_tool in (TOOL_POMODORO, TOOL_TASKS, TOOL_CALCULATOR)
+            else TOOL_POMODORO
+        )
+
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._on_tick)
@@ -375,61 +390,48 @@ class RightSidebar(QFrame):
             else TaskStore(settings=self._settings)
         )
         self._task_store.subscribe(self._on_store_tasks_changed)
-        self._saved_calc_height: int = max(
-            0, int(self._settings.value("rightSidebarCalcHeight", 0))
-        )
-        self._splitter_initialized: bool = False
 
         self._build_ui()
         self._apply_pomodoro_collapsed_state(save=False)
         self._update_sound_button_ui()
+        self.set_active_tool(self._active_tool, persist=False)
         self.retranslate_ui()
         self._rebuild_tasks_ui()
-        self._apply_initial_splitter_sizes()
 
     # ------------------------------------------------------------------ #
     # Construção da interface                                            #
     # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
-        # ---- Seção 1: Pomodoro ----
-        self.pomo_title = QLabel("Pomodoro")
-        self.pomo_title.setObjectName("PanelTitle")
-        self.pomo_title.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        self.pomo_title.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.pomo_title.setToolTip("Recolher / expandir Pomodoro")
-        self.pomo_title.installEventFilter(self)
+        # ---- Barra superior compacta de abas (Timer | Tarefas | Calc) + recolher ----
+        self.tool_tab_bar = QFrame(self)
+        self.tool_tab_bar.setObjectName("RightToolTabBar")
+        self.tool_tab_bar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
-        self.cycle_badge = QLabel("0 ciclos")
-        self.cycle_badge.setObjectName("PanelBadge")
-        self.cycle_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        self.cycle_badge.setToolTip("Ciclos de foco concluídos")
+        self.tab_pomodoro_btn = QPushButton("Timer", self.tool_tab_bar)
+        self.tab_tasks_btn = QPushButton("Tarefas", self.tool_tab_bar)
+        self.tab_calc_btn = QPushButton("Calc", self.tool_tab_bar)
+        self._tool_buttons: dict[str, QPushButton] = {
+            TOOL_POMODORO: self.tab_pomodoro_btn,
+            TOOL_TASKS: self.tab_tasks_btn,
+            TOOL_CALCULATOR: self.tab_calc_btn,
+        }
+        tab_bar_layout = QHBoxLayout(self.tool_tab_bar)
+        tab_bar_layout.setContentsMargins(2, 2, 2, 2)
+        tab_bar_layout.setSpacing(2)
+        for tool_key, btn in self._tool_buttons.items():
+            btn.setObjectName("RightToolTabBtn")
+            btn.setCheckable(True)
+            btn.setFixedHeight(26)
+            btn.setMinimumWidth(0)
+            btn.setIconSize(QSize(13, 13))
+            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda _=False, t=tool_key: self.set_active_tool(t))
+            tab_bar_layout.addWidget(btn, 1)
 
-        self.sound_toggle_btn = QToolButton()
-        self.sound_toggle_btn.setObjectName("PomodoroSoundBtn")
-        self.sound_toggle_btn.setFixedSize(24, 24)
-        self.sound_toggle_btn.setIconSize(QSize(13, 13))
-        self.sound_toggle_btn.setCheckable(True)
-        self.sound_toggle_btn.setChecked(self._sound_enabled)
-        self.sound_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.sound_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.sound_toggle_btn.clicked.connect(self.toggle_pomodoro_sound)
-
-        self.reset_cycles_btn = QToolButton()
-        self.reset_cycles_btn.setFixedSize(24, 24)
-        self.reset_cycles_btn.setIconSize(QSize(13, 13))
-        self.reset_cycles_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.reset_cycles_btn.setToolTip("Zerar contador de ciclos")
-        self.reset_cycles_btn.clicked.connect(self.reset_pomodoro_cycles)
-
-        self.pomo_collapse_btn = QToolButton()
-        self.pomo_collapse_btn.setObjectName("PomodoroCollapseBtn")
-        self.pomo_collapse_btn.setFixedSize(24, 24)
-        self.pomo_collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.pomo_collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.pomo_collapse_btn.clicked.connect(self.toggle_pomodoro_collapsed)
-
-        self.collapse_sidebar_btn = QToolButton()
+        self.collapse_sidebar_btn = QToolButton(self)
         self.collapse_sidebar_btn.setObjectName("RightSidebarCollapseBtn")
         self.collapse_sidebar_btn.setIconSize(QSize(15, 15))
         self.collapse_sidebar_btn.setFixedSize(24, 24)
@@ -440,32 +442,108 @@ class RightSidebar(QFrame):
         )
         self.collapse_sidebar_btn.clicked.connect(self.collapseSidebarRequested.emit)
 
+        top_bar = QHBoxLayout()
+        top_bar.setContentsMargins(10, 8, 8, 8)
+        top_bar.setSpacing(6)
+        top_bar.addWidget(self.tool_tab_bar, 1)
+        top_bar.addWidget(self.collapse_sidebar_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        top_divider = QFrame(self)
+        top_divider.setObjectName("SidebarDivider")
+
+        # ---- Faixa discreta de 1 linha quando o Pomodoro está ativo em outra aba ----
+        self.pomo_mini_bar = QFrame(self)
+        self.pomo_mini_bar.setObjectName("PomodoroMiniBar")
+        self.pomo_mini_bar.setFixedHeight(30)
+
+        self.pomo_mini_mode_label = QLabel("Foco", self.pomo_mini_bar)
+        self.pomo_mini_mode_label.setObjectName("PomodoroMiniMode")
+        self.pomo_mini_mode_label.setMinimumWidth(0)
+
+        self.pomo_mini_time_label = QLabel("25:00", self.pomo_mini_bar)
+        self.pomo_mini_time_label.setObjectName("PomodoroMiniTime")
+        self.pomo_mini_time_label.setFont(create_mono_font(pixel_size=12, weight=QFont.Weight.DemiBold))
+
+        self.pomo_mini_toggle_btn = QToolButton(self.pomo_mini_bar)
+        self.pomo_mini_toggle_btn.setObjectName("PomodoroMiniBtn")
+        self.pomo_mini_toggle_btn.setFixedSize(22, 22)
+        self.pomo_mini_toggle_btn.setIconSize(QSize(12, 12))
+        self.pomo_mini_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pomo_mini_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.pomo_mini_toggle_btn.clicked.connect(self.toggle_pomodoro)
+
+        mini_layout = QHBoxLayout(self.pomo_mini_bar)
+        mini_layout.setContentsMargins(10, 0, 8, 0)
+        mini_layout.setSpacing(6)
+        mini_layout.addWidget(self.pomo_mini_mode_label)
+        mini_layout.addWidget(self.pomo_mini_time_label)
+        mini_layout.addStretch(1)
+        mini_layout.addWidget(self.pomo_mini_toggle_btn)
+        self.pomo_mini_bar.hide()
+
+        # ---- Página 1: Pomodoro ----
+        self.pomo_page = QWidget(self)
+        self.pomo_title = QLabel("Pomodoro", self.pomo_page)
+        self.pomo_title.setObjectName("PanelTitle")
+        self.pomo_title.setMinimumWidth(0)
+        self.pomo_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.pomo_title.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pomo_title.setToolTip("Recolher / expandir Pomodoro")
+        self.pomo_title.installEventFilter(self)
+
+        self.cycle_badge = QLabel("0 ciclos", self.pomo_page)
+        self.cycle_badge.setObjectName("PanelBadge")
+        self.cycle_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        self.cycle_badge.setToolTip("Ciclos de foco concluídos")
+
+        self.sound_toggle_btn = QToolButton(self.pomo_page)
+        self.sound_toggle_btn.setObjectName("PomodoroSoundBtn")
+        self.sound_toggle_btn.setFixedSize(24, 24)
+        self.sound_toggle_btn.setIconSize(QSize(13, 13))
+        self.sound_toggle_btn.setCheckable(True)
+        self.sound_toggle_btn.setChecked(self._sound_enabled)
+        self.sound_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sound_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.sound_toggle_btn.clicked.connect(self.toggle_pomodoro_sound)
+
+        self.reset_cycles_btn = QToolButton(self.pomo_page)
+        self.reset_cycles_btn.setFixedSize(24, 24)
+        self.reset_cycles_btn.setIconSize(QSize(13, 13))
+        self.reset_cycles_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reset_cycles_btn.setToolTip("Zerar contador de ciclos")
+        self.reset_cycles_btn.clicked.connect(self.reset_pomodoro_cycles)
+
+        self.pomo_collapse_btn = QToolButton(self.pomo_page)
+        self.pomo_collapse_btn.setObjectName("PomodoroCollapseBtn")
+        self.pomo_collapse_btn.setFixedSize(24, 24)
+        self.pomo_collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pomo_collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.pomo_collapse_btn.clicked.connect(self.toggle_pomodoro_collapsed)
+
         pomo_actions = QHBoxLayout()
         pomo_actions.setContentsMargins(0, 0, 0, 0)
         pomo_actions.setSpacing(2)
         pomo_actions.addWidget(self.sound_toggle_btn)
         pomo_actions.addWidget(self.reset_cycles_btn)
         pomo_actions.addWidget(self.pomo_collapse_btn)
-        pomo_actions.addWidget(self.collapse_sidebar_btn)
 
         pomo_header = QHBoxLayout()
-        pomo_header.setContentsMargins(12, 10, 8, 6)
+        pomo_header.setContentsMargins(12, 8, 10, 6)
         pomo_header.setSpacing(6)
-        pomo_header.addWidget(self.pomo_title)
-        pomo_header.addStretch(1)
+        pomo_header.addWidget(self.pomo_title, 1)
         pomo_header.addWidget(self.cycle_badge)
         pomo_header.addLayout(pomo_actions)
 
         # Cartão principal do Pomodoro
-        self.pomo_card = QFrame()
+        self.pomo_card = QFrame(self.pomo_page)
         self.pomo_card.setObjectName("PomodoroCard")
 
         # Barra segmentada de modo (Foco | Pausa | Longa) dentro do cartão
-        self.mode_bar = QFrame()
+        self.mode_bar = QFrame(self.pomo_card)
         self.mode_bar.setObjectName("PomodoroModeBar")
-        self.focus_mode_btn = QPushButton("Foco")
-        self.short_break_btn = QPushButton("Pausa")
-        self.long_break_btn = QPushButton("Longa")
+        self.focus_mode_btn = QPushButton("Foco", self.mode_bar)
+        self.short_break_btn = QPushButton("Pausa", self.mode_bar)
+        self.long_break_btn = QPushButton("Longa", self.mode_bar)
         self._mode_buttons: dict[str, QPushButton] = {
             MODE_FOCUS: self.focus_mode_btn,
             MODE_SHORT_BREAK: self.short_break_btn,
@@ -477,12 +555,14 @@ class RightSidebar(QFrame):
         for mode_key, btn in self._mode_buttons.items():
             btn.setObjectName("PomodoroModeBtn")
             btn.setCheckable(True)
+            btn.setMinimumWidth(0)
+            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _=False, m=mode_key: self.set_pomodoro_mode(m))
             mode_bar_layout.addWidget(btn, 1)
 
         # Mostrador circular com botões laterais -1m / +1m
-        self.minus_min_btn = QToolButton()
+        self.minus_min_btn = QToolButton(self.pomo_card)
         self.minus_min_btn.setObjectName("PomodoroAdjustBtn")
         self.minus_min_btn.setFixedSize(26, 26)
         self.minus_min_btn.setIconSize(QSize(13, 13))
@@ -490,14 +570,14 @@ class RightSidebar(QFrame):
         self.minus_min_btn.setToolTip("Diminuir 1 minuto")
         self.minus_min_btn.clicked.connect(lambda: self.adjust_pomodoro_minutes(-1))
 
-        self.status_label = QLabel("Pronto para focar")
+        self.status_label = QLabel("Pronto para focar", self.pomo_card)
         self.status_label.setObjectName("PomodoroStatus")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.time_label = QLabel("25:00")
+        self.time_label = QLabel("25:00", self.pomo_card)
         self.time_label.setObjectName("PomodoroTime")
         self.time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.time_label.setFont(create_mono_font(pixel_size=28, weight=QFont.Weight.Bold))
+        self.time_label.setFont(create_mono_font(pixel_size=24, weight=QFont.Weight.Bold))
 
         self.dial = _PomodoroRingDial(
             time_label=self.time_label,
@@ -505,7 +585,7 @@ class RightSidebar(QFrame):
             parent=self.pomo_card,
         )
 
-        self.plus_min_btn = QToolButton()
+        self.plus_min_btn = QToolButton(self.pomo_card)
         self.plus_min_btn.setObjectName("PomodoroAdjustBtn")
         self.plus_min_btn.setFixedSize(26, 26)
         self.plus_min_btn.setIconSize(QSize(13, 13))
@@ -515,7 +595,7 @@ class RightSidebar(QFrame):
 
         dial_row = QHBoxLayout()
         dial_row.setContentsMargins(0, 2, 0, 2)
-        dial_row.setSpacing(4)
+        dial_row.setSpacing(6)
         dial_row.addStretch(1)
         dial_row.addWidget(self.minus_min_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         dial_row.addWidget(self.dial, 0, Qt.AlignmentFlag.AlignCenter)
@@ -531,7 +611,7 @@ class RightSidebar(QFrame):
         self.progress_bar.hide()
 
         # Controles inferiores: Reiniciar | Iniciar/Pausar | Pular
-        self.reset_btn = QToolButton()
+        self.reset_btn = QToolButton(self.pomo_card)
         self.reset_btn.setObjectName("PomodoroIconBtn")
         self.reset_btn.setFixedSize(30, 30)
         self.reset_btn.setIconSize(QSize(14, 14))
@@ -539,14 +619,15 @@ class RightSidebar(QFrame):
         self.reset_btn.setToolTip("Reiniciar timer")
         self.reset_btn.clicked.connect(self.reset_pomodoro)
 
-        self.start_pause_btn = QPushButton("Iniciar")
+        self.start_pause_btn = QPushButton("Iniciar", self.pomo_card)
         self.start_pause_btn.setObjectName("PomodoroPrimaryBtn")
         self.start_pause_btn.setFixedHeight(30)
+        self.start_pause_btn.setMinimumWidth(0)
         self.start_pause_btn.setIconSize(QSize(13, 13))
         self.start_pause_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.start_pause_btn.clicked.connect(self.toggle_pomodoro)
 
-        self.skip_btn = QToolButton()
+        self.skip_btn = QToolButton(self.pomo_card)
         self.skip_btn.setObjectName("PomodoroIconBtn")
         self.skip_btn.setFixedSize(30, 30)
         self.skip_btn.setIconSize(QSize(14, 14))
@@ -555,7 +636,7 @@ class RightSidebar(QFrame):
         self.skip_btn.clicked.connect(self.skip_pomodoro_phase)
 
         controls_row = QHBoxLayout()
-        controls_row.setContentsMargins(4, 0, 4, 2)
+        controls_row.setContentsMargins(2, 0, 2, 2)
         controls_row.setSpacing(8)
         controls_row.addWidget(self.reset_btn)
         controls_row.addWidget(self.start_pause_btn, 1)
@@ -568,42 +649,51 @@ class RightSidebar(QFrame):
         card_layout.addLayout(dial_row)
         card_layout.addLayout(controls_row)
 
-        self.pomo_body = QWidget(self)
+        self.pomo_body = QWidget(self.pomo_page)
         card_wrap = QHBoxLayout(self.pomo_body)
         card_wrap.setContentsMargins(10, 0, 10, 12)
         card_wrap.addWidget(self.pomo_card)
 
-        # ---- Divisor ----
-        divider = QFrame()
-        divider.setObjectName("SidebarDivider")
+        pomo_page_layout = QVBoxLayout(self.pomo_page)
+        pomo_page_layout.setContentsMargins(0, 0, 0, 0)
+        pomo_page_layout.setSpacing(0)
+        pomo_page_layout.addLayout(pomo_header)
+        pomo_page_layout.addWidget(self.pomo_body)
+        pomo_page_layout.addStretch(1)
 
-        # ---- Seção 2: Lista de Tarefas ----
-        self.tasks_title = QLabel("Tarefas")
+        # ---- Página 2: Lista de Tarefas ----
+        self.tasks_section = QWidget(self)
+        self.tasks_title = QLabel("Tarefas", self.tasks_section)
         self.tasks_title.setObjectName("PanelTitle")
+        self.tasks_title.setMinimumWidth(0)
+        self.tasks_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
-        self.tasks_badge = QLabel("0/0")
+        self.tasks_badge = QLabel("0/0", self.tasks_section)
         self.tasks_badge.setObjectName("PanelBadge")
         self.tasks_badge.setToolTip("Tarefas concluídas / total")
 
-        self.clear_done_btn = QToolButton()
+        self.clear_done_btn = QToolButton(self.tasks_section)
+        self.clear_done_btn.setFixedSize(24, 24)
         self.clear_done_btn.setIconSize(QSize(14, 14))
         self.clear_done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_done_btn.setToolTip("Limpar tarefas concluídas")
         self.clear_done_btn.clicked.connect(self.clear_completed_tasks)
 
         tasks_header = QHBoxLayout()
-        tasks_header.setContentsMargins(14, 10, 10, 6)
-        tasks_header.setSpacing(4)
+        tasks_header.setContentsMargins(12, 8, 10, 6)
+        tasks_header.setSpacing(6)
         tasks_header.addWidget(self.tasks_title, 1)
         tasks_header.addWidget(self.tasks_badge)
         tasks_header.addWidget(self.clear_done_btn)
 
-        self.task_input = QLineEdit()
+        self.task_input = QLineEdit(self.tasks_section)
         self.task_input.setObjectName("TaskInput")
+        self.task_input.setMinimumWidth(0)
         self.task_input.setPlaceholderText("Nova tarefa…  (Enter)")
         self.task_input.returnPressed.connect(self._on_add_task_submitted)
 
-        self.add_task_btn = QToolButton()
+        self.add_task_btn = QToolButton(self.tasks_section)
+        self.add_task_btn.setFixedSize(26, 26)
         self.add_task_btn.setIconSize(QSize(15, 15))
         self.add_task_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_task_btn.setToolTip("Adicionar tarefa")
@@ -615,7 +705,7 @@ class RightSidebar(QFrame):
         input_row.addWidget(self.task_input, 1)
         input_row.addWidget(self.add_task_btn)
 
-        self.task_list = QListWidget()
+        self.task_list = QListWidget(self.tasks_section)
         self.task_list.setObjectName("TaskList")
         self.task_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.task_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -624,12 +714,10 @@ class RightSidebar(QFrame):
         self.task_list.customContextMenuRequested.connect(self._show_task_context_menu)
         self.task_list.installEventFilter(self)
 
-        self.empty_tasks_label = QLabel("Nenhuma tarefa adicionada")
+        self.empty_tasks_label = QLabel("Nenhuma tarefa adicionada", self.tasks_section)
         self.empty_tasks_label.setObjectName("EmptyListLabel")
         self.empty_tasks_label.hide()
 
-        self.tasks_section = QWidget(self)
-        self.tasks_section.setMinimumHeight(96)
         tasks_section_layout = QVBoxLayout(self.tasks_section)
         tasks_section_layout.setContentsMargins(0, 0, 0, 0)
         tasks_section_layout.setSpacing(0)
@@ -638,83 +726,70 @@ class RightSidebar(QFrame):
         tasks_section_layout.addWidget(self.empty_tasks_label)
         tasks_section_layout.addWidget(self.task_list, 1)
 
-        # ---- Seção 3: Mini Calculadora de Estudos ----
-        self.calculator = StudyCalculatorWidget(settings=self._settings, parent=self)
+        # ---- Página 3: Mini Calculadora de Estudos ----
+        self.calc_page = QWidget(self)
+        self.calculator = StudyCalculatorWidget(settings=self._settings, parent=self.calc_page)
+        calc_page_layout = QVBoxLayout(self.calc_page)
+        calc_page_layout.setContentsMargins(0, 0, 0, 0)
+        calc_page_layout.setSpacing(0)
+        calc_page_layout.addWidget(self.calculator, 1)
 
-        # ---- Divisor vertical redimensionável entre Tarefas e Calculadora ----
-        self.sections_splitter = QSplitter(Qt.Orientation.Vertical, self)
-        self.sections_splitter.setObjectName("RightSidebarSplitter")
-        self.sections_splitter.setHandleWidth(5)
-        self.sections_splitter.setChildrenCollapsible(False)
-        self.sections_splitter.addWidget(self.tasks_section)
-        self.sections_splitter.addWidget(self.calculator)
-        self.sections_splitter.setStretchFactor(0, 1)
-        self.sections_splitter.setStretchFactor(1, 0)
-        self.sections_splitter.splitterMoved.connect(self._on_sections_splitter_moved)
-        self.calculator.collapsedChanged.connect(self._on_calculator_collapsed_changed)
+        # ---- Stack de ferramentas (exibe apenas uma por vez) ----
+        self.tool_stack = QStackedWidget(self)
+        self.tool_stack.addWidget(self.pomo_page)
+        self.tool_stack.addWidget(self.tasks_section)
+        self.tool_stack.addWidget(self.calc_page)
+        self._tool_pages: dict[str, QWidget] = {
+            TOOL_POMODORO: self.pomo_page,
+            TOOL_TASKS: self.tasks_section,
+            TOOL_CALCULATOR: self.calc_page,
+        }
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addLayout(pomo_header)
-        layout.addWidget(self.pomo_body)
-        layout.addWidget(divider)
-        layout.addWidget(self.sections_splitter, 1)
+        layout.addLayout(top_bar)
+        layout.addWidget(top_divider)
+        layout.addWidget(self.pomo_mini_bar)
+        layout.addWidget(self.tool_stack, 1)
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        if not self._splitter_initialized:
-            self._splitter_initialized = True
-            self._apply_initial_splitter_sizes()
+    @property
+    def active_tool(self) -> str:
+        return self._active_tool
 
-    def _apply_initial_splitter_sizes(self) -> None:
-        total = self.sections_splitter.height()
-        if total <= 0:
-            total = max(360, self.height() - 280)
-        if self.calculator.is_collapsed:
-            calc_h = self.calculator.maximumHeight()
-        else:
-            min_calc_h = max(1, self.calculator.sizeHint().height())
-            calc_h = (
-                max(min_calc_h, self._saved_calc_height)
-                if self._saved_calc_height > 0
-                else min_calc_h
-            )
-            max_calc_h = max(min_calc_h, total - self.tasks_section.minimumHeight())
-            calc_h = min(calc_h, max_calc_h)
-        tasks_h = max(self.tasks_section.minimumHeight(), total - calc_h)
-        self.sections_splitter.setSizes([tasks_h, calc_h])
-
-    def _on_sections_splitter_moved(self, _pos: int, _index: int) -> None:
-        if self.calculator.is_collapsed:
+    def set_active_tool(self, tool: str, *, persist: bool = True) -> None:
+        if tool not in self._tool_pages:
             return
-        sizes = self.sections_splitter.sizes()
-        if len(sizes) >= 2 and sizes[1] > 0:
-            self._saved_calc_height = sizes[1]
-            self._settings.setValue("rightSidebarCalcHeight", self._saved_calc_height)
+        changed = tool != self._active_tool
+        self._active_tool = tool
+        self.tool_stack.setCurrentWidget(self._tool_pages[tool])
+        for key, btn in self._tool_buttons.items():
+            btn.blockSignals(True)
+            btn.setChecked(key == tool)
+            btn.blockSignals(False)
+        if persist:
+            self._settings.setValue(RIGHT_SIDEBAR_TOOL_KEY, tool)
+        self._update_pomo_mini_bar()
+        if changed:
+            self.activeToolChanged.emit(tool)
 
-    def _on_calculator_collapsed_changed(self, collapsed: bool) -> None:
-        sizes = self.sections_splitter.sizes()
-        total = sum(sizes) if sum(sizes) > 0 else self.sections_splitter.height()
-        if total <= 0:
-            total = max(360, self.height() - 280)
-        if collapsed:
-            if len(sizes) >= 2 and sizes[1] > self.calculator.maximumHeight() + 10:
-                self._saved_calc_height = sizes[1]
-                self._settings.setValue("rightSidebarCalcHeight", self._saved_calc_height)
-            calc_h = self.calculator.maximumHeight()
-            self.sections_splitter.setSizes([max(1, total - calc_h), calc_h])
-        else:
-            min_calc_h = max(1, self.calculator.sizeHint().height())
-            target_h = (
-                max(min_calc_h, self._saved_calc_height)
-                if self._saved_calc_height > 0
-                else min_calc_h
-            )
-            max_calc_h = max(min_calc_h, total - self.tasks_section.minimumHeight())
-            target_h = min(target_h, max_calc_h)
-            tasks_h = max(self.tasks_section.minimumHeight(), total - target_h)
-            self.sections_splitter.setSizes([tasks_h, target_h])
+    def _update_pomo_mini_bar(self) -> None:
+        is_paused_midway = 0 < self._remaining_seconds < self._total_seconds
+        show_mini = self._active_tool != TOOL_POMODORO and (self._running or is_paused_midway)
+        self.pomo_mini_bar.setVisible(show_mini)
+        mode_key = {
+            MODE_FOCUS: "pomodoro.mode.focus",
+            MODE_SHORT_BREAK: "pomodoro.mode.short_break",
+            MODE_LONG_BREAK: "pomodoro.mode.long_break",
+        }.get(self._mode, "pomodoro.mode.focus")
+        self.pomo_mini_mode_label.setText(i18n.tr(mode_key))
+        self.pomo_mini_time_label.setText(self.format_remaining_time())
+        accent = mode_accent_color(self._mode, self._palette)
+        icon_name = "pause" if self._running else "play"
+        self.pomo_mini_toggle_btn.setIcon(icons.icon(icon_name, accent, size=12))
+        self.pomo_mini_toggle_btn.setToolTip(
+            i18n.tr("pomodoro.btn.pause") if self._running else i18n.tr("pomodoro.btn.resume")
+        )
 
     # ------------------------------------------------------------------ #
     # Lógica do Timer Pomodoro                                           #
@@ -939,6 +1014,12 @@ class RightSidebar(QFrame):
         self.pomodoroTick.emit(self._mode, self._remaining_seconds, self._running)
 
     def retranslate_ui(self) -> None:
+        self.tab_pomodoro_btn.setText(i18n.tr("right_sidebar.tab.timer"))
+        self.tab_pomodoro_btn.setToolTip(i18n.tr("right_sidebar.tab.timer_tooltip"))
+        self.tab_tasks_btn.setText(i18n.tr("right_sidebar.tab.tasks"))
+        self.tab_tasks_btn.setToolTip(i18n.tr("right_sidebar.tab.tasks_tooltip"))
+        self.tab_calc_btn.setText(i18n.tr("right_sidebar.tab.calc"))
+        self.tab_calc_btn.setToolTip(i18n.tr("right_sidebar.tab.calc_tooltip"))
         self.pomo_title.setText(i18n.tr("pomodoro.title"))
         self.focus_mode_btn.setText(i18n.tr("pomodoro.mode.focus"))
         self.short_break_btn.setText(i18n.tr("pomodoro.mode.short_break"))
@@ -1001,6 +1082,7 @@ class RightSidebar(QFrame):
                 self.status_label.setText(i18n.tr("pomodoro.mode_label.short_break"))
             else:
                 self.status_label.setText(i18n.tr("pomodoro.mode_label.long_break"))
+        self._update_pomo_mini_bar()
 
     # ------------------------------------------------------------------ #
     # Lógica da Lista de Tarefas                                         #
@@ -1015,6 +1097,7 @@ class RightSidebar(QFrame):
         return self._task_store.tasks()
 
     def focus_task_input(self) -> None:
+        self.set_active_tool(TOOL_TASKS)
         self.task_input.setFocus()
         self.task_input.selectAll()
 
@@ -1205,6 +1288,9 @@ class RightSidebar(QFrame):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self.tab_pomodoro_btn.setIcon(icons.icon("timer", p.text, size=13))
+        self.tab_tasks_btn.setIcon(icons.icon("check_square", p.text, size=13))
+        self.tab_calc_btn.setIcon(icons.icon("grid", p.text, size=13))
         self._update_sound_button_ui()
         self.reset_cycles_btn.setIcon(icons.icon("rotate_ccw", p.muted))
         self.collapse_sidebar_btn.setIcon(icons.icon("sidebar_right", p.muted))

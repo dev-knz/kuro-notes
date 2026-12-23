@@ -539,8 +539,6 @@ class SplitViewTests(unittest.TestCase):
         win.left_pane.drawing_view.canvas.setFocus()
         _draw_stroke(win.left_pane.drawing_view, 160.0)
         win.left_pane.drawing_view.flush()
-        self._app.processEvents()
-
         self.assertTrue(win._passive_sync_timer.isActive())
         win._flush_passive_sync()
         self._app.processEvents()
