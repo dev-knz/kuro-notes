@@ -332,7 +332,6 @@ class RightSidebar(QFrame):
     pomodoroCollapsedChanged = Signal(bool)
     pomodoroSoundEnabledChanged = Signal(bool)
     activeToolChanged = Signal(str)           # TOOL_POMODORO | TOOL_TASKS | TOOL_CALCULATOR
-    collapseSidebarRequested = Signal()
     tasksChanged = Signal()
     openDateInCalendarRequested = Signal(str)  # data ISO 'YYYY-MM-DD'
 
@@ -431,22 +430,10 @@ class RightSidebar(QFrame):
             btn.clicked.connect(lambda _=False, t=tool_key: self.set_active_tool(t))
             tab_bar_layout.addWidget(btn, 1)
 
-        self.collapse_sidebar_btn = QToolButton(self)
-        self.collapse_sidebar_btn.setObjectName("RightSidebarCollapseBtn")
-        self.collapse_sidebar_btn.setIconSize(QSize(15, 15))
-        self.collapse_sidebar_btn.setFixedSize(24, 24)
-        self.collapse_sidebar_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.collapse_sidebar_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.collapse_sidebar_btn.setToolTip(
-            "Recolher barra lateral direita  (Ctrl+Shift+\\ ou Ctrl+Alt+B)"
-        )
-        self.collapse_sidebar_btn.clicked.connect(self.collapseSidebarRequested.emit)
-
         top_bar = QHBoxLayout()
-        top_bar.setContentsMargins(10, 8, 8, 8)
-        top_bar.setSpacing(6)
+        top_bar.setContentsMargins(10, 8, 10, 8)
+        top_bar.setSpacing(0)
         top_bar.addWidget(self.tool_tab_bar, 1)
-        top_bar.addWidget(self.collapse_sidebar_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
         top_divider = QFrame(self)
         top_divider.setObjectName("SidebarDivider")
@@ -1297,7 +1284,6 @@ class RightSidebar(QFrame):
         self.tab_calc_btn.setIcon(icons.icon("grid", p.text, size=15))
         self._update_sound_button_ui()
         self.reset_cycles_btn.setIcon(icons.icon("rotate_ccw", p.muted))
-        self.collapse_sidebar_btn.setIcon(icons.icon("sidebar_right", p.muted))
         self.minus_min_btn.setIcon(icons.icon("minus", p.muted))
         self.plus_min_btn.setIcon(icons.icon("plus", p.muted))
         self.reset_btn.setIcon(icons.icon("rotate_ccw", p.muted))

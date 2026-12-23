@@ -724,12 +724,13 @@ class AppAndUiTests(unittest.TestCase):
         self.assertFalse(panel.pomo_mini_bar.isVisible())
         panel.reset_pomodoro()
 
-        # 5) Sem clipping horizontal na largura mínima nas 3 abas
+        # 5) Sem clipping horizontal na largura mínima nas 3 abas e sem botão redundante de fechar
+        self.assertFalse(hasattr(panel, "collapse_sidebar_btn"))
         for tool_key in (TOOL_POMODORO, TOOL_TASKS, TOOL_CALCULATOR):
             panel.set_active_tool(tool_key)
             self._app.processEvents()
             self.assertLessEqual(
-                panel.collapse_sidebar_btn.geometry().right(),
+                panel.tool_tab_bar.geometry().right(),
                 panel.width(),
             )
 
@@ -903,8 +904,8 @@ class AppAndUiTests(unittest.TestCase):
             win = self._track(window_mod.MainWindow(settings=settings))
             self.assertFalse(win.right_sidebar.isHidden())
 
-            # Recolher pelo botão no topo da barra direita
-            win.right_sidebar.collapse_sidebar_btn.click()
+            # Recolher pelo botão da barra superior (TopBar)
+            win.right_toggle_btn.click()
             self.assertTrue(win.right_sidebar.isHidden())
             self.assertTrue(settings.value("ui/right_sidebar_collapsed", False, bool))
             self.assertIn("Expandir", win.right_toggle_btn.toolTip())

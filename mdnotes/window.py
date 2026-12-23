@@ -513,7 +513,6 @@ class MainWindow(QMainWindow):
 
         self.right_sidebar = RightSidebar(settings=self.settings, task_store=self.task_store)
         self.right_sidebar.openDateInCalendarRequested.connect(self.open_calendar_date)
-        self.right_sidebar.collapseSidebarRequested.connect(self.toggle_right_sidebar)
         self.right_sidebar.pomodoroPhaseFinished.connect(self._on_pomodoro_phase_finished)
         self.right_sidebar.pomodoroTick.connect(self._on_pomodoro_tick)
         self._pomodoro_alert_timer = QTimer(self)

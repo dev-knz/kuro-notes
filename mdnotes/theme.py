@@ -727,7 +727,7 @@ QLabel#PanelBadge {{
     background: {p.hover};
     border-radius: 9px;
 }}
-QToolButton#PomodoroCollapseBtn, QToolButton#RightSidebarCollapseBtn {{
+QToolButton#PomodoroCollapseBtn {{
     padding: 2px;
 }}
 QFrame#SidebarDivider {{
