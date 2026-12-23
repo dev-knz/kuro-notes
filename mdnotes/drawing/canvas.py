@@ -125,7 +125,7 @@ SCENE_MARGIN_TOP = 24.0          # margem superior confortável acima da primeir
 DOCK_LEFT_PADDING_PX = 64.0      # padding horizontal esquerdo quando o PenPresetDock está expandido
 SCENE_MIN_HEIGHT = 1800.0
 SCENE_EXTRA_BELOW = 400.0
-CANVAS_DESK_LIGHT = "#E5E4DF"    # cinza-pedra frio suave ("mesa") no tema claro
+CANVAS_DESK_LIGHT = "#141416"    # grafite/preto profundo ("mesa") mesmo no tema claro
 CANVAS_DESK_DARK = "#13151A"     # ardósia profunda ("mesa") no tema escuro
 
 PEN_CURSOR_DOT = "dot"

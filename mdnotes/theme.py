@@ -1645,7 +1645,7 @@ QWidget#DrawingView {{
 }}
 QGraphicsView#DrawCanvas {{
     border: none;
-    background: {'#13151A' if is_dark else '#E5E4DF'};
+    background: {'#13151A' if is_dark else '#141416'};
 }}
 QFrame#DrawToolbar {{
     background: {chrome_bg};

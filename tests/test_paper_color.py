@@ -205,7 +205,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(canvas._gutter, "#E5E4DF")
+        self.assertEqual(canvas._gutter, "#141416")
         self.assertNotEqual(canvas._gutter.lower(), canvas._pages[0].effective_paper_color().lower())
         self.assertAlmostEqual(canvas._scene.sceneRect().top(), -24.0, places=1)
         self.assertIsNone(canvas._pages[0].graphicsEffect())
