@@ -130,8 +130,8 @@ CANVAS_DESK_DARK = "#13151A"     # ardósia profunda ("mesa") no tema escuro
 FIT_WIDTH_WIDESCREEN_RATIO = 0.80  # ~80% da largura útil em telas widescreen
 FIT_WIDTH_MAX_SCALE = 2.2          # teto confortável para telas 1440p/4K
 WHEEL_ZOOM_STEP = 1.065            # passo suave (~6,5%) por notch padrão do scroll (120)
-WHEEL_SCROLL_STEP_PX = 96.0        # deslocamento confortável (~96 px de viewport) por notch (120)
-WHEEL_PIXEL_DELTA_SCALE = 1.0      # deslocamento 1:1 para touchpad / scroll de alta resolução
+WHEEL_SCROLL_STEP_PX = 160.0       # deslocamento ágil (~160 px de viewport) por notch (120)
+WHEEL_PIXEL_DELTA_SCALE = 1.0      # deslocamento 1:1 para touchpad / scroll contínuo
 
 PEN_CURSOR_DOT = "dot"
 PEN_CURSOR_CROSS = "cross"
@@ -3436,7 +3436,10 @@ class DrawingCanvas(QGraphicsView):
 
         pixel = event.pixelDelta()
         angle = event.angleDelta()
-        if not pixel.isNull():
+        use_pixel_delta = not pixel.isNull() and (
+            event.phase() != Qt.ScrollPhase.NoScrollPhase or angle.isNull()
+        )
+        if use_pixel_delta:
             dx = float(pixel.x()) * WHEEL_PIXEL_DELTA_SCALE
             dy = float(pixel.y()) * WHEEL_PIXEL_DELTA_SCALE
         else:

@@ -285,7 +285,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         hbar = canvas.horizontalScrollBar()
         start_v = vbar.value()
 
-        # 1) Notch padrão (-120) desloca verticalScrollBar dentro da faixa suave (48–60 px)
+        # 1) Notch padrão (-120) desloca verticalScrollBar de forma ágil (~160 px)
         notch_down = QWheelEvent(
             QPointF(200.0, 200.0),
             QPointF(200.0, 200.0),
@@ -298,8 +298,24 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         )
         canvas.wheelEvent(notch_down)
         delta_v = vbar.value() - start_v
-        self.assertGreaterEqual(delta_v, 80)
-        self.assertLessEqual(delta_v, 110)
+        self.assertGreaterEqual(delta_v, 140)
+        self.assertLessEqual(delta_v, 180)
+
+        # 1b) Mouse discreto no Linux/Wayland (NoScrollPhase com pixelDelta pequeno + angleDelta=-120)
+        # deve ignorar o pixelDelta pequeno e usar o passo cheio do angleDelta
+        v_before_wayland = vbar.value()
+        wayland_mouse = QWheelEvent(
+            QPointF(200.0, 200.0),
+            QPointF(200.0, 200.0),
+            QPoint(0, -15),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        canvas.wheelEvent(wayland_mouse)
+        self.assertEqual(vbar.value() - v_before_wayland, delta_v)
 
         # 2) Mesmo com zoom maior (2x), o deslocamento em pixels do viewport permanece consistente
         canvas.zoom_by(2.0)
@@ -322,10 +338,10 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         )
         canvas.wheelEvent(shift_scroll)
         self.assertEqual(vbar.value(), v_before_shift)
-        self.assertGreaterEqual(hbar.value() - h_before_shift, 80)
-        self.assertLessEqual(hbar.value() - h_before_shift, 110)
+        self.assertGreaterEqual(hbar.value() - h_before_shift, 140)
+        self.assertLessEqual(hbar.value() - h_before_shift, 180)
 
-        # 4) Touchpad (pixelDelta) aplica deslocamento proporcional 1:1
+        # 4) Touchpad contínuo (ScrollUpdate + pixelDelta) aplica deslocamento proporcional 1:1
         v_before_px = vbar.value()
         px_scroll = QWheelEvent(
             QPointF(200.0, 200.0),
@@ -334,7 +350,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
             QPoint(0, -120),
             Qt.MouseButton.NoButton,
             Qt.KeyboardModifier.NoModifier,
-            Qt.ScrollPhase.NoScrollPhase,
+            Qt.ScrollPhase.ScrollUpdate,
             False,
         )
         canvas.wheelEvent(px_scroll)
