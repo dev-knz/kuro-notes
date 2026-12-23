@@ -218,12 +218,12 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             view.canvas.reset_view(scroll_to_top=True)
             self._app.processEvents()
 
-            # Toolbar superior fixa full-width de 42px com 5 swatches rápidos + HSV + 3 grupos internos
+            # Toolbar superior fixa full-width de 48px com 5 swatches rápidos + HSV + 3 grupos internos
             tb = view._toolbar
             self.assertEqual(tb.x(), 0)
             self.assertEqual(tb.y(), 0)
             self.assertEqual(tb.width(), view.width())
-            self.assertEqual(tb.height(), 42)
+            self.assertEqual(tb.height(), 48)
             self.assertTrue(view.color_picker_btn.isVisible())
             self.assertEqual(sum(1 for btn in view.color_slot_buttons if not btn.isHidden()), 5)
             self.assertGreaterEqual(view.canvas.y(), tb.y() + tb.height())

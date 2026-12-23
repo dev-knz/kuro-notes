@@ -310,7 +310,7 @@ class _ResponsiveToolbar(QFrame):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, self.height() if self.height() > 0 else 42)
+        return QSize(0, self.height() if self.height() > 0 else 48)
 
 
 class DrawingView(QWidget):
@@ -521,13 +521,13 @@ class DrawingView(QWidget):
         btn.setAutoRaise(True)
         btn.setCheckable(checkable)
         btn.setToolTip(tooltip)
-        btn.setIconSize(QSize(18, 18))
-        btn.setFixedSize(30, 30)
+        btn.setIconSize(QSize(20, 20))
+        btn.setFixedSize(34, 34)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         return btn
 
-    def _separator(self, parent: QWidget | None = None, *, height: int = 20) -> QFrame:
+    def _separator(self, parent: QWidget | None = None, *, height: int = 22) -> QFrame:
         sep = QFrame(parent if parent is not None else self._toolbar)
         sep.setObjectName("DrawToolbarSep")
         sep.setFixedSize(1, height)
@@ -538,16 +538,16 @@ class DrawingView(QWidget):
         group.setObjectName("DrawToolbarGroup")
         grp_layout = QHBoxLayout(group)
         grp_layout.setContentsMargins(0, 0, 0, 0)
-        grp_layout.setSpacing(6)
+        grp_layout.setSpacing(8)
         return group, grp_layout
 
     def _build_toolbar(self) -> None:
         self._toolbar = _ResponsiveToolbar(self)
         self._toolbar.setObjectName("DrawToolbar")
-        self._toolbar.setFixedHeight(42)
+        self._toolbar.setFixedHeight(48)
         row = QHBoxLayout(self._toolbar)
-        row.setContentsMargins(12, 0, 12, 0)
-        row.setSpacing(10)
+        row.setContentsMargins(14, 4, 14, 4)
+        row.setSpacing(14)
         row.addStretch(1)
 
         # Grupo 1: Ferramentas (Caneta, Marca-texto, Borracha, Laço, Espaço vertical, Selecionar imagem, Mão, Laser)
@@ -556,8 +556,8 @@ class DrawingView(QWidget):
             "Caneta  (P ou B) — clique novamente para ajustar espessura, pressão e estabilização",
             parent=self._tools_group_frame,
         )
-        self.pen_btn.setIconSize(QSize(26, 18))
-        self.pen_btn.setFixedSize(34, 30)
+        self.pen_btn.setIconSize(QSize(28, 20))
+        self.pen_btn.setFixedSize(38, 34)
         self.pen_btn.installEventFilter(self)
 
         # Espessuras: fina, média e marca-texto (botão de marca-texto no grupo de ferramentas)
@@ -576,8 +576,8 @@ class DrawingView(QWidget):
             "Giz  (C) — clique novamente para ajustar espessura, pressão, estabilização e som",
             parent=self._tools_group_frame,
         )
-        self.chalk_btn.setIconSize(QSize(26, 18))
-        self.chalk_btn.setFixedSize(34, 30)
+        self.chalk_btn.setIconSize(QSize(28, 20))
+        self.chalk_btn.setFixedSize(38, 34)
         self.chalk_btn.installEventFilter(self)
 
         self.eraser_btn = self._tool_button(
@@ -1826,29 +1826,29 @@ class DrawingView(QWidget):
         self.pen_btn.setIcon(_pen_dropdown_icon(accent if is_pen else strong, p.muted))
         self.chalk_btn.setIcon(_chalk_dropdown_icon(accent if is_chalk else strong, p.muted))
         self.width_btns["highlighter"].setIcon(
-            icons.icon("highlighter", accent if is_hl else strong, size=18)
+            icons.icon("highlighter", accent if is_hl else strong, size=20)
         )
         self.eraser_btn.setIcon(
-            icons.icon("eraser", accent if self.eraser_btn.isChecked() else strong, size=18)
+            icons.icon("eraser", accent if self.eraser_btn.isChecked() else strong, size=20)
         )
         self.lasso_btn.setIcon(
-            icons.icon("lasso", accent if self.lasso_btn.isChecked() else strong, size=18)
+            icons.icon("lasso", accent if self.lasso_btn.isChecked() else strong, size=20)
         )
         self.insert_space_btn.setIcon(
             icons.icon(
                 "vertical_space",
                 accent if self.insert_space_btn.isChecked() else strong,
-                size=18,
+                size=20,
             )
         )
         self.select_btn.setIcon(
-            icons.icon("pointer", accent if self.select_btn.isChecked() else strong, size=18)
+            icons.icon("pointer", accent if self.select_btn.isChecked() else strong, size=20)
         )
         self.hand_btn.setIcon(
-            icons.icon("hand", accent if self.hand_btn.isChecked() else strong, size=18)
+            icons.icon("hand", accent if self.hand_btn.isChecked() else strong, size=20)
         )
         self.laser_btn.setIcon(
-            icons.icon("laser", accent if self.laser_btn.isChecked() else strong, size=18)
+            icons.icon("laser", accent if self.laser_btn.isChecked() else strong, size=20)
         )
 
     # ------------------------------------------------------------------ #
@@ -3623,19 +3623,19 @@ class DrawingView(QWidget):
         dark = p.name == DARK
         strong = p.text_strong
         self._refresh_tool_icons()
-        self.image_btn.setIcon(icons.icon("image_plus", strong, size=18))
-        self.undo_btn.setIcon(icons.icon("undo", strong, size=18))
-        self.redo_btn.setIcon(icons.icon("redo", strong, size=18))
-        self.nav_drawer_btn.setIcon(icons.icon("sidebar", strong, size=16))
-        self.add_page_btn.setIcon(icons.icon("file_plus", strong, size=14))
-        self.remove_page_btn.setIcon(icons.icon("trash", p.muted, size=15))
-        self.prev_page_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
-        self.next_page_btn.setIcon(icons.icon("chevron_right", p.muted, size=13))
-        self.bg_btn.setIcon(icons.icon("grid", strong, size=18))
-        self.invert_pdf_btn.setIcon(icons.icon("contrast", strong, size=18))
-        self.pdf_search_btn.setIcon(icons.icon("search", strong, size=18))
-        self.export_pdf_btn.setIcon(icons.icon("download", strong, size=18))
-        self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted, size=14))
+        self.image_btn.setIcon(icons.icon("image_plus", strong, size=20))
+        self.undo_btn.setIcon(icons.icon("undo", strong, size=20))
+        self.redo_btn.setIcon(icons.icon("redo", strong, size=20))
+        self.nav_drawer_btn.setIcon(icons.icon("sidebar", strong, size=18))
+        self.add_page_btn.setIcon(icons.icon("file_plus", strong, size=16))
+        self.remove_page_btn.setIcon(icons.icon("trash", p.muted, size=17))
+        self.prev_page_btn.setIcon(icons.icon("chevron_left", p.muted, size=15))
+        self.next_page_btn.setIcon(icons.icon("chevron_right", p.muted, size=15))
+        self.bg_btn.setIcon(icons.icon("grid", strong, size=20))
+        self.invert_pdf_btn.setIcon(icons.icon("contrast", strong, size=20))
+        self.pdf_search_btn.setIcon(icons.icon("search", strong, size=20))
+        self.export_pdf_btn.setIcon(icons.icon("download", strong, size=20))
+        self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted, size=16))
         self._refresh_focus_mode_btn()
         self.selection_copy_btn.setIcon(icons.icon("copy", strong, size=14))
         self.selection_duplicate_btn.setIcon(icons.icon("copy_plus", strong, size=14))
@@ -3690,7 +3690,7 @@ class DrawingView(QWidget):
             else "#686762"
         )
         icon_name = "minimize" if self._focus_mode_active else "maximize"
-        self.focus_mode_btn.setIcon(icons.icon(icon_name, color, size=16))
+        self.focus_mode_btn.setIcon(icons.icon(icon_name, color, size=18))
 
     def retranslate_ui(self) -> None:
         self.pen_btn.setToolTip(i18n.tr("draw.tool.pen"))

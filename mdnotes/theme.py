@@ -1739,8 +1739,8 @@ QToolButton#DrawSizeBtn:checked {{
 QToolButton#DrawToolBtn {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
-    padding: 3px;
+    border-radius: 8px;
+    padding: 4px;
 }}
 QToolButton#DrawToolBtn:hover {{
     background: {p.hover};
@@ -1756,9 +1756,9 @@ QToolButton#DrawZoomBtn {{
     background: transparent;
     color: {p.muted};
     border: 1px solid transparent;
-    border-radius: 7px;
-    padding: 3px 5px;
-    font-size: 11px;
+    border-radius: 8px;
+    padding: 4px 7px;
+    font-size: 11.5px;
     font-weight: 600;
 }}
 QToolButton#DrawZoomBtn:hover {{
