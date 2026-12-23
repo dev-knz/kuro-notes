@@ -267,6 +267,98 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         canvas.close()
         canvas.deleteLater()
 
+    def test_soft_vertical_and_horizontal_wheel_scroll(self) -> None:
+        canvas = DrawingCanvas()
+        canvas.load_document(
+            loads_document(
+                dumps_document(
+                    pages=[DrawingPage(page_id="p1"), DrawingPage(page_id="p2")]
+                )
+            )
+        )
+        canvas.resize(1280, 700)
+        canvas.show()
+        self._app.processEvents()
+        canvas.reset_view(scroll_to_top=True)
+
+        vbar = canvas.verticalScrollBar()
+        hbar = canvas.horizontalScrollBar()
+        start_v = vbar.value()
+
+        # 1) Notch padrão (-120) desloca verticalScrollBar dentro da faixa suave (48–60 px)
+        notch_down = QWheelEvent(
+            QPointF(200.0, 200.0),
+            QPointF(200.0, 200.0),
+            QPoint(0, 0),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        canvas.wheelEvent(notch_down)
+        delta_v = vbar.value() - start_v
+        self.assertGreaterEqual(delta_v, 48)
+        self.assertLessEqual(delta_v, 60)
+
+        # 2) Mesmo com zoom maior (2x), o deslocamento em pixels do viewport permanece consistente
+        canvas.zoom_by(2.0)
+        v_after_zoom = vbar.value()
+        canvas.wheelEvent(notch_down)
+        self.assertEqual(vbar.value() - v_after_zoom, delta_v)
+
+        # 3) Shift+Scroll desloca horizontalmente sem alterar a rolagem vertical
+        v_before_shift = vbar.value()
+        h_before_shift = hbar.value()
+        shift_scroll = QWheelEvent(
+            QPointF(200.0, 200.0),
+            QPointF(200.0, 200.0),
+            QPoint(0, 0),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ShiftModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        canvas.wheelEvent(shift_scroll)
+        self.assertEqual(vbar.value(), v_before_shift)
+        self.assertGreaterEqual(hbar.value() - h_before_shift, 48)
+        self.assertLessEqual(hbar.value() - h_before_shift, 60)
+
+        # 4) Touchpad (pixelDelta) aplica deslocamento proporcional suave
+        v_before_px = vbar.value()
+        px_scroll = QWheelEvent(
+            QPointF(200.0, 200.0),
+            QPointF(200.0, 200.0),
+            QPoint(0, -40),
+            QPoint(0, -120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        canvas.wheelEvent(px_scroll)
+        self.assertGreater(vbar.value() - v_before_px, 0)
+        self.assertLessEqual(vbar.value() - v_before_px, 40)
+
+        # 5) Ctrl+Scroll continua fazendo zoom normalmente
+        scale_before = canvas.scale_factor
+        ctrl_zoom = QWheelEvent(
+            QPointF(200.0, 200.0),
+            QPointF(200.0, 200.0),
+            QPoint(0, 0),
+            QPoint(0, 120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ControlModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        canvas.wheelEvent(ctrl_zoom)
+        self.assertGreater(canvas.scale_factor, scale_before)
+
+        canvas.close()
+        canvas.deleteLater()
+
     def test_page_popover_redesign_visual_previews_segmented_spacing_and_swatches(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

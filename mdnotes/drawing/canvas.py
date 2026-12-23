@@ -130,6 +130,8 @@ CANVAS_DESK_DARK = "#13151A"     # ardósia profunda ("mesa") no tema escuro
 FIT_WIDTH_WIDESCREEN_RATIO = 0.80  # ~80% da largura útil em telas widescreen
 FIT_WIDTH_MAX_SCALE = 2.2          # teto confortável para telas 1440p/4K
 WHEEL_ZOOM_STEP = 1.065            # passo suave (~6,5%) por notch padrão do scroll (120)
+WHEEL_SCROLL_STEP_PX = 54.0        # deslocamento suave (~54 px de viewport) por notch padrão (120)
+WHEEL_PIXEL_DELTA_SCALE = 0.75     # fator suave para touchpad / scroll de alta resolução
 
 PEN_CURSOR_DOT = "dot"
 PEN_CURSOR_CROSS = "cross"
@@ -271,6 +273,8 @@ class DrawingCanvas(QGraphicsView):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.horizontalScrollBar().setSingleStep(int(WHEEL_SCROLL_STEP_PX))
+        self.verticalScrollBar().setSingleStep(int(WHEEL_SCROLL_STEP_PX))
         self.setAcceptDrops(True)
         self.setOptimizationFlag(QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing, True)
         self._manual_zoom = False
@@ -3421,14 +3425,52 @@ class DrawingCanvas(QGraphicsView):
         super().dropEvent(event)
 
     def wheelEvent(self, event) -> None:
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+        mods = event.modifiers()
+        if mods & Qt.KeyboardModifier.ControlModifier:
             dy = event.angleDelta().y()
             if dy:
                 clamped_dy = max(-240, min(240, dy))
                 self.zoom_by(WHEEL_ZOOM_STEP ** (clamped_dy / 120.0), anchor_pos=event.position())
             event.accept()
             return
-        super().wheelEvent(event)
+
+        pixel = event.pixelDelta()
+        angle = event.angleDelta()
+        if not pixel.isNull():
+            dx = float(pixel.x()) * WHEEL_PIXEL_DELTA_SCALE
+            dy = float(pixel.y()) * WHEEL_PIXEL_DELTA_SCALE
+        else:
+            dx = (float(angle.x()) / 120.0) * WHEEL_SCROLL_STEP_PX
+            dy = (float(angle.y()) / 120.0) * WHEEL_SCROLL_STEP_PX
+
+        if (mods & Qt.KeyboardModifier.ShiftModifier) and dx == 0.0 and dy != 0.0:
+            dx, dy = dy, 0.0
+
+        hbar, vbar = self.horizontalScrollBar(), self.verticalScrollBar()
+        if dx != 0.0 and hbar is not None:
+            step_x = round(dx)
+            if step_x == 0:
+                step_x = 1 if dx > 0 else -1
+            hbar.setValue(hbar.value() - step_x)
+        if dy != 0.0 and vbar is not None:
+            step_y = round(dy)
+            if step_y == 0:
+                step_y = 1 if dy > 0 else -1
+            vbar.setValue(vbar.value() - step_y)
+
+        if self.is_infinite and (dx != 0.0 or dy != 0.0):
+            vp = self.viewport()
+            vis = self.mapToScene(vp.rect()).boundingRect()
+            sr = self._scene.sceneRect()
+            margin = 2000.0
+            if (
+                vis.left() < sr.left() + margin
+                or vis.right() > sr.right() - margin
+                or vis.top() < sr.top() + margin
+                or vis.bottom() > sr.bottom() - margin
+            ):
+                self._scene.setSceneRect(sr.united(vis.adjusted(-6000.0, -6000.0, 6000.0, 6000.0)))
+        event.accept()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Space:
