@@ -120,13 +120,16 @@ LASER_FADEOUT_DURATION_S = 0.25  # duração do fade-out rápido (~250 ms a 60 F
 LASER_DOT_FADE_DURATION_S = 0.25 # retrocompatibilidade: duração do fade-out do ponto principal
 LASER_MIN_DIST_PX = 3.0          # distância mínima em pixels de tela entre segmentos do rastro
 PAGE_GAP = 36.0                  # espaçamento vertical entre páginas consecutivas
-SCENE_MARGIN_X = 80.0
+SCENE_MARGIN_X = 200.0
 SCENE_MARGIN_TOP = 24.0          # margem superior confortável acima da primeira página
 DOCK_LEFT_PADDING_PX = 64.0      # padding horizontal esquerdo quando o PenPresetDock está expandido
 SCENE_MIN_HEIGHT = 1800.0
 SCENE_EXTRA_BELOW = 400.0
 CANVAS_DESK_LIGHT = "#141416"    # grafite/preto profundo ("mesa") mesmo no tema claro
 CANVAS_DESK_DARK = "#13151A"     # ardósia profunda ("mesa") no tema escuro
+FIT_WIDTH_WIDESCREEN_RATIO = 0.80  # ~80% da largura útil em telas widescreen
+FIT_WIDTH_MAX_SCALE = 2.2          # teto confortável para telas 1440p/4K
+WHEEL_ZOOM_STEP = 1.065            # passo suave (~6,5%) por notch padrão do scroll (120)
 
 PEN_CURSOR_DOT = "dot"
 PEN_CURSOR_CROSS = "cross"
@@ -3422,7 +3425,7 @@ class DrawingCanvas(QGraphicsView):
             dy = event.angleDelta().y()
             if dy:
                 clamped_dy = max(-240, min(240, dy))
-                self.zoom_by(1.0012 ** clamped_dy, anchor_pos=event.position())
+                self.zoom_by(WHEEL_ZOOM_STEP ** (clamped_dy / 120.0), anchor_pos=event.position())
             event.accept()
             return
         super().wheelEvent(event)
@@ -3582,10 +3585,14 @@ class DrawingCanvas(QGraphicsView):
     def fit_scale(self) -> float:
         if self.is_infinite:
             return 1.0
-        available = max(200.0, self.viewport().width() - 48.0 - self._left_dock_padding)
+        usable_w = max(200.0, float(self.viewport().width()) - self._left_dock_padding)
+        if usable_w > 760.0:
+            target_w = min(usable_w - 48.0, usable_w * FIT_WIDTH_WIDESCREEN_RATIO)
+        else:
+            target_w = max(200.0, usable_w - 40.0)
         cur = self.current_page_item()
         page_w = cur.page.width if cur is not None else PAGE_WIDTH
-        return min(max(available / max(page_w, 1.0), MIN_SCALE), 1.6)
+        return min(max(target_w / max(page_w, 1.0), MIN_SCALE), FIT_WIDTH_MAX_SCALE)
 
     def zoom_percent(self) -> int:
         base = self.fit_scale()

@@ -10,7 +10,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication
 
 from mdnotes import storage, theme
@@ -229,6 +230,41 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         )
         self.assertIsNone(canvas._pages[0].graphicsEffect())
         self.assertFalse(canvas._pages[0].has_page_shadow)
+        canvas.deleteLater()
+
+    def test_widescreen_fit_width_and_smooth_wheel_zoom(self) -> None:
+        canvas = DrawingCanvas()
+        canvas.load_document(
+            loads_document(dumps_document(pages=[DrawingPage(page_id="p1")]))
+        )
+        for vp_w in (1280, 1920):
+            canvas.resize(vp_w, 800)
+            canvas.show()
+            self._app.processEvents()
+            canvas.reset_view(scroll_to_top=True)
+            actual_vp_w = float(canvas.viewport().width())
+            rendered_page_w = canvas._pages[0].page.width * canvas.scale_factor
+            fill_ratio = rendered_page_w / actual_vp_w
+            self.assertGreaterEqual(fill_ratio, 0.75)
+            self.assertLessEqual(fill_ratio, 0.82)
+
+        before = canvas.scale_factor
+        wheel = QWheelEvent(
+            QPointF(200.0, 200.0),
+            QPointF(200.0, 200.0),
+            QPoint(0, 0),
+            QPoint(0, 120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ControlModifier,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,
+        )
+        canvas.wheelEvent(wheel)
+        step_ratio = canvas.scale_factor / before
+        self.assertGreaterEqual(step_ratio, 1.05)
+        self.assertLessEqual(step_ratio, 1.08)
+
+        canvas.close()
         canvas.deleteLater()
 
     def test_page_popover_redesign_visual_previews_segmented_spacing_and_swatches(self) -> None:
