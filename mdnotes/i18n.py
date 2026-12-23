@@ -264,6 +264,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "right_sidebar.tab.tasks_tooltip": "Tasks  (Ctrl+Shift+T)",
         "right_sidebar.tab.calc": "Calc",
         "right_sidebar.tab.calc_tooltip": "Study Calculator",
+        "calc.title": "Calculator",
         # Calendar
         "calendar.today": "Today",
         "calendar.today_tooltip": "Go to today",
@@ -582,6 +583,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "right_sidebar.tab.tasks_tooltip": "Tarefas  (Ctrl+Shift+T)",
         "right_sidebar.tab.calc": "Calc",
         "right_sidebar.tab.calc_tooltip": "Calculadora de Estudos",
+        "calc.title": "Calculadora",
         # Calendário
         "calendar.today": "Hoje",
         "calendar.today_tooltip": "Ir para a data de hoje",

@@ -495,20 +495,25 @@ class AppAndUiTests(unittest.TestCase):
         self.assertLessEqual(calc.minimumSizeHint().width(), 220)
         self.assertEqual(calc.minimumSizeHint().width(), width_before)
 
-        # Redimensionamento vertical da barra mantém histórico compacto e expande visor + botões
-        panel.resize(270, 380)
+        # Redimensionamento vertical da barra mantém visor e teclas compactos (sem esticar)
+        panel.resize(270, 420)
         app.processEvents()
+        self.assertGreaterEqual(calc.display.height(), 56)
+        self.assertLessEqual(calc.display.height(), 64)
+        self.assertEqual(calc.backspace_btn.height(), calc.display.height())
+        self.assertGreaterEqual(calc.keypad_buttons["7"].height(), 38)
+        self.assertLessEqual(calc.keypad_buttons["7"].height(), 44)
         disp_h_before = calc.display.height()
         key_h_before = calc.keypad_buttons["7"].height()
         bit_h_before = calc.bitwise_buttons["AND"].height()
 
-        panel.resize(270, 760)
+        panel.resize(270, 860)
         app.processEvents()
         self.assertLessEqual(calc.history_container.height(), 65)
-        self.assertGreater(calc.display.height(), disp_h_before + 6)
+        self.assertEqual(calc.display.height(), disp_h_before)
         self.assertEqual(calc.backspace_btn.height(), calc.display.height())
-        self.assertGreater(calc.keypad_buttons["7"].height(), key_h_before + 6)
-        self.assertGreater(calc.bitwise_buttons["AND"].height(), bit_h_before + 6)
+        self.assertEqual(calc.keypad_buttons["7"].height(), key_h_before)
+        self.assertEqual(calc.bitwise_buttons["AND"].height(), bit_h_before)
 
         # Renderização em ambos os temas sem erros
         panel.grab()
@@ -617,17 +622,18 @@ class AppAndUiTests(unittest.TestCase):
         calc.evaluate()
         self.assertEqual(calc.display.text(), "0")
 
-        # Expansão vertical amplia botões científicos e numéricos
+        # Redimensionamento vertical mantém botões científicos compactos (sem esticar)
         app = QApplication.instance()
         panel.set_active_tool(TOOL_CALCULATOR)
-        panel.resize(270, 420)
+        panel.resize(270, 480)
         panel.show()
         app.processEvents()
         sci_h_before = calc.scientific_buttons["sin"].height()
-        panel.resize(270, 780)
+        panel.resize(270, 860)
         app.processEvents()
         self.assertLessEqual(calc.history_container.height(), 65)
-        self.assertGreater(calc.scientific_buttons["sin"].height(), sci_h_before + 4)
+        self.assertEqual(calc.scientific_buttons["sin"].height(), sci_h_before)
+        self.assertLessEqual(calc.scientific_buttons["sin"].height(), 36)
 
         # Renderização em ambos os temas no modo científico
         panel.grab()
@@ -654,16 +660,23 @@ class AppAndUiTests(unittest.TestCase):
         settings = QSettings(str(settings_ini), QSettings.Format.IniFormat)
         panel = self._track(RightSidebar(settings=settings))
         panel.apply_theme(theme.palette(theme.LIGHT))
+        self.assertGreaterEqual(panel.minimumWidth(), 230)
+        self.assertLessEqual(panel.minimumWidth(), 260)
         panel.resize(panel.minimumWidth(), 700)
         panel.show()
         self._app.processEvents()
 
-        # 1) Padrão inicia na aba Timer (Pomodoro) e exibe apenas uma ferramenta por vez
+        # 1) Padrão inicia na aba Timer (Pomodoro), seletores são apenas ícone com tooltip e accessibleName
         self.assertEqual(panel.active_tool, TOOL_POMODORO)
         self.assertIs(panel.tool_stack.currentWidget(), panel.pomo_page)
         self.assertTrue(panel.tab_pomodoro_btn.isChecked())
         self.assertFalse(panel.pomo_mini_bar.isVisible())
         self.assertEqual(panel.calculator.calc_mode, "basic")
+        for btn in (panel.tab_pomodoro_btn, panel.tab_tasks_btn, panel.tab_calc_btn):
+            self.assertEqual(btn.text(), "")
+            self.assertFalse(btn.icon().isNull())
+            self.assertTrue(btn.toolTip())
+            self.assertTrue(btn.accessibleName())
 
         # 2) Alternância entre as 3 abas e persistência em QSettings
         panel.tab_tasks_btn.click()
@@ -720,19 +733,36 @@ class AppAndUiTests(unittest.TestCase):
                 panel.width(),
             )
 
-        # 6) Paridade de i18n para as novas chaves em en e pt_BR
-        for key in (
-            "right_sidebar.tab.timer",
-            "right_sidebar.tab.timer_tooltip",
-            "right_sidebar.tab.tasks",
-            "right_sidebar.tab.tasks_tooltip",
-            "right_sidebar.tab.calc",
-            "right_sidebar.tab.calc_tooltip",
-        ):
-            self.assertIn(key, i18n.TRANSLATIONS["en"])
-            self.assertIn(key, i18n.TRANSLATIONS["pt_BR"])
-            self.assertTrue(i18n.TRANSLATIONS["en"][key])
-            self.assertTrue(i18n.TRANSLATIONS["pt_BR"][key])
+        # 6) Paridade de i18n para as novas chaves e título traduzido da Calculadora
+        prev_lang = i18n.get_language()
+        try:
+            for key in (
+                "right_sidebar.tab.timer",
+                "right_sidebar.tab.timer_tooltip",
+                "right_sidebar.tab.tasks",
+                "right_sidebar.tab.tasks_tooltip",
+                "right_sidebar.tab.calc",
+                "right_sidebar.tab.calc_tooltip",
+                "calc.title",
+            ):
+                self.assertIn(key, i18n.TRANSLATIONS["en"])
+                self.assertIn(key, i18n.TRANSLATIONS["pt_BR"])
+                self.assertTrue(i18n.TRANSLATIONS["en"][key])
+                self.assertTrue(i18n.TRANSLATIONS["pt_BR"][key])
+
+            i18n.set_language("en")
+            panel.retranslate_ui()
+            self.assertEqual(panel.calculator.title_label.text(), "Calculator")
+            self.assertEqual(panel.tab_calc_btn.text(), "")
+            self.assertEqual(panel.tab_calc_btn.toolTip(), "Study Calculator")
+
+            i18n.set_language("pt_BR")
+            panel.retranslate_ui()
+            self.assertEqual(panel.calculator.title_label.text(), "Calculadora")
+            self.assertEqual(panel.tab_calc_btn.text(), "")
+            self.assertEqual(panel.tab_calc_btn.toolTip(), "Calculadora de Estudos")
+        finally:
+            i18n.set_language(prev_lang)
 
     def test_cli_version_flags(self) -> None:
         expected = f"{__app_name__} {__version__}"

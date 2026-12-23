@@ -346,7 +346,7 @@ class RightSidebar(QFrame):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("RightSidebar")
-        self.setMinimumWidth(264)
+        self.setMinimumWidth(236)
         self._settings = settings if settings is not None else QSettings()
         self._palette: Palette | None = None
         self._pending_select_id: str | None = None
@@ -403,14 +403,14 @@ class RightSidebar(QFrame):
     # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
-        # ---- Barra superior compacta de abas (Timer | Tarefas | Calc) + recolher ----
+        # ---- Barra superior compacta de abas só com ícones (Timer | Tarefas | Calc) + recolher ----
         self.tool_tab_bar = QFrame(self)
         self.tool_tab_bar.setObjectName("RightToolTabBar")
-        self.tool_tab_bar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.tool_tab_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-        self.tab_pomodoro_btn = QPushButton("Timer", self.tool_tab_bar)
-        self.tab_tasks_btn = QPushButton("Tarefas", self.tool_tab_bar)
-        self.tab_calc_btn = QPushButton("Calc", self.tool_tab_bar)
+        self.tab_pomodoro_btn = QPushButton("", self.tool_tab_bar)
+        self.tab_tasks_btn = QPushButton("", self.tool_tab_bar)
+        self.tab_calc_btn = QPushButton("", self.tool_tab_bar)
         self._tool_buttons: dict[str, QPushButton] = {
             TOOL_POMODORO: self.tab_pomodoro_btn,
             TOOL_TASKS: self.tab_tasks_btn,
@@ -422,10 +422,10 @@ class RightSidebar(QFrame):
         for tool_key, btn in self._tool_buttons.items():
             btn.setObjectName("RightToolTabBtn")
             btn.setCheckable(True)
-            btn.setFixedHeight(26)
-            btn.setMinimumWidth(0)
-            btn.setIconSize(QSize(13, 13))
-            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            btn.setFixedHeight(28)
+            btn.setMinimumWidth(28)
+            btn.setIconSize(QSize(15, 15))
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.clicked.connect(lambda _=False, t=tool_key: self.set_active_tool(t))
@@ -595,7 +595,7 @@ class RightSidebar(QFrame):
 
         dial_row = QHBoxLayout()
         dial_row.setContentsMargins(0, 2, 0, 2)
-        dial_row.setSpacing(6)
+        dial_row.setSpacing(4)
         dial_row.addStretch(1)
         dial_row.addWidget(self.minus_min_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         dial_row.addWidget(self.dial, 0, Qt.AlignmentFlag.AlignCenter)
@@ -637,13 +637,13 @@ class RightSidebar(QFrame):
 
         controls_row = QHBoxLayout()
         controls_row.setContentsMargins(2, 0, 2, 2)
-        controls_row.setSpacing(8)
+        controls_row.setSpacing(6)
         controls_row.addWidget(self.reset_btn)
         controls_row.addWidget(self.start_pause_btn, 1)
         controls_row.addWidget(self.skip_btn)
 
         card_layout = QVBoxLayout(self.pomo_card)
-        card_layout.setContentsMargins(10, 10, 10, 10)
+        card_layout.setContentsMargins(8, 10, 8, 10)
         card_layout.setSpacing(8)
         card_layout.addWidget(self.mode_bar)
         card_layout.addLayout(dial_row)
@@ -651,7 +651,7 @@ class RightSidebar(QFrame):
 
         self.pomo_body = QWidget(self.pomo_page)
         card_wrap = QHBoxLayout(self.pomo_body)
-        card_wrap.setContentsMargins(10, 0, 10, 12)
+        card_wrap.setContentsMargins(8, 0, 8, 12)
         card_wrap.addWidget(self.pomo_card)
 
         pomo_page_layout = QVBoxLayout(self.pomo_page)
@@ -1014,11 +1014,14 @@ class RightSidebar(QFrame):
         self.pomodoroTick.emit(self._mode, self._remaining_seconds, self._running)
 
     def retranslate_ui(self) -> None:
-        self.tab_pomodoro_btn.setText(i18n.tr("right_sidebar.tab.timer"))
+        self.tab_pomodoro_btn.setText("")
+        self.tab_pomodoro_btn.setAccessibleName(i18n.tr("right_sidebar.tab.timer"))
         self.tab_pomodoro_btn.setToolTip(i18n.tr("right_sidebar.tab.timer_tooltip"))
-        self.tab_tasks_btn.setText(i18n.tr("right_sidebar.tab.tasks"))
+        self.tab_tasks_btn.setText("")
+        self.tab_tasks_btn.setAccessibleName(i18n.tr("right_sidebar.tab.tasks"))
         self.tab_tasks_btn.setToolTip(i18n.tr("right_sidebar.tab.tasks_tooltip"))
-        self.tab_calc_btn.setText(i18n.tr("right_sidebar.tab.calc"))
+        self.tab_calc_btn.setText("")
+        self.tab_calc_btn.setAccessibleName(i18n.tr("right_sidebar.tab.calc"))
         self.tab_calc_btn.setToolTip(i18n.tr("right_sidebar.tab.calc_tooltip"))
         self.pomo_title.setText(i18n.tr("pomodoro.title"))
         self.focus_mode_btn.setText(i18n.tr("pomodoro.mode.focus"))
@@ -1027,6 +1030,7 @@ class RightSidebar(QFrame):
         self.tasks_title.setText(i18n.tr("tasks.title"))
         self.empty_tasks_label.setText(i18n.tr("tasks.empty"))
         self.task_input.setPlaceholderText(i18n.tr("tasks.input_placeholder"))
+        self.calculator.retranslate_ui()
         self._update_pomodoro_ui()
 
     def _update_pomodoro_ui(self, just_finished: str | None = None) -> None:
@@ -1288,9 +1292,9 @@ class RightSidebar(QFrame):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
-        self.tab_pomodoro_btn.setIcon(icons.icon("timer", p.text, size=13))
-        self.tab_tasks_btn.setIcon(icons.icon("check_square", p.text, size=13))
-        self.tab_calc_btn.setIcon(icons.icon("grid", p.text, size=13))
+        self.tab_pomodoro_btn.setIcon(icons.icon("timer", p.text, size=15))
+        self.tab_tasks_btn.setIcon(icons.icon("check_square", p.text, size=15))
+        self.tab_calc_btn.setIcon(icons.icon("grid", p.text, size=15))
         self._update_sound_button_ui()
         self.reset_cycles_btn.setIcon(icons.icon("rotate_ccw", p.muted))
         self.collapse_sidebar_btn.setIcon(icons.icon("sidebar_right", p.muted))
