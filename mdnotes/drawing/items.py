@@ -38,7 +38,7 @@ from ..drawing_model import (
 )
 from ..pdf_engine import PDF_RENDER_SCALE, PdfDocumentCache, resolve_pdf_path
 from .chalk import chalk_density_level, chalk_segment_width, make_chalk_pen
-from .tiles import pattern_tile_pixmap
+from .tiles import draw_pixel_aligned_grid, pattern_tile_pixmap
 
 LASER_TRAIL_DURATION_S = 1.2      # duração do fade-out de cada segmento do rastro (1,2 s)
 LASER_FALLBACK_LIGHT = "#0097b2"  # ciano de alto contraste no papel claro quando a cor ativa é "ink"
@@ -874,7 +874,11 @@ class PageItem(QGraphicsItem):
                 paper_hex = self.effective_paper_color()
                 grid_hex = self.effective_grid_color()
                 bg = self.effective_background()
-                if bg in ("dots", "lines", "grid"):
+                if bg == "grid":
+                    draw_pixel_aligned_grid(
+                        painter, exposed, paper_hex, grid_hex, self.effective_grid_spacing()
+                    )
+                elif bg in ("dots", "lines"):
                     tile = pattern_tile_pixmap(bg, paper_hex, grid_hex, self.effective_grid_spacing())
                     painter.fillRect(exposed, QBrush(tile))
                 else:

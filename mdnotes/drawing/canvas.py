@@ -93,6 +93,7 @@ from .items import (
     _laser_color_for,
 )
 from .tiles import (
+    draw_pixel_aligned_grid,
     pattern_tile_pixmap,
 )
 
@@ -3742,7 +3743,9 @@ class DrawingCanvas(QGraphicsView):
             bg = self._background
             spacing = self._grid_spacing
 
-        if bg in ("dots", "lines", "grid"):
+        if bg == "grid":
+            draw_pixel_aligned_grid(painter, rect, paper_hex, grid_hex, spacing)
+        elif bg in ("dots", "lines"):
             tile = pattern_tile_pixmap(bg, paper_hex, grid_hex, spacing)
             painter.fillRect(rect, QBrush(tile))
         else:

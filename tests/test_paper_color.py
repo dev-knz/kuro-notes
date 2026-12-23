@@ -501,6 +501,60 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
             view.deleteLater()
             self._app.processEvents()
 
+    def test_grid_lines_uniform_weight_and_color_at_fractional_zoom(self) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QImage, QPainter
+
+        from mdnotes.drawing.tiles import draw_pixel_aligned_grid
+
+        img = QImage(420, 420, QImage.Format.Format_ARGB32)
+        img.fill(QColor("#ffffff"))
+        painter = QPainter(img)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.scale(1.21, 1.21)
+        draw_pixel_aligned_grid(
+            painter,
+            QRectF(0.0, 0.0, 320.0, 320.0),
+            "#ffffff",
+            "#d6d5d0",
+            spacing=48,
+        )
+        painter.end()
+
+        # Amostra uma linha horizontal longe de linhas da grade (y=10) para inspecionar linhas verticais
+        v_runs: list[tuple[int, set[str]]] = []
+        run_len = 0
+        run_colors: set[str] = set()
+        for x in range(1, 380):
+            c = img.pixelColor(x, 10).name()
+            if c != "#ffffff":
+                run_len += 1
+                run_colors.add(c)
+            elif run_len:
+                v_runs.append((run_len, run_colors))
+                run_len = 0
+                run_colors = set()
+
+        # Amostra uma coluna vertical longe de linhas da grade (x=10) para inspecionar linhas horizontais
+        h_runs: list[tuple[int, set[str]]] = []
+        run_len = 0
+        run_colors = set()
+        for y in range(1, 380):
+            c = img.pixelColor(10, y).name()
+            if c != "#ffffff":
+                run_len += 1
+                run_colors.add(c)
+            elif run_len:
+                h_runs.append((run_len, run_colors))
+                run_len = 0
+                run_colors = set()
+
+        self.assertGreaterEqual(len(v_runs), 10)
+        self.assertGreaterEqual(len(h_runs), 10)
+        for width, colors in v_runs + h_runs:
+            self.assertEqual(width, 1)
+            self.assertEqual(colors, {"#d6d5d0"})
+
 
 if __name__ == "__main__":
     unittest.main()
