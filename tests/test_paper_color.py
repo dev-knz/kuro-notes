@@ -206,7 +206,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(canvas._gutter, "#141416")
+        self.assertEqual(canvas._gutter, "#1C1F24")
         self.assertNotEqual(canvas._gutter.lower(), canvas._pages[0].effective_paper_color().lower())
         self.assertAlmostEqual(canvas._scene.sceneRect().top(), -24.0, places=1)
         self.assertIsNone(canvas._pages[0].graphicsEffect())
@@ -298,8 +298,8 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         )
         canvas.wheelEvent(notch_down)
         delta_v = vbar.value() - start_v
-        self.assertGreaterEqual(delta_v, 48)
-        self.assertLessEqual(delta_v, 60)
+        self.assertGreaterEqual(delta_v, 80)
+        self.assertLessEqual(delta_v, 110)
 
         # 2) Mesmo com zoom maior (2x), o deslocamento em pixels do viewport permanece consistente
         canvas.zoom_by(2.0)
@@ -322,10 +322,10 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         )
         canvas.wheelEvent(shift_scroll)
         self.assertEqual(vbar.value(), v_before_shift)
-        self.assertGreaterEqual(hbar.value() - h_before_shift, 48)
-        self.assertLessEqual(hbar.value() - h_before_shift, 60)
+        self.assertGreaterEqual(hbar.value() - h_before_shift, 80)
+        self.assertLessEqual(hbar.value() - h_before_shift, 110)
 
-        # 4) Touchpad (pixelDelta) aplica deslocamento proporcional suave
+        # 4) Touchpad (pixelDelta) aplica deslocamento proporcional 1:1
         v_before_px = vbar.value()
         px_scroll = QWheelEvent(
             QPointF(200.0, 200.0),
@@ -338,8 +338,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
             False,
         )
         canvas.wheelEvent(px_scroll)
-        self.assertGreater(vbar.value() - v_before_px, 0)
-        self.assertLessEqual(vbar.value() - v_before_px, 40)
+        self.assertEqual(vbar.value() - v_before_px, 40)
 
         # 5) Ctrl+Scroll continua fazendo zoom normalmente
         scale_before = canvas.scale_factor
@@ -358,6 +357,23 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
 
         canvas.close()
         canvas.deleteLater()
+
+    def test_grid_pattern_subdivides_into_four_while_lines_stay_unchanged(self) -> None:
+        from mdnotes.drawing.tiles import clear_pattern_tile_cache, pattern_tile_pixmap
+
+        clear_pattern_tile_cache()
+        paper = "#ffffff"
+        grid_color = "#888888"
+        grid_img = pattern_tile_pixmap("grid", paper, grid_color, spacing=48).toImage()
+        lines_img = pattern_tile_pixmap("lines", paper, grid_color, spacing=48).toImage()
+
+        # Em 2x DPR, a linha intermediária (step/2 = 24 lógicos -> ~47px físicos) existe no grid,
+        # mas NÃO existe no padrão pautado ("lines").
+        mid_row = grid_img.height() // 2 - 1
+        mid_col = grid_img.width() // 2 - 1
+        self.assertNotEqual(grid_img.pixelColor(10, mid_row).name().lower(), paper)
+        self.assertNotEqual(grid_img.pixelColor(mid_col, 10).name().lower(), paper)
+        self.assertEqual(lines_img.pixelColor(10, mid_row).name().lower(), paper)
 
     def test_page_popover_redesign_visual_previews_segmented_spacing_and_swatches(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

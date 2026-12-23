@@ -419,13 +419,13 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
 
         self.assertIn(theme.BLUE, theme.PALETTES)
         blue_palette = theme.palette(theme.BLUE)
-        self.assertEqual(blue_palette.sidebar_bg.upper(), "#2C3E50")
+        self.assertEqual(blue_palette.sidebar_bg.upper(), "#2B466C")
         self.assertTrue(theme.is_dark_theme(blue_palette))
 
         blue_qss = theme.stylesheet(blue_palette)
         self.assertIn("QFrame#TopBar", blue_qss)
         self.assertIn("QFrame#DrawToolbar", blue_qss)
-        self.assertIn("#2C3E50", blue_qss)
+        self.assertIn("#2B466C", blue_qss)
 
         host = QWidget()
         host.resize(800, 600)

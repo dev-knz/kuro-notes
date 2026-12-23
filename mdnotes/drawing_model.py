@@ -25,7 +25,7 @@ DRAWING_MODES: tuple[str, ...] = (MODE_PAGED, MODE_INFINITE)
 
 # Cores sóbrias; "ink" (preto/branco) se adapta ao tema. Valores: (claro, escuro).
 COLOR_TOKENS: dict[str, tuple[str, str]] = {
-    "ink": ("#2a2925", "#ebebe8"),
+    "ink": ("#0d0e11", "#ebebe8"),
     "blue": ("#3f6f9f", "#6fa0d1"),
     "green": ("#3f846b", "#63ab8f"),
     "orange": ("#c07a2c", "#d99a4e"),

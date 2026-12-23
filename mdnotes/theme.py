@@ -69,16 +69,16 @@ PALETTES: dict[str, Palette] = {
     ),
     BLUE: Palette(
         name=BLUE,
-        sidebar_bg="#2C3E50",
-        editor_bg="#1E2B38",
-        text="#E6EEF5",
-        text_strong="#F5F9FC",
-        muted="#9BB0C4",
-        hover="#354B60",
-        selected="#3E566E",
-        border="#394F65",
-        input_bg="#243444",
-        accent="#6BA3D6",
+        sidebar_bg="#2B466C",
+        editor_bg="#1E304A",
+        text="#EAF1FA",
+        text_strong="#F7FAFF",
+        muted="#A3B9D6",
+        hover="#385A8A",
+        selected="#3E5F8F",
+        border="#3E5F8F",
+        input_bg="#243B5C",
+        accent="#74B0EA",
         danger="#E07A6A",
     ),
 }
@@ -216,21 +216,27 @@ def stylesheet(p: Palette) -> str:
     settings_row_bg = "#1D212A" if is_dark else "#F1EFE8"
     settings_kbd_bg = "#2A2F3B" if is_dark else "#FFFFFF"
     settings_kbd_border = "#3A4152" if is_dark else "#D6D3C9"
-    chrome_bg = "#2C3E50" if is_blue else ("#1D2027" if is_dark else "#F4F3EE")
+    chrome_bg = "#2B466C" if is_blue else ("#1D2027" if is_dark else "#F4F3EE")
     chrome_divider = (
-        "rgba(255, 255, 255, 0.06)" if is_dark else "rgba(24, 26, 31, 0.07)"
+        "#3E5F8F"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.06)" if is_dark else "rgba(24, 26, 31, 0.07)")
     )
     topbar_vdiv = (
-        "rgba(255, 255, 255, 0.12)" if is_dark else "rgba(24, 26, 31, 0.12)"
+        "#3E5F8F"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.12)" if is_dark else "rgba(24, 26, 31, 0.12)")
     )
-    view_tab_bar_bg = "#233343" if is_blue else ("#15181F" if is_dark else "#EAE7DF")
-    view_tab_active_bg = "#354B60" if is_blue else ("#2A2F3B" if is_dark else "#FFFFFF")
+    view_tab_bar_bg = "#223857" if is_blue else ("#15181F" if is_dark else "#EAE7DF")
+    view_tab_active_bg = "#385A8A" if is_blue else ("#2A2F3B" if is_dark else "#FFFFFF")
     tab_hover_bg = (
-        "rgba(255, 255, 255, 0.05)" if is_dark else "rgba(24, 26, 31, 0.045)"
+        "rgba(255, 255, 255, 0.08)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.05)" if is_dark else "rgba(24, 26, 31, 0.045)")
     )
-    tab_active_bg = "#364A5E" if is_blue else ("#282C36" if is_dark else "#FFFFFF")
+    tab_active_bg = "#385A8A" if is_blue else ("#282C36" if is_dark else "#FFFFFF")
     tab_active_border = (
-        "rgba(255, 255, 255, 0.11)"
+        "rgba(180, 212, 250, 0.22)"
         if is_blue
         else ("rgba(255, 255, 255, 0.09)" if is_dark else "rgba(24, 26, 31, 0.10)")
     )
@@ -1645,7 +1651,7 @@ QWidget#DrawingView {{
 }}
 QGraphicsView#DrawCanvas {{
     border: none;
-    background: {'#13151A' if is_dark else '#141416'};
+    background: {'#1C1F24' if (is_blue or not is_dark) else '#13151A'};
 }}
 QFrame#DrawToolbar {{
     background: {chrome_bg};

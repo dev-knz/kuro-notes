@@ -125,13 +125,13 @@ SCENE_MARGIN_TOP = 24.0          # margem superior confortável acima da primeir
 DOCK_LEFT_PADDING_PX = 64.0      # padding horizontal esquerdo quando o PenPresetDock está expandido
 SCENE_MIN_HEIGHT = 1800.0
 SCENE_EXTRA_BELOW = 400.0
-CANVAS_DESK_LIGHT = "#141416"    # grafite/preto profundo ("mesa") mesmo no tema claro
+CANVAS_DESK_LIGHT = "#1C1F24"    # grafite escuro suave ("mesa") nos temas claro e azul
 CANVAS_DESK_DARK = "#13151A"     # ardósia profunda ("mesa") no tema escuro
 FIT_WIDTH_WIDESCREEN_RATIO = 0.80  # ~80% da largura útil em telas widescreen
 FIT_WIDTH_MAX_SCALE = 2.2          # teto confortável para telas 1440p/4K
 WHEEL_ZOOM_STEP = 1.065            # passo suave (~6,5%) por notch padrão do scroll (120)
-WHEEL_SCROLL_STEP_PX = 54.0        # deslocamento suave (~54 px de viewport) por notch padrão (120)
-WHEEL_PIXEL_DELTA_SCALE = 0.75     # fator suave para touchpad / scroll de alta resolução
+WHEEL_SCROLL_STEP_PX = 96.0        # deslocamento confortável (~96 px de viewport) por notch (120)
+WHEEL_PIXEL_DELTA_SCALE = 1.0      # deslocamento 1:1 para touchpad / scroll de alta resolução
 
 PEN_CURSOR_DOT = "dot"
 PEN_CURSOR_CROSS = "cross"

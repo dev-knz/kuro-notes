@@ -1103,7 +1103,7 @@ class DrawingViewTests(unittest.TestCase):
         v.resize(1024, 768)
         v.show()
         self._app.processEvents()
-        for name, expected_desk in ((theme.LIGHT, "#141416"), (theme.DARK, "#13151A")):
+        for name, expected_desk in ((theme.LIGHT, "#1C1F24"), (theme.DARK, "#13151A")):
             v.apply_theme(theme.palette(name))
             self._app.processEvents()
             self.assertEqual(v.canvas._gutter, expected_desk)

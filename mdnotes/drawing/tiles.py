@@ -76,9 +76,11 @@ def pattern_tile_pixmap(
         painter.drawLine(QPointF(0.0, y), QPointF(float(step), y))
     elif background_style == "grid":
         painter.setPen(QPen(grid, 0.85))
+        half = (step / 2.0) - 0.5
         pos = step - 0.5
-        painter.drawLine(QPointF(0.0, pos), QPointF(float(step), pos))
-        painter.drawLine(QPointF(pos, 0.0), QPointF(pos, float(step)))
+        for p in (half, pos):
+            painter.drawLine(QPointF(0.0, p), QPointF(float(step), p))
+            painter.drawLine(QPointF(p, 0.0), QPointF(p, float(step)))
     painter.end()
 
     _PATTERN_TILE_CACHE[key] = tile
