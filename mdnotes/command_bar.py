@@ -6,9 +6,11 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -218,7 +220,7 @@ def build_open_docs_menu(
 
 
 class QuickSwitcherPopup(QDialog):
-    """Popup leve de busca rápida (Ctrl+P / clique na CommandBar)."""
+    """Overlay central leve estilo Raycast (Ctrl+P / clique na CommandBar)."""
 
     documentSelected = Signal(Path)
 
@@ -226,37 +228,73 @@ class QuickSwitcherPopup(QDialog):
         super().__init__(parent)
         self.setObjectName("QuickSwitcherDialog")
         self.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
-        self.setFixedWidth(440)
-        self.setMaximumHeight(360)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setFixedWidth(484)
+        self.setMaximumHeight(410)
 
         self._workspace: Path | None = None
         self._open_docs: list[Path] = []
         self._all_docs: list[Path] = []
         self._palette: Palette | None = None
 
-        self.search_input = QLineEdit(self)
+        self.card = QFrame(self)
+        self.card.setObjectName("QuickSwitcherCard")
+        shadow = QGraphicsDropShadowEffect(self.card)
+        shadow.setBlurRadius(24)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 42))
+        self.card.setGraphicsEffect(shadow)
+
+        self._search_icon = QLabel(self.card)
+        self._search_icon.setFixedSize(16, 16)
+        self._search_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.search_input = QLineEdit(self.card)
         self.search_input.setObjectName("QuickSwitcherInput")
+        self.search_input.setFrame(False)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self._refresh_results)
         self.search_input.installEventFilter(self)
 
-        self.results_list = QListWidget(self)
+        search_row = QHBoxLayout()
+        search_row.setContentsMargins(14, 10, 12, 10)
+        search_row.setSpacing(8)
+        search_row.addWidget(self._search_icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        search_row.addWidget(self.search_input, 1)
+
+        self.divider = QFrame(self.card)
+        self.divider.setObjectName("QuickSwitcherDivider")
+        self.divider.setFrameShape(QFrame.Shape.NoFrame)
+        self.divider.setFixedHeight(1)
+
+        self.results_list = QListWidget(self.card)
         self.results_list.setObjectName("QuickSwitcherList")
         self.results_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.results_list.itemActivated.connect(self._activate_item)
         self.results_list.itemClicked.connect(self._activate_item)
 
-        self.empty_label = QLabel("", self)
+        self.empty_label = QLabel("", self.card)
         self.empty_label.setObjectName("EmptyListLabel")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.hide()
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
-        layout.addWidget(self.search_input)
-        layout.addWidget(self.empty_label)
-        layout.addWidget(self.results_list, 1)
+        list_wrap = QVBoxLayout()
+        list_wrap.setContentsMargins(6, 6, 6, 8)
+        list_wrap.setSpacing(0)
+        list_wrap.addWidget(self.empty_label)
+        list_wrap.addWidget(self.results_list, 1)
+
+        card_layout = QVBoxLayout(self.card)
+        card_layout.setContentsMargins(0, 0, 0, 0)
+        card_layout.setSpacing(0)
+        card_layout.addLayout(search_row)
+        card_layout.addWidget(self.divider)
+        card_layout.addLayout(list_wrap, 1)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(12, 8, 12, 16)
+        outer.setSpacing(0)
+        outer.addWidget(self.card, 1)
 
         self.retranslate_ui()
 
@@ -270,6 +308,8 @@ class QuickSwitcherPopup(QDialog):
         self._workspace = workspace
         self._open_docs = list(open_docs or [])
         self._palette = palette
+        icon_color = palette.muted if palette else "#686762"
+        self._search_icon.setPixmap(icons.icon("search", icon_color, size=15).pixmap(QSize(15, 15)))
         if workspace is not None and workspace.is_dir():
             self._all_docs = storage.list_notes(workspace, recursive=True, sort_by="recent")
         else:
@@ -285,39 +325,62 @@ class QuickSwitcherPopup(QDialog):
         self.search_input.setPlaceholderText(i18n.tr("topbar.quick_switcher_placeholder"))
         self.empty_label.setText(i18n.tr("topbar.quick_switcher_empty"))
 
+    @staticmethod
+    def _dedup_paths(paths: list[Path]) -> list[Path]:
+        seen: set[Path] = set()
+        unique: list[Path] = []
+        for p in paths:
+            try:
+                res = p.resolve()
+            except OSError:
+                res = p
+            if res not in seen:
+                seen.add(res)
+                unique.append(p)
+        return unique
+
     def _refresh_results(self, query: str) -> None:
         q = (query or "").strip()
         if q and self._workspace is not None and self._workspace.is_dir():
-            matches = sorted(
+            raw_matches = sorted(
                 storage.search_notes(self._workspace, q),
                 key=lambda p: p.stem.lower(),
             )
         elif q:
             q_low = q.lower()
-            matches = [p for p in self._all_docs if q_low in p.stem.lower()]
+            raw_matches = [p for p in self._all_docs if q_low in p.stem.lower()]
         else:
-            seen: set[Path] = set()
-            matches = []
-            for p in list(self._open_docs) + list(self._all_docs):
-                try:
-                    res = p.resolve()
-                except OSError:
-                    res = p
-                if res not in seen:
-                    seen.add(res)
-                    matches.append(p)
+            raw_matches = list(self._open_docs) + list(self._all_docs)
 
-        self.results_list.clear()
-        icon_color = self._palette.muted if self._palette else "#686762"
-        for doc_path in matches[:30]:
-            label = doc_path.stem
+        matches = self._dedup_paths(raw_matches)[:30]
+
+        # Detecta colisões de mesmo (stem, pasta) entre extensões diferentes (ex.: .md vs .taedraw)
+        entries: list[tuple[Path, str]] = []
+        key_counts: dict[tuple[str, str], int] = {}
+        for doc_path in matches:
+            rel_dir = ""
             if self._workspace is not None:
                 try:
                     rel = doc_path.resolve().relative_to(self._workspace.resolve())
                     if len(rel.parts) > 1:
-                        label = f"{doc_path.stem}   ·   {' / '.join(rel.parts[:-1])}"
+                        rel_dir = " / ".join(rel.parts[:-1])
                 except ValueError:
                     pass
+            key = (doc_path.stem.lower(), rel_dir.lower())
+            key_counts[key] = key_counts.get(key, 0) + 1
+            entries.append((doc_path, rel_dir))
+
+        self.results_list.clear()
+        icon_color = self._palette.muted if self._palette else "#686762"
+        for doc_path, rel_dir in entries:
+            key = (doc_path.stem.lower(), rel_dir.lower())
+            is_ambiguous = key_counts.get(key, 0) > 1
+            parts = [doc_path.stem]
+            if rel_dir:
+                parts.append(rel_dir)
+            if is_ambiguous and doc_path.suffix:
+                parts.append(doc_path.suffix.lower())
+            label = "   ·   ".join(parts)
             icon_name = (
                 "file_pdf"
                 if storage.is_pdf(doc_path)

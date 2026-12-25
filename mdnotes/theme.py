@@ -576,20 +576,30 @@ QToolButton#DocsMenuCloseBtn:hover {{
     background: {p.hover};
 }}
 QDialog#QuickSwitcherDialog {{
-    background: {p.sidebar_bg};
-    border: 1px solid {p.border};
-    border-radius: 10px;
+    background: transparent;
+    border: none;
+}}
+QFrame#QuickSwitcherCard {{
+    background: {'#223755' if is_blue else ('#20242D' if is_dark else '#FAF9F6')};
+    border: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
+    border-radius: 12px;
 }}
 QLineEdit#QuickSwitcherInput {{
-    background: {p.input_bg};
+    background: transparent;
     color: {p.text_strong};
-    border: 1px solid {p.border};
-    border-radius: 7px;
-    padding: 7px 10px;
-    font-size: 13px;
+    border: none;
+    outline: none;
+    padding: 4px 0px;
+    font-size: 13.5px;
 }}
 QLineEdit#QuickSwitcherInput:focus {{
-    border-color: {p.accent};
+    background: transparent;
+    border: none;
+    outline: none;
+}}
+QFrame#QuickSwitcherDivider {{
+    background: {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.07)' if is_dark else 'rgba(28, 28, 26, 0.07)')};
+    border: none;
 }}
 QListWidget#QuickSwitcherList {{
     background: transparent;
@@ -597,14 +607,35 @@ QListWidget#QuickSwitcherList {{
     color: {p.text};
     font-size: 12.5px;
     outline: none;
+    padding-right: 4px;
 }}
 QListWidget#QuickSwitcherList::item {{
-    padding: 6px 8px;
-    border-radius: 6px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    margin: 1px 2px;
 }}
 QListWidget#QuickSwitcherList::item:selected, QListWidget#QuickSwitcherList::item:hover {{
     background: {p.hover};
     color: {p.text_strong};
+}}
+QListWidget#QuickSwitcherList QScrollBar:vertical {{
+    background: transparent;
+    width: 4px;
+    margin: 4px 2px 4px 0px;
+    border: none;
+}}
+QListWidget#QuickSwitcherList QScrollBar::handle:vertical {{
+    background: {'rgba(190, 216, 248, 0.24)' if is_blue else ('rgba(255, 255, 255, 0.16)' if is_dark else 'rgba(28, 28, 26, 0.18)')};
+    border-radius: 2px;
+    min-height: 24px;
+}}
+QListWidget#QuickSwitcherList QScrollBar::add-line:vertical,
+QListWidget#QuickSwitcherList QScrollBar::sub-line:vertical,
+QListWidget#QuickSwitcherList QScrollBar::add-page:vertical,
+QListWidget#QuickSwitcherList QScrollBar::sub-page:vertical {{
+    background: transparent;
+    height: 0px;
+    border: none;
 }}
 
 /* ---------- Divisor ---------- */

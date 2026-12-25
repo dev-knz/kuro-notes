@@ -1687,9 +1687,9 @@ class MainWindow(QMainWindow):
             open_docs=self._active_open_docs(),
             palette=p,
         )
-        anchor = self.command_bar.mapToGlobal(self.command_bar.rect().bottomLeft())
-        x = anchor.x() + (self.command_bar.width() - self.quick_switcher.width()) // 2
-        y = anchor.y() + 4
+        win_top_left = self.mapToGlobal(QPoint(0, 0))
+        x = win_top_left.x() + (self.width() - self.quick_switcher.width()) // 2
+        y = win_top_left.y() + max(62, int(self.height() * 0.11))
         self.quick_switcher.move(x, y)
         self.quick_switcher.show()
         self.quick_switcher.search_input.setFocus()
