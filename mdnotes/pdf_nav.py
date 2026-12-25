@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons
+from . import i18n, icons
 from .drawing_model import (
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
@@ -249,7 +249,7 @@ class PdfNavDrawer(QFrame):
         hdr.setContentsMargins(0, 0, 0, 0)
         hdr.setSpacing(3)
 
-        self.thumbs_tab_btn = QPushButton("Miniaturas", self)
+        self.thumbs_tab_btn = QPushButton("", self)
         self.thumbs_tab_btn.setObjectName("PdfNavTabBtn")
         self.thumbs_tab_btn.setCheckable(True)
         self.thumbs_tab_btn.setChecked(True)
@@ -257,7 +257,7 @@ class PdfNavDrawer(QFrame):
         self.thumbs_tab_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.thumbs_tab_btn.clicked.connect(lambda: self.set_active_tab(self.TAB_THUMBS))
 
-        self.toc_tab_btn = QPushButton("Sumário", self)
+        self.toc_tab_btn = QPushButton("", self)
         self.toc_tab_btn.setObjectName("PdfNavTabBtn")
         self.toc_tab_btn.setCheckable(True)
         self.toc_tab_btn.setChecked(False)
@@ -270,7 +270,6 @@ class PdfNavDrawer(QFrame):
         self.close_btn.setFixedSize(22, 22)
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.close_btn.setToolTip("Fechar painel de navegação")
         self.close_btn.clicked.connect(self._on_close_clicked)
 
         hdr.addWidget(self.thumbs_tab_btn, 1)
@@ -310,10 +309,7 @@ class PdfNavDrawer(QFrame):
         self.toc_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.toc_list.itemClicked.connect(self._on_toc_clicked)
 
-        self.toc_empty_label = QLabel(
-            "Este documento não possui\nsumário embutido.",
-            toc_page,
-        )
+        self.toc_empty_label = QLabel("", toc_page)
         self.toc_empty_label.setObjectName("EmptyListLabel")
         self.toc_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.toc_empty_label.setWordWrap(True)
@@ -324,6 +320,13 @@ class PdfNavDrawer(QFrame):
         self.stack.addWidget(toc_page)
 
         root.addWidget(self.stack, 1)
+        self.retranslate_ui()
+
+    def retranslate_ui(self) -> None:
+        self.thumbs_tab_btn.setText(i18n.tr("pdf_nav.tab.thumbnails"))
+        self.toc_tab_btn.setText(i18n.tr("pdf_nav.tab.outline"))
+        self.close_btn.setToolTip(i18n.tr("pdf_nav.close_tooltip"))
+        self.toc_empty_label.setText(i18n.tr("pdf_nav.toc_empty"))
 
     @property
     def active_tab(self) -> int:

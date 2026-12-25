@@ -160,6 +160,9 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertFalse(hasattr(dv, "export_pdf_btn"))
             self.assertIn("Export note", win.export_btn.toolTip())
             self.assertIn("Reset normal page view", dv.reset_zoom_btn.toolTip())
+            self.assertEqual(dv.pdf_nav_drawer.thumbs_tab_btn.text(), "Thumbnails")
+            self.assertEqual(dv.pdf_nav_drawer.toc_tab_btn.text(), "Outline")
+            self.assertEqual(dv.pdf_nav_drawer.close_btn.toolTip(), "Close navigation panel")
 
             # Popover da caneta em inglês
             pp = dv.pen_popover
@@ -223,6 +226,9 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(dv.page_popover._title_label.text(), "Página")
             self.assertEqual(dv.page_popover.pattern_btns["plain"].text(), "Lisa")
+            self.assertEqual(dv.pdf_nav_drawer.thumbs_tab_btn.text(), "Miniaturas")
+            self.assertEqual(dv.pdf_nav_drawer.toc_tab_btn.text(), "Sumário")
+            self.assertEqual(dv.pdf_nav_drawer.close_btn.toolTip(), "Fechar painel de navegação")
             self.assertEqual(pp._title_label.text(), "Caneta")
             self.assertEqual(pp.reset_btn.text(), "Padrão")
             self.assertEqual(pp._width_label.text(), "Espessura")
