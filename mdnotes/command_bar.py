@@ -38,41 +38,41 @@ class CommandBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("TopCommandBar")
-        self.setFixedHeight(32)
-        self.setMinimumWidth(220)
-        self.setMaximumWidth(420)
+        self.setFixedHeight(28)
+        self.setMinimumWidth(180)
+        self.setMaximumWidth(320)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         self._palette: Palette | None = None
         self._doc_title: str = ""
 
+        # Espaçador esquerdo discreto para compensar visualmente o botão ▾ à direita
+        self._left_balance = QWidget(self)
+        self._left_balance.setFixedWidth(22)
+        self._left_balance.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
         self.main_btn = QPushButton(self)
         self.main_btn.setObjectName("CommandBarMainBtn")
-        self.main_btn.setIconSize(QSize(14, 14))
+        self.main_btn.setIconSize(QSize(13, 13))
         self.main_btn.setMinimumWidth(0)
         self.main_btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.main_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.main_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.main_btn.clicked.connect(self.searchRequested.emit)
 
-        self.sep = QFrame(self)
-        self.sep.setObjectName("CommandBarSep")
-        self.sep.setFrameShape(QFrame.Shape.NoFrame)
-        self.sep.setFixedSize(1, 16)
-
         self.menu_btn = QToolButton(self)
         self.menu_btn.setObjectName("CommandBarMenuBtn")
-        self.menu_btn.setFixedSize(26, 28)
-        self.menu_btn.setIconSize(QSize(13, 13))
+        self.menu_btn.setFixedSize(22, 22)
+        self.menu_btn.setIconSize(QSize(12, 12))
         self.menu_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.menu_btn.clicked.connect(self.docsMenuRequested.emit)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 0, 3, 0)
+        layout.setContentsMargins(4, 0, 4, 0)
         layout.setSpacing(2)
+        layout.addWidget(self._left_balance, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.main_btn, 1)
-        layout.addWidget(self.sep, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.menu_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.retranslate_ui()

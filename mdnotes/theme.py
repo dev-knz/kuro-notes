@@ -230,7 +230,6 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(255, 255, 255, 0.12)" if is_dark else "rgba(24, 26, 31, 0.12)")
     )
-    view_tab_bar_bg = "#223857" if is_blue else ("#15181F" if is_dark else "#EAE7DF")
     tab_hover_bg = (
         "rgba(255, 255, 255, 0.08)"
         if is_blue
@@ -491,37 +490,38 @@ QLineEdit#FindInput {{
     font-size: 12.5px;
 }}
 QFrame#ViewTabBar {{
-    background: {view_tab_bar_bg};
+    background: {'rgba(12, 22, 38, 0.34)' if is_blue else ('rgba(255, 255, 255, 0.055)' if is_dark else 'rgba(28, 28, 26, 0.055)')};
     border: none;
-    border-radius: 16px;
-    padding: 0px;
+    border-radius: 9px;
+    padding: 3px;
 }}
 QPushButton#ViewTabBtn {{
     background: transparent;
     color: {p.muted};
     border: none;
-    border-radius: 14px;
-    padding: 0px 12px;
+    border-radius: 6px;
+    padding: 0px 11px;
     font-size: 12px;
     font-weight: 500;
 }}
 QPushButton#ViewTabBtn:hover {{
     color: {p.text_strong};
-    background: {'rgba(255, 255, 255, 0.06)' if is_dark else 'rgba(24, 26, 31, 0.05)'};
+    background: {'rgba(255, 255, 255, 0.06)' if (is_dark or is_blue) else 'rgba(28, 28, 26, 0.045)'};
 }}
 QPushButton#ViewTabBtn:checked {{
-    background: {calc_eq_bg};
-    color: #FFFFFF;
-    border: none;
+    background: {'#385A8A' if is_blue else ('#2C313C' if is_dark else '#FFFFFF')};
+    color: {'#F4F8FD' if is_blue else ('#F1F3F7' if is_dark else '#1C1C1A')};
+    border: 1px solid {'rgba(190, 216, 248, 0.16)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
     font-weight: 600;
 }}
 QFrame#TopCommandBar {{
-    background: {'rgba(15, 24, 38, 0.55)' if is_blue else ('rgba(18, 20, 26, 0.65)' if is_dark else 'rgba(255, 255, 255, 0.65)')};
-    border: 1px solid {'rgba(180, 212, 250, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(0, 0, 0, 0.10)')};
+    background: {'rgba(12, 22, 38, 0.34)' if is_blue else ('rgba(255, 255, 255, 0.055)' if is_dark else 'rgba(28, 28, 26, 0.055)')};
+    border: 1px solid transparent;
     border-radius: 8px;
 }}
 QFrame#TopCommandBar:hover {{
-    border-color: {'rgba(180, 212, 250, 0.36)' if is_blue else ('rgba(255, 255, 255, 0.18)' if is_dark else 'rgba(0, 0, 0, 0.18)')};
+    background: {'rgba(12, 22, 38, 0.44)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
+    border-color: {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
 }}
 QPushButton#CommandBarMainBtn {{
     background: transparent;
@@ -529,29 +529,25 @@ QPushButton#CommandBarMainBtn {{
     border: none;
     border-radius: 6px;
     padding: 0 6px;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
-    text-align: left;
+    text-align: center;
 }}
 QPushButton#CommandBarMainBtn[placeholder="true"] {{
     color: {p.muted};
     font-weight: 400;
 }}
-QFrame#CommandBarSep {{
-    background: {'rgba(180, 212, 250, 0.20)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(0, 0, 0, 0.10)')};
-    border: none;
-}}
 QToolButton#CommandBarMenuBtn {{
     background: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: 5px;
     padding: 0;
 }}
 QToolButton#CommandBarMenuBtn:hover {{
-    background: {'rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(0, 0, 0, 0.06)'};
+    background: {'rgba(255, 255, 255, 0.09)' if (is_dark or is_blue) else 'rgba(28, 28, 26, 0.06)'};
 }}
 QToolButton#CommandBarMenuBtn:pressed {{
-    background: {'rgba(255, 255, 255, 0.14)' if is_dark else 'rgba(0, 0, 0, 0.10)'};
+    background: {'rgba(255, 255, 255, 0.14)' if (is_dark or is_blue) else 'rgba(28, 28, 26, 0.10)'};
 }}
 QPushButton#DocsMenuItemBtn {{
     background: transparent;

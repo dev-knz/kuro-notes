@@ -268,38 +268,38 @@ class MainWindow(QMainWindow):
         self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_btn.clicked.connect(self.toggle_sidebar)
 
-        # Seletor de navegação global em pílula arredondada (sem ícones internos)
+        # Seletor de navegação global segmentado (cantos concêntricos 9px / 6px)
         self.view_tab_bar = QFrame()
         self.view_tab_bar.setObjectName("ViewTabBar")
-        self.view_tab_bar.setFixedHeight(32)
+        self.view_tab_bar.setFixedHeight(30)
 
         self.notes_tab_btn = QPushButton("Notas")
         self.notes_tab_btn.setObjectName("ViewTabBtn")
         self.notes_tab_btn.setCheckable(True)
         self.notes_tab_btn.setChecked(True)
-        self.notes_tab_btn.setFixedHeight(26)
+        self.notes_tab_btn.setFixedHeight(24)
         self.notes_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.notes_tab_btn.setToolTip("Aba de Notas  (Ctrl+1)")
+        self.notes_tab_btn.setToolTip("Aba de Notas (Ctrl+1)")
         self.notes_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_NOTES))
 
         self.calendar_tab_btn = QPushButton("Calendário")
         self.calendar_tab_btn.setObjectName("ViewTabBtn")
         self.calendar_tab_btn.setCheckable(True)
-        self.calendar_tab_btn.setFixedHeight(26)
+        self.calendar_tab_btn.setFixedHeight(24)
         self.calendar_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.calendar_tab_btn.setToolTip("Aba de Calendário  (Ctrl+2 ou Ctrl+Shift+C)")
+        self.calendar_tab_btn.setToolTip("Aba de Calendário (Ctrl+2 ou Ctrl+Shift+C)")
         self.calendar_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_CALENDAR))
 
         self.flashcards_tab_btn = QPushButton("Flashcards")
         self.flashcards_tab_btn.setObjectName("ViewTabBtn")
         self.flashcards_tab_btn.setCheckable(True)
-        self.flashcards_tab_btn.setFixedHeight(26)
+        self.flashcards_tab_btn.setFixedHeight(24)
         self.flashcards_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.flashcards_tab_btn.setToolTip("Aba de Flashcards  (Ctrl+3)")
+        self.flashcards_tab_btn.setToolTip("Aba de Flashcards (Ctrl+3)")
         self.flashcards_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_FLASHCARDS))
 
         tab_bar_layout = QHBoxLayout(self.view_tab_bar)
-        tab_bar_layout.setContentsMargins(3, 3, 3, 3)
+        tab_bar_layout.setContentsMargins(0, 0, 0, 0)
         tab_bar_layout.setSpacing(2)
         tab_bar_layout.addWidget(self.notes_tab_btn)
         tab_bar_layout.addWidget(self.calendar_tab_btn)
@@ -740,18 +740,18 @@ class MainWindow(QMainWindow):
         side_w = max(left_w, right_w)
         # 20px margens horizontais + 16px espaçamento entre os 3 slots
         avail_center = total_w - (2 * side_w) - 36
-        if avail_center >= 220:
+        if avail_center >= 180:
             self.topbar_left_slot.setMinimumWidth(side_w)
             self.topbar_right_slot.setMinimumWidth(side_w)
-            self.command_bar.setMinimumWidth(220)
-            self.command_bar.setMaximumWidth(420)
-            self.command_bar.setFixedWidth(min(420, avail_center))
+            self.command_bar.setMinimumWidth(180)
+            self.command_bar.setMaximumWidth(320)
+            self.command_bar.setFixedWidth(min(320, avail_center))
         else:
             self.topbar_left_slot.setMinimumWidth(left_w)
             self.topbar_right_slot.setMinimumWidth(right_w)
-            narrow_w = max(168, min(420, total_w - left_w - right_w - 28))
-            self.command_bar.setMinimumWidth(min(220, narrow_w))
-            self.command_bar.setMaximumWidth(420)
+            narrow_w = max(168, min(320, total_w - left_w - right_w - 28))
+            self.command_bar.setMinimumWidth(min(180, narrow_w))
+            self.command_bar.setMaximumWidth(320)
             self.command_bar.setFixedWidth(narrow_w)
 
     def _sync_document_tab_bar_host(self) -> None:
