@@ -952,7 +952,8 @@ class AppAndUiTests(unittest.TestCase):
         sidebar.show()
         self._app.processEvents()
 
-        self.assertEqual(sidebar.search_shortcut_badge.text(), "Ctrl+P")
+        self.assertFalse(hasattr(sidebar, "search_input"))
+        self.assertFalse(hasattr(sidebar, "search_shortcut_badge"))
         self.assertEqual(sidebar.new_btn.text(), "")
         self.assertFalse(sidebar.new_btn.icon().isNull())
         self.assertGreaterEqual(
@@ -1099,12 +1100,14 @@ class AppAndUiTests(unittest.TestCase):
         header_center_y = sidebar.folder_label.geometry().center().y()
         for tool_btn in (sidebar.new_btn, sidebar.new_folder_btn, sidebar.sort_btn, sidebar.folder_btn):
             self.assertLessEqual(abs(tool_btn.geometry().center().y() - header_center_y), 3)
-            self.assertLess(tool_btn.geometry().bottom(), sidebar.search_input.geometry().top())
+            self.assertLess(tool_btn.geometry().bottom(), sidebar.tree.geometry().top())
 
-        # Busca fica diretamente acima da árvore (sem linha de ações intermediária)
+        # Sem linha de busca redundante na sidebar; árvore fica diretamente abaixo do cabeçalho
+        self.assertFalse(hasattr(sidebar, "search_input"))
+        self.assertFalse(hasattr(sidebar, "search_shortcut_badge"))
         self.assertLessEqual(
-            sidebar.tree.geometry().top() - sidebar.search_input.geometry().bottom(),
-            16,
+            sidebar.tree.geometry().top() - sidebar.new_btn.geometry().bottom(),
+            24,
         )
         self.assertIn("QToolButton#SidebarNewBtn", light_qss)
         self.assertIn("QFrame#StatusDot", light_qss)

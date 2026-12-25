@@ -225,7 +225,7 @@ class DocumentTabsTests(unittest.TestCase):
         bar = win.left_pane.tab_bar
         self.assertTrue(win.left_pane.header.isHidden())
         self.assertIs(bar.parent(), win.inline_tab_host)
-        self.assertFalse(win.inline_tab_host.isHidden())
+        self.assertTrue(win.inline_tab_host.isHidden())
         self.assertTrue(win.title_label.isHidden())
         self.assertEqual(bar.count(), 4)
         self.assertEqual(
@@ -750,7 +750,6 @@ class DocumentTabsTests(unittest.TestCase):
         self.assertLessEqual(abs(sizes_75_25[1] - right_25), 10)
 
     def test_inline_header_tabs_single_pane_calendar_flashcards_and_split_transitions(self) -> None:
-        from PySide6.QtWidgets import QSizePolicy
 
         from mdnotes.window import TAB_CALENDAR, TAB_FLASHCARDS, TAB_NOTES
 
@@ -765,24 +764,16 @@ class DocumentTabsTests(unittest.TestCase):
         win.open_note(nota_b)
         self._app.processEvents()
 
-        # 1. Modo Notas em painel único: DocumentTabBar inline na TopBar ao lado de Notas|Calendário|Flashcards
+        # 1. Modo Notas em painel único: fileira de abas fica oculta na TopBar (acessível via menu ▾ e Ctrl+Tab)
         self.assertFalse(win.is_split_open)
         self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
-        self.assertTrue(win.topbar.isAncestorOf(win.left_pane.tab_bar))
         self.assertTrue(bool(win.left_pane.tab_bar.property("inline")))
-        self.assertFalse(win.inline_tab_host.isHidden())
-        self.assertFalse(win.topbar_tabs_divider.isHidden())
+        self.assertTrue(win.inline_tab_host.isHidden())
+        self.assertTrue(win.topbar_tabs_divider.isHidden())
         self.assertTrue(win.left_pane.header.isHidden())
-        self.assertEqual(
-            win.left_pane.tab_bar.sizePolicy().horizontalPolicy(),
-            QSizePolicy.Policy.Expanding,
-        )
-        self.assertGreater(
-            win.inline_tab_host.geometry().left(),
-            win.view_tab_bar.geometry().right(),
-        )
+        self.assertEqual(win.left_pane.tab_bar.count(), 2)
 
-        # 2. Alternar para Calendário oculta a DocumentTabBar inline e o divisor
+        # 2. Alternar para Calendário mantém a DocumentTabBar inline oculta
         win.set_active_tab(TAB_CALENDAR)
         self._app.processEvents()
         self.assertTrue(win.inline_tab_host.isHidden())
@@ -795,16 +786,16 @@ class DocumentTabsTests(unittest.TestCase):
         self.assertTrue(win.inline_tab_host.isHidden())
         self.assertTrue(win.topbar_tabs_divider.isHidden())
 
-        # 4. Voltar para Notas restaura a DocumentTabBar inline no cabeçalho unificado
+        # 4. Voltar para Notas preserva os documentos abertos no modelo interno sem mostrar abas truncadas
         win.set_active_tab(TAB_NOTES)
         self._app.processEvents()
         self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
-        self.assertFalse(win.inline_tab_host.isHidden())
-        self.assertFalse(win.topbar_tabs_divider.isHidden())
+        self.assertTrue(win.inline_tab_host.isHidden())
+        self.assertTrue(win.topbar_tabs_divider.isHidden())
         self.assertTrue(win.left_pane.header.isHidden())
         self.assertEqual(win.left_pane.tab_bar.count(), 2)
 
-        # 5. Ativar Split View (Ctrl+\): oculta host inline e exibe abas independentes por painel
+        # 5. Ativar Split View (Ctrl+\): exibe abas independentes por painel
         win.toggle_split_view()
         self._app.processEvents()
         self.assertTrue(win.is_split_open)
@@ -816,14 +807,14 @@ class DocumentTabsTests(unittest.TestCase):
         self.assertFalse(win.left_pane.header.isHidden())
         self.assertFalse(win.right_pane.header.isHidden())
 
-        # 6. Sair do Split View (Ctrl+\): retorna para cabeçalho unificado sem linha extra
+        # 6. Sair do Split View (Ctrl+\): retorna ao modo limpo sem fileira de abas
         win.toggle_split_view()
         self._app.processEvents()
         self.assertFalse(win.is_split_open)
         self.assertIs(win.left_pane.tab_bar.parent(), win.inline_tab_host)
         self.assertTrue(bool(win.left_pane.tab_bar.property("inline")))
-        self.assertFalse(win.inline_tab_host.isHidden())
-        self.assertFalse(win.topbar_tabs_divider.isHidden())
+        self.assertTrue(win.inline_tab_host.isHidden())
+        self.assertTrue(win.topbar_tabs_divider.isHidden())
         self.assertTrue(win.left_pane.header.isHidden())
 
 

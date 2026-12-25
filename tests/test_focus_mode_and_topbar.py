@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, QSettings
 from PySide6.QtGui import QEnterEvent, QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton, QToolButton
 
 from mdnotes import i18n, storage, theme
 from mdnotes.drawing_model import DrawingPage, Stroke, dumps_document
@@ -232,6 +232,153 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         self.assertEqual(
             dv.focus_mode_btn.toolTip(), "Sair do Modo Foco — mostrar barra superior  (F11)"
         )
+
+    def test_pill_nav_switching_text_only_and_topbar_redesign(self) -> None:
+        workspace = self.root / "ws_pill"
+        workspace.mkdir()
+        win = self._make_window(workspace)
+        win.resize(1280, 760)
+        self.app.processEvents()
+
+        # Controle segmentado em pílula: texto curto sem ícones dentro dos botões
+        for btn in (win.notes_tab_btn, win.calendar_tab_btn, win.flashcards_tab_btn):
+            self.assertTrue(btn.icon().isNull())
+            self.assertTrue(btn.text().strip())
+
+        # Alternância Notes | Calendar | Flashcards
+        self.assertEqual(win.central_stack.currentIndex(), 0)
+        win.calendar_tab_btn.click()
+        self.app.processEvents()
+        self.assertEqual(win.central_stack.currentIndex(), 1)
+        self.assertTrue(win.calendar_tab_btn.isChecked())
+
+        win.flashcards_tab_btn.click()
+        self.app.processEvents()
+        self.assertEqual(win.central_stack.currentIndex(), 2)
+        self.assertTrue(win.flashcards_tab_btn.isChecked())
+
+        win.notes_tab_btn.click()
+        self.app.processEvents()
+        self.assertEqual(win.central_stack.currentIndex(), 0)
+        self.assertTrue(win.notes_tab_btn.isChecked())
+
+        # Create card é ícone flat com tooltip; abas horizontais ocultas no topo
+        self.assertEqual(win.create_card_btn.text(), "")
+        self.assertFalse(win.create_card_btn.icon().isNull())
+        self.assertTrue(win.create_card_btn.toolTip().strip())
+        self.assertTrue(win.inline_tab_host.isHidden())
+
+        # Linha Search notes... + Ctrl+P removida da sidebar esquerda
+        self.assertFalse(hasattr(win.sidebar, "search_input"))
+        self.assertFalse(hasattr(win.sidebar, "search_shortcut_badge"))
+
+        # Centralização geométrica da CommandBar na TopBar em janela larga
+        topbar_center = win.topbar.rect().center().x()
+        cmd_center = win.command_bar.mapTo(win.topbar, win.command_bar.rect().center()).x()
+        self.assertLessEqual(abs(cmd_center - topbar_center), 4)
+
+        # Estilos de pílula e command bar presentes nos 3 temas
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            qss = theme.stylesheet(theme.palette(theme_name))
+            self.assertIn("QFrame#ViewTabBar", qss)
+            self.assertIn("border-radius: 16px;", qss)
+            self.assertIn("border-radius: 14px;", qss)
+            self.assertIn("QFrame#TopCommandBar", qss)
+            self.assertIn("QPushButton#CommandBarMainBtn", qss)
+
+    def test_command_bar_quick_switcher_and_open_docs_menu(self) -> None:
+        workspace = self.root / "ws_cmd"
+        workspace.mkdir()
+        win = self._make_window(workspace)
+
+        # Sem documento aberto: exibe placeholder
+        self.assertEqual(win.command_bar.document_title, "")
+        self.assertEqual(
+            win.command_bar.main_btn.text(), i18n.tr("topbar.command_placeholder")
+        )
+
+        p1 = storage.create_note(workspace, "Calculo")
+        p2 = storage.create_note(workspace, "Fisica")
+        p3 = storage.create_note(workspace, "Quimica")
+
+        # Abre 2 notas; command bar mostra o título da nota ativa
+        win.open_note(p1)
+        win.open_note(p2)
+        self.app.processEvents()
+        self.assertEqual(win.command_bar.document_title, "Fisica")
+
+        # Clicar na command bar abre o Quick Switcher e permite filtrar/abrir p3
+        win.command_bar.main_btn.click()
+        self.app.processEvents()
+        self.assertTrue(win.quick_switcher.isVisible())
+        win.quick_switcher.search_input.setText("Quimica")
+        self.app.processEvents()
+        self.assertGreaterEqual(win.quick_switcher.results_list.count(), 1)
+        win.quick_switcher._activate_item(win.quick_switcher.results_list.item(0))
+        self.app.processEvents()
+        self.assertIsNotNone(win.active_pane.current)
+        self.assertEqual(win.active_pane.current.resolve(), p3.resolve())
+        self.assertEqual(win.command_bar.document_title, "Quimica")
+
+        # Menu ▾ lista documentos abertos, alterna para Calculo e fecha Fisica
+        menu = win._create_open_docs_menu()
+        item_btns = menu.findChildren(QPushButton, "DocsMenuItemBtn")
+        item_labels = [b.text() for b in item_btns]
+        self.assertEqual(item_labels, ["Calculo", "Fisica", "Quimica"])
+
+        # Alterna para Calculo pelo botão do menu
+        calc_btn = next(b for b in item_btns if b.text() == "Calculo")
+        calc_btn.click()
+        self.app.processEvents()
+        self.assertEqual(win.active_pane.current.resolve(), p1.resolve())
+        self.assertEqual(win.command_bar.document_title, "Calculo")
+
+        # Fecha Fisica pelo botão × inline no menu e confirma que passa para Recentes
+        menu2 = win._create_open_docs_menu()
+        close_btns = menu2.findChildren(QToolButton, "DocsMenuCloseBtn")
+        self.assertEqual(len(close_btns), 3)
+        close_btns[1].click()  # Fecha Fisica
+        self.app.processEvents()
+        remaining = [p.resolve() for p in win.active_pane.tab_bar.paths()]
+        self.assertNotIn(p2.resolve(), remaining)
+        self.assertIn(p1.resolve(), remaining)
+        self.assertIn(p3.resolve(), remaining)
+
+        menu3 = win._create_open_docs_menu()
+        recent_texts = [a.text() for a in menu3.actions()]
+        self.assertIn("Fisica", recent_texts)
+
+    def test_draw_toolbar_has_no_duplicate_export_button_and_topbar_i18n_parity(self) -> None:
+        workspace = self.root / "ws_export_dedup"
+        workspace.mkdir()
+        draw_path = workspace / "Caderno.taedraw"
+        draw_path.write_text(dumps_document([]), encoding="utf-8")
+
+        win = self._make_window(workspace)
+        win.open_note(draw_path)
+        self.app.processEvents()
+
+        dv = win.active_pane.drawing_view
+        self.assertFalse(hasattr(dv, "export_pdf_btn"))
+        self.assertTrue(hasattr(win, "export_btn"))
+        self.assertFalse(win.export_btn.isHidden())
+
+        expected_keys = (
+            "topbar.command_placeholder",
+            "topbar.command_tooltip",
+            "topbar.docs_menu_tooltip",
+            "topbar.docs_menu.open_header",
+            "topbar.docs_menu.recent_header",
+            "topbar.docs_menu.close_doc",
+            "topbar.docs_menu.empty",
+            "topbar.quick_switcher_placeholder",
+            "topbar.quick_switcher_empty",
+        )
+        for key in expected_keys:
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_EN])
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_PT_BR])
+            self.assertTrue(i18n.TRANSLATIONS[i18n.LANG_EN][key].strip())
+            self.assertTrue(i18n.TRANSLATIONS[i18n.LANG_PT_BR][key].strip())
 
 
 if __name__ == "__main__":
