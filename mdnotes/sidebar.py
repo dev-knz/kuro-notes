@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QPushButton,
     QStyledItemDelegate,
@@ -22,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __app_name__, i18n, icons, storage
-from .theme import DARK, Palette, create_mono_font
+from .theme import DARK, Palette
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -200,9 +199,6 @@ class Sidebar(QFrame):
         self._expanded_dirs: set[Path] = set()
         self._pending_rename: tuple[Path, str] | None = None
 
-        self._search_timer = QTimer(self, singleShot=True, interval=130)
-        self._search_timer.timeout.connect(self._rebuild_tree)
-
         # Cabeçalho: marca Kuro Notes + criar (+) + nova pasta + ordenar + trocar pasta
         self.folder_label = QLabel(__app_name__)
         self.folder_label.setObjectName("FolderLabel")
@@ -273,25 +269,6 @@ class Sidebar(QFrame):
         header.addWidget(self.sort_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(self.folder_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        # Campo de busca rápida (Ctrl+P) com debounce e badge de atalho monoespaçado
-        self.search_input = QLineEdit()
-        self.search_input.setObjectName("SidebarSearch")
-        self.search_input.setPlaceholderText("Buscar notas…")
-        self.search_input.setClearButtonEnabled(True)
-        self.search_input.textChanged.connect(self._on_search_changed)
-        self.search_input.installEventFilter(self)
-
-        self.search_shortcut_badge = QLabel("Ctrl+P")
-        self.search_shortcut_badge.setObjectName("ShortcutBadge")
-        self.search_shortcut_badge.setFont(create_mono_font(pixel_size=11))
-        self.search_shortcut_badge.setToolTip("Atalho para focar a busca rápida")
-
-        search_row = QHBoxLayout()
-        search_row.setContentsMargins(10, 0, 10, 8)
-        search_row.setSpacing(4)
-        search_row.addWidget(self.search_input, 1)
-        search_row.addWidget(self.search_shortcut_badge)
-
         # Árvore de pastas e notas com Drag & Drop
         self.tree = _NoteTreeWidget(self)
         self.tree.setObjectName("NoteTree")
@@ -350,7 +327,6 @@ class Sidebar(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addLayout(header)
-        layout.addLayout(search_row)
         layout.addWidget(self.empty_label)
         layout.addWidget(self.tree, 1)
         layout.addLayout(footer)
@@ -378,10 +354,6 @@ class Sidebar(QFrame):
 
     def set_pinned(self, pinned: set[Path]) -> None:
         self._pinned = set(pinned)
-
-    def focus_search(self) -> None:
-        self.search_input.setFocus()
-        self.search_input.selectAll()
 
     def _selected_item(self) -> QTreeWidgetItem | None:
         selected = self.tree.selectedItems()
@@ -451,11 +423,6 @@ class Sidebar(QFrame):
             self._update_item_actions()
             return
 
-        query = self.search_input.text().strip()
-        matching_notes = (
-            storage.search_notes(self._root_folder, query) if query else None
-        )
-
         # 0. Lista completa de notas (reaproveitando o resultado já coletado quando disponível)
         if preloaded_notes is not None:
             all_notes = list(preloaded_notes)
@@ -470,12 +437,10 @@ class Sidebar(QFrame):
         subdirs_by_dir = self._scan_subfolders_map(self._root_folder)
         signature = (
             self._root_folder,
-            query,
             self._sort_by,
             frozenset(self._pinned),
             tuple(all_notes),
             tuple((d, tuple(subs)) for d, subs in subdirs_by_dir.items()),
-            frozenset(matching_notes) if matching_notes is not None else None,
         )
         if signature == self._last_tree_signature:
             self.select(self._current_note)
@@ -498,8 +463,6 @@ class Sidebar(QFrame):
         for path in all_notes:
             if path not in self._pinned:
                 continue
-            if matching_notes is not None and path not in matching_notes:
-                continue
             hoisted_pinned.add(path)
             item = self._create_note_item(
                 path,
@@ -515,8 +478,8 @@ class Sidebar(QFrame):
         total_items += self._populate_dir(
             self._root_folder,
             root_item,
-            matching_notes,
-            force_expand=bool(query),
+            None,
+            force_expand=False,
             skip_notes=hoisted_pinned,
             notes_by_dir=notes_by_dir,
             subdirs_by_dir=subdirs_by_dir,
@@ -529,9 +492,7 @@ class Sidebar(QFrame):
 
         self.tree.blockSignals(False)
         self.tree.verticalScrollBar().setValue(scroll)
-        self.empty_label.setText(
-            i18n.tr("sidebar.empty_search") if query else i18n.tr("sidebar.empty_folder")
-        )
+        self.empty_label.setText(i18n.tr("sidebar.empty_folder"))
         self.empty_label.setVisible(total_items == 0)
         self._update_item_actions()
 
@@ -674,8 +635,6 @@ class Sidebar(QFrame):
         return icons.icon("file", md_color)
 
     def retranslate_ui(self) -> None:
-        self.search_input.setPlaceholderText(i18n.tr("sidebar.search_placeholder"))
-        self.search_shortcut_badge.setToolTip(i18n.tr("sidebar.search_shortcut_tooltip"))
         self.new_btn.setToolTip(i18n.tr("sidebar.new_tooltip"))
         self.new_note_action.setText(i18n.tr("sidebar.new_note"))
         self.new_note_action.setToolTip(i18n.tr("sidebar.new_note_tooltip"))
@@ -689,10 +648,7 @@ class Sidebar(QFrame):
             i18n.tr("sidebar.theme_light") if self._is_dark else i18n.tr("sidebar.theme_dark")
         )
         self.settings_btn.setToolTip(i18n.tr("sidebar.settings_tooltip"))
-        query = self.search_input.text().strip()
-        self.empty_label.setText(
-            i18n.tr("sidebar.empty_search") if query else i18n.tr("sidebar.empty_folder")
-        )
+        self.empty_label.setText(i18n.tr("sidebar.empty_folder"))
         self._update_sort_icon()
         self._update_new_folder_tooltip()
 
@@ -777,13 +733,6 @@ class Sidebar(QFrame):
                     child.setIcon(0, draw_icon)
                 else:
                     child.setIcon(0, file_icon)
-
-    def _on_search_changed(self, text: str = "") -> None:
-        if not text.strip():
-            self._search_timer.stop()
-            self._rebuild_tree()
-        else:
-            self._search_timer.start()
 
     def _on_item_expanded(self, item: QTreeWidgetItem) -> None:
         raw = item.data(0, PATH_ROLE)
@@ -964,21 +913,6 @@ class Sidebar(QFrame):
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     def eventFilter(self, obj, event) -> bool:
-        if obj is self.search_input and event.type() == QEvent.Type.KeyPress:
-            key = event.key()
-            if key == Qt.Key.Key_Escape:
-                self.search_input.clear()
-                self.renameFinished.emit()
-                return True
-            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Down):
-                if self._search_timer.isActive():
-                    self._search_timer.stop()
-                    self._rebuild_tree()
-                first = self._first_note_item(self.tree.invisibleRootItem())
-                if first is not None:
-                    self.tree.setCurrentItem(first)
-                    self.tree.setFocus()
-                return True
         if obj is self.tree and event.type() == QEvent.Type.KeyPress and not self.is_renaming():
             item = self.tree.currentItem()
             key = event.key()
