@@ -138,10 +138,16 @@ class ChalkSettingsPopover(QFrame):
             preset_row.addWidget(btn, 1)
         layout.addLayout(preset_row)
 
-        # Divisor + controles de áudio dinâmico do giz
+        # Divisor + gesto de apagar + controles de áudio dinâmico do giz
         divider = QFrame(self)
         divider.setObjectName("PenPopoverDivider")
         layout.addWidget(divider)
+
+        (
+            self.scribble_erase_toggle,
+            self._scribble_erase_title_label,
+            self._scribble_erase_hint_label,
+        ) = self._add_toggle_row(layout, "", "", "")
 
         (
             self.chalk_sound_toggle,
@@ -175,6 +181,7 @@ class ChalkSettingsPopover(QFrame):
         self.sensitivity_slider.valueChanged.connect(self._on_controls_changed)
         self.curve_slider.valueChanged.connect(self._on_controls_changed)
         self.smoothing_slider.valueChanged.connect(self._on_controls_changed)
+        self.scribble_erase_toggle.toggled.connect(self._on_controls_changed)
         self.chalk_sound_toggle.toggled.connect(self._on_chalk_sound_toggled)
         self.chalk_sound_volume_slider.valueChanged.connect(self._on_chalk_sound_volume_changed)
 
@@ -213,6 +220,9 @@ class ChalkSettingsPopover(QFrame):
                 )
             )
 
+        self._scribble_erase_title_label.setText(i18n.tr("chalk.scribble_erase.title"))
+        self._scribble_erase_hint_label.setText(i18n.tr("chalk.scribble_erase.hint"))
+        self.scribble_erase_toggle.setToolTip(i18n.tr("chalk.scribble_erase.tooltip"))
         self._chalk_sound_title_label.setText(i18n.tr("pen.chalk_sound.title"))
         self._chalk_sound_hint_label.setText(i18n.tr("pen.chalk_sound.hint"))
         self.chalk_sound_toggle.setToolTip(i18n.tr("pen.chalk_sound.tooltip"))
@@ -316,6 +326,7 @@ class ChalkSettingsPopover(QFrame):
             self.sensitivity_slider.setValue(clamped.sensibilidade_pressao)
             self.curve_slider.setValue(clamped.curva_gamma)
             self.smoothing_slider.setValue(clamped.suavizacao)
+            self.scribble_erase_toggle.setChecked(clamped.riscar_apagar)
             self._update_value_labels()
         finally:
             self._syncing = False
@@ -355,6 +366,7 @@ class ChalkSettingsPopover(QFrame):
         self.reset_btn.setIcon(icons.icon("rotate_ccw", p.muted, size=12))
         self.test_sound_btn.setIcon(icons.icon("play", p.muted, size=11))
         self.preview.apply_theme(p)
+        self.scribble_erase_toggle.apply_theme(p)
         self.chalk_sound_toggle.apply_theme(p)
         self.update()
 
@@ -398,7 +410,7 @@ class ChalkSettingsPopover(QFrame):
             curva_gamma=self.curve_slider.value(),
             suavizacao=self.smoothing_slider.value(),
             ajuste_formas=self._settings.ajuste_formas,
-            riscar_apagar=self._settings.riscar_apagar,
+            riscar_apagar=self.scribble_erase_toggle.isChecked(),
             botao_borracha=self._settings.botao_borracha,
             brush=BRUSH_CHALK,
         ).clamped()

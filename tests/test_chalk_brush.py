@@ -436,6 +436,90 @@ class ChalkBrushTests(unittest.TestCase):
             engine.cleanup()
             self.assertTrue(engine._closed)
 
+    def test_chalk_scribble_to_erase_toggle_persists_and_controls_gesture(self) -> None:
+        from mdnotes import i18n
+
+        # Paridade i18n
+        for key in (
+            "chalk.scribble_erase.title",
+            "chalk.scribble_erase.hint",
+            "chalk.scribble_erase.tooltip",
+        ):
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_EN])
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_PT_BR])
+
+        import time
+
+        def _draw_zigzag_over_target(canvas) -> None:
+            corners = [
+                (95.0, 126.0), (185.0, 128.0), (95.0, 130.0),
+                (185.0, 132.0), (95.0, 128.0), (185.0, 130.0),
+                (95.0, 132.0), (185.0, 134.0), (95.0, 130.0),
+            ]
+            pts: list[tuple[float, float]] = []
+            for i in range(len(corners) - 1):
+                x0, y0 = corners[i]
+                x1, y1 = corners[i + 1]
+                for step in range(4):
+                    t = step / 4.0
+                    pts.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
+            pts.append(corners[-1])
+            now = time.monotonic()
+            canvas.begin_stroke(QPointF(*pts[0]), 0.8, timestamp=now)
+            for idx, (x, y) in enumerate(pts[1:], start=1):
+                canvas.extend_stroke(QPointF(x, y), 0.8, timestamp=now + idx * 0.012)
+            canvas.end_stroke()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = str(Path(tmp) / "chalk_scribble.ini")
+            note = Path(tmp) / "quadro.taedraw"
+            note.write_text(dumps_document([]), encoding="utf-8")
+
+            s1 = QSettings(ini, QSettings.Format.IniFormat)
+            view1 = DrawingView(settings=s1)
+            try:
+                view1.load_file(note)
+                view1.set_tool(TOOL_CHALK)
+                # Padrão: ativado
+                self.assertTrue(view1.chalk_popover.scribble_erase_toggle.isChecked())
+                self.assertTrue(view1.canvas.chalk_settings.riscar_apagar)
+
+                # Traço alvo + rabisco em zigue-zague com giz -> apaga o traço alvo
+                t0 = time.monotonic()
+                view1.canvas.begin_stroke(QPointF(100.0, 130.0), 0.8, timestamp=t0)
+                view1.canvas.extend_stroke(QPointF(180.0, 130.0), 0.8, timestamp=t0 + 0.05)
+                view1.canvas.end_stroke()
+                self.assertEqual(len(view1.canvas.strokes()), 1)
+
+                _draw_zigzag_over_target(view1.canvas)
+                self.assertEqual(len(view1.canvas.strokes()), 0)
+
+                # Desativa o toggle no popover do giz -> rabisco desenha normalmente sem apagar
+                view1.chalk_popover.scribble_erase_toggle.setChecked(False)
+                self.assertFalse(view1.canvas.chalk_settings.riscar_apagar)
+
+                t1 = time.monotonic()
+                view1.canvas.begin_stroke(QPointF(100.0, 130.0), 0.8, timestamp=t1)
+                view1.canvas.extend_stroke(QPointF(180.0, 130.0), 0.8, timestamp=t1 + 0.05)
+                view1.canvas.end_stroke()
+                self.assertEqual(len(view1.canvas.strokes()), 1)
+
+                _draw_zigzag_over_target(view1.canvas)
+                self.assertEqual(len(view1.canvas.strokes()), 2)
+            finally:
+                view1.cleanup()
+                view1.deleteLater()
+
+            # Persistência em QSettings ao reabrir
+            s2 = QSettings(ini, QSettings.Format.IniFormat)
+            view2 = DrawingView(settings=s2)
+            try:
+                self.assertFalse(view2.canvas.chalk_settings.riscar_apagar)
+                self.assertFalse(view2.chalk_popover.scribble_erase_toggle.isChecked())
+            finally:
+                view2.cleanup()
+                view2.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

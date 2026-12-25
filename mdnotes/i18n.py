@@ -207,6 +207,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "chalk.reset_tooltip": "Reset chalk settings to defaults",
         "chalk.sound.test": "Test sound",
         "chalk.sound.test_tooltip": "Play a short chalk stroke preview at the current volume",
+        "chalk.scribble_erase.title": "Scribble to erase",
+        "chalk.scribble_erase.hint": "Scribble zigzag over strokes to erase",
+        "chalk.scribble_erase.tooltip": "Scribble to erase: draw a quick zigzag over strokes to erase them without switching tools",
         "drawing.tool.chalk": "Chalk  (C) — click again to adjust thickness, pressure, stabilization, and sound",
         # Settings dialog
         "settings.title": "Settings",
@@ -558,6 +561,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "chalk.reset_tooltip": "Restaurar configurações padrão do giz",
         "chalk.sound.test": "Testar som",
         "chalk.sound.test_tooltip": "Reproduzir um breve risco de teste no volume atual",
+        "chalk.scribble_erase.title": "Riscar para apagar",
+        "chalk.scribble_erase.hint": "Rabiscar em zigue-zague sobre traços",
+        "chalk.scribble_erase.tooltip": "Riscar para apagar: rabisque em zigue-zague sobre traços para apagá-los sem trocar de ferramenta",
         "drawing.tool.chalk": "Giz  (C) — clique novamente para ajustar espessura, pressão, estabilização e som",
         # Configurações
         "settings.title": "Configurações",

@@ -1949,9 +1949,10 @@ class DrawingCanvas(QGraphicsView):
         ]
 
     def _try_scribble_erase(self, item: StrokeItem) -> bool:
-        """Detecta Scribble-to-Erase ao soltar a caneta, descarta o rabisco e apaga os traços intersectados."""
+        """Detecta Scribble-to-Erase ao soltar a caneta/giz, descarta o rabisco e apaga os traços intersectados."""
+        active_settings = self._chalk_settings if item.stroke.is_chalk else self._pen_settings
         if (
-            not self._pen_settings.riscar_apagar
+            not active_settings.riscar_apagar
             or item.stroke.highlighter
             or self._snapped_shape is not None
             or not self._items
