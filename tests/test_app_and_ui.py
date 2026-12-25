@@ -828,19 +828,31 @@ class AppAndUiTests(unittest.TestCase):
         settings = QSettings(str(settings_ini), QSettings.Format.IniFormat)
 
         panel = self._track(RightSidebar(settings=settings))
+        panel.resize(260, 620)
+        panel.show()
+        self._app.processEvents()
+
+        # Sem seta de recolher (v) sobrando no cabeçalho do Pomodoro ou da Calculadora
+        self.assertFalse(hasattr(panel, "pomo_collapse_btn"))
+        self.assertTrue(panel.calculator.collapse_btn.isHidden())
+
+        # Selo "0 cycles" fica abaixo do botão Start (fora da linha do título Pomodoro)
+        self.assertIs(panel.cycle_badge.parentWidget(), panel.pomo_card)
+        self.assertGreaterEqual(
+            panel.cycle_badge.geometry().top(),
+            panel.start_pause_btn.geometry().bottom(),
+        )
         self.assertFalse(panel.is_pomodoro_collapsed)
         self.assertFalse(panel.pomo_body.isHidden())
-        self.assertEqual(panel.pomo_collapse_btn.text(), "▾")
 
-        # Inicia o timer e recolhe pelo botão do cabeçalho
+        # Inicia o timer e recolhe programaticamente (mantendo compatibilidade da API)
         panel.toggle_pomodoro()
         self.assertTrue(panel.is_pomodoro_running)
         before_secs = panel.remaining_seconds
 
-        panel.pomo_collapse_btn.click()
+        panel.set_pomodoro_collapsed(True)
         self.assertTrue(panel.is_pomodoro_collapsed)
         self.assertTrue(panel.pomo_body.isHidden())
-        self.assertEqual(panel.pomo_collapse_btn.text(), "▸")
         self.assertTrue(settings.value("ui/pomodoro_collapsed", False, bool))
 
         # Timer continua rodando normalmente em segundo plano enquanto recolhido
@@ -848,25 +860,14 @@ class AppAndUiTests(unittest.TestCase):
         panel._on_tick()
         self.assertEqual(panel.remaining_seconds, before_secs - 1)
 
-        # Nova instância restaura estado recolhido do QSettings
+        # Nova instância restaura estado recolhido do QSettings e expande via API
         panel2 = self._track(RightSidebar(settings=settings))
         self.assertTrue(panel2.is_pomodoro_collapsed)
         self.assertTrue(panel2.pomo_body.isHidden())
-        self.assertEqual(panel2.pomo_collapse_btn.text(), "▸")
 
-        # Clicar no título "Pomodoro" expande novamente e persiste
-        click_ev = QMouseEvent(
-            QEvent.Type.MouseButtonRelease,
-            QPointF(6.0, 6.0),
-            QPointF(6.0, 6.0),
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-            Qt.KeyboardModifier.NoModifier,
-        )
-        QApplication.sendEvent(panel2.pomo_title, click_ev)
+        panel2.set_pomodoro_collapsed(False)
         self.assertFalse(panel2.is_pomodoro_collapsed)
         self.assertFalse(panel2.pomo_body.isHidden())
-        self.assertEqual(panel2.pomo_collapse_btn.text(), "▾")
         self.assertFalse(settings.value("ui/pomodoro_collapsed", True, bool))
 
     def test_main_window_right_sidebar_toggle_and_persistence(self) -> None:

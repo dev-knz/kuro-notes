@@ -474,14 +474,6 @@ class RightSidebar(QFrame):
         self.pomo_title.setObjectName("PanelTitle")
         self.pomo_title.setMinimumWidth(0)
         self.pomo_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.pomo_title.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.pomo_title.setToolTip("Recolher / expandir Pomodoro")
-        self.pomo_title.installEventFilter(self)
-
-        self.cycle_badge = QLabel("0 ciclos", self.pomo_page)
-        self.cycle_badge.setObjectName("PanelBadge")
-        self.cycle_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        self.cycle_badge.setToolTip("Ciclos de foco concluídos")
 
         self.sound_toggle_btn = QToolButton(self.pomo_page)
         self.sound_toggle_btn.setObjectName("PomodoroSoundBtn")
@@ -500,25 +492,16 @@ class RightSidebar(QFrame):
         self.reset_cycles_btn.setToolTip("Zerar contador de ciclos")
         self.reset_cycles_btn.clicked.connect(self.reset_pomodoro_cycles)
 
-        self.pomo_collapse_btn = QToolButton(self.pomo_page)
-        self.pomo_collapse_btn.setObjectName("PomodoroCollapseBtn")
-        self.pomo_collapse_btn.setFixedSize(24, 24)
-        self.pomo_collapse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.pomo_collapse_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.pomo_collapse_btn.clicked.connect(self.toggle_pomodoro_collapsed)
-
         pomo_actions = QHBoxLayout()
         pomo_actions.setContentsMargins(0, 0, 0, 0)
-        pomo_actions.setSpacing(2)
+        pomo_actions.setSpacing(4)
         pomo_actions.addWidget(self.sound_toggle_btn)
         pomo_actions.addWidget(self.reset_cycles_btn)
-        pomo_actions.addWidget(self.pomo_collapse_btn)
 
         pomo_header = QHBoxLayout()
         pomo_header.setContentsMargins(12, 8, 10, 6)
         pomo_header.setSpacing(6)
         pomo_header.addWidget(self.pomo_title, 1)
-        pomo_header.addWidget(self.cycle_badge)
         pomo_header.addLayout(pomo_actions)
 
         # Cartão principal do Pomodoro
@@ -629,12 +612,19 @@ class RightSidebar(QFrame):
         controls_row.addWidget(self.start_pause_btn, 1)
         controls_row.addWidget(self.skip_btn)
 
+        self.cycle_badge = QLabel("0 ciclos", self.pomo_card)
+        self.cycle_badge.setObjectName("PanelBadge")
+        self.cycle_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cycle_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        self.cycle_badge.setToolTip("Ciclos de foco concluídos")
+
         card_layout = QVBoxLayout(self.pomo_card)
         card_layout.setContentsMargins(8, 10, 8, 10)
         card_layout.setSpacing(8)
         card_layout.addWidget(self.mode_bar)
         card_layout.addLayout(dial_row)
         card_layout.addLayout(controls_row)
+        card_layout.addWidget(self.cycle_badge, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.pomo_body = QWidget(self.pomo_page)
         card_wrap = QHBoxLayout(self.pomo_body)
@@ -716,6 +706,7 @@ class RightSidebar(QFrame):
         # ---- Página 3: Mini Calculadora de Estudos ----
         self.calc_page = QWidget(self)
         self.calculator = StudyCalculatorWidget(settings=self._settings, parent=self.calc_page)
+        self.calculator.collapse_btn.hide()
         calc_page_layout = QVBoxLayout(self.calc_page)
         calc_page_layout.setContentsMargins(0, 0, 0, 0)
         calc_page_layout.setSpacing(0)
@@ -867,10 +858,6 @@ class RightSidebar(QFrame):
 
     def _apply_pomodoro_collapsed_state(self, *, save: bool) -> None:
         self.pomo_body.setVisible(not self._pomodoro_collapsed)
-        self.pomo_collapse_btn.setText("▸" if self._pomodoro_collapsed else "▾")
-        self.pomo_collapse_btn.setToolTip(
-            "Expandir Pomodoro" if self._pomodoro_collapsed else "Recolher Pomodoro"
-        )
         if save:
             self._settings.setValue("ui/pomodoro_collapsed", self._pomodoro_collapsed)
         self.pomodoroCollapsedChanged.emit(self._pomodoro_collapsed)
