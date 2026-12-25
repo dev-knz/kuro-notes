@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QDropEvent, QMouseEvent, QPainter, QPen
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QDropEvent, QFont, QIcon, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QStyledItemDelegate,
+    QStyleOptionViewItem,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import i18n, icons, storage
-from .theme import DARK, Palette
+from .theme import BLUE, DARK, Palette
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -59,27 +60,92 @@ class _RenameDelegate(QStyledItemDelegate):
 
 
 class _NoteTreeWidget(QTreeWidget):
-    """QTreeWidget com suporte a Drag & Drop seguro e guias verticais de indentação."""
+    """QTreeWidget com Drag & Drop seguro, pílula contínua de seleção/hover e guias discretas."""
 
     def __init__(self, sidebar: "Sidebar") -> None:
         super().__init__(sidebar)
         self._sidebar = sidebar
-        self._guide_color = QColor("#D5D1C8")
-        self._chevron_color = QColor("#686762")
+        self._guide_color = QColor(28, 28, 26, 36)
+        self._chevron_color = QColor("#8F8E8A")
+        self._chevron_active_color = QColor("#1C1C1A")
+        self._hover_bg = QColor("#ECEAE2")
+        self._selected_bg = QColor("#E6E2D8")
+        self._hovered_index: QModelIndex = QModelIndex()
+        self.setMouseTracking(True)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
 
-    def set_theme_colors(self, guide_color: str, chevron_color: str) -> None:
+    def set_theme_colors(
+        self,
+        guide_color: str | QColor,
+        chevron_color: str | QColor,
+        hover_bg: str | QColor | None = None,
+        selected_bg: str | QColor | None = None,
+        chevron_active_color: str | QColor | None = None,
+    ) -> None:
         self._guide_color = QColor(guide_color)
         self._chevron_color = QColor(chevron_color)
+        if hover_bg is not None:
+            self._hover_bg = QColor(hover_bg)
+        if selected_bg is not None:
+            self._selected_bg = QColor(selected_bg)
+        if chevron_active_color is not None:
+            self._chevron_active_color = QColor(chevron_active_color)
         self.viewport().update()
+
+    def _is_row_selected(self, index: QModelIndex) -> bool:
+        sel = self.selectionModel()
+        return bool(index.isValid() and sel is not None and sel.isSelected(index))
+
+    def _is_row_hovered(self, index: QModelIndex) -> bool:
+        return bool(index.isValid() and index == self._hovered_index)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        idx = self.indexAt(event.position().toPoint())
+        if idx != self._hovered_index:
+            self._hovered_index = idx
+            self.viewport().update()
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        if self._hovered_index.isValid():
+            self._hovered_index = QModelIndex()
+            self.viewport().update()
+        super().leaveEvent(event)
+
+    def drawRow(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> None:
+        is_selected = self._is_row_selected(index)
+        is_hovered = self._is_row_hovered(index)
+        if is_selected or is_hovered:
+            vw = self.viewport().width()
+            if vw > 16 and option.rect.height() > 2:
+                pill_rect = QRectF(
+                    7.0,
+                    float(option.rect.top()) + 1.0,
+                    float(vw - 14),
+                    float(option.rect.height()) - 2.0,
+                )
+                path = QPainterPath()
+                path.addRoundedRect(pill_rect, 6.0, 6.0)
+                painter.save()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.fillPath(path, self._selected_bg if is_selected else self._hover_bg)
+                painter.restore()
+        super().drawRow(painter, option, index)
 
     def drawBranches(self, painter: QPainter, rect: QRect, index: QModelIndex) -> None:
         if not index.isValid() or rect.width() <= 0:
             return
         indent = max(1, self.indentation())
+        is_highlighted = self._is_row_selected(index) or self._is_row_hovered(index)
 
         depth = 0
         parent = index.parent()
@@ -88,8 +154,8 @@ class _NoteTreeWidget(QTreeWidget):
             parent = parent.parent()
 
         painter.save()
-        # Linhas verticais finas (1px) conectando pastas expandidas aos filhos
-        if depth > 0:
+        # Linhas verticais sutis (1px, baixa opacidade) apenas fora da pílula ativa/hover
+        if depth > 0 and not is_highlighted:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
             guide_pen = QPen(self._guide_color, 1.0)
             painter.setPen(guide_pen)
@@ -102,8 +168,9 @@ class _NoteTreeWidget(QTreeWidget):
         has_children = self.model().hasChildren(index) if self.model() is not None else False
         if is_dir or has_children:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            chevron_color = self._chevron_active_color if is_highlighted else self._chevron_color
             chevron_pen = QPen(
-                self._chevron_color,
+                chevron_color,
                 1.35,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
@@ -283,7 +350,7 @@ class Sidebar(QFrame):
         self.tree.setObjectName("NoteTree")
         self.tree.setHeaderHidden(True)
         self.tree.setColumnCount(1)
-        self.tree.setIndentation(18)
+        self.tree.setIndentation(16)
         self.tree.setIconSize(QSize(15, 15))
         self.tree.setUniformRowHeights(True)
         self.tree.setAnimated(True)
@@ -393,7 +460,7 @@ class Sidebar(QFrame):
         self._rebuild_tree(preloaded_notes=notes)
 
     def _create_note_item(self, path: Path, is_pinned: bool, show_rel_folder: bool = False) -> QTreeWidgetItem:
-        pin_icon = self._icon("pin")
+        pin_icon = self._mono_tree_icon("pin")
         file_icon = self._file_icon(path)
         item = QTreeWidgetItem()
         label = path.stem
@@ -407,6 +474,9 @@ class Sidebar(QFrame):
             rel_tip = path.name
         item.setText(0, label)
         item.setIcon(0, pin_icon if is_pinned else file_icon)
+        file_font = item.font(0)
+        file_font.setWeight(QFont.Weight.Normal)
+        item.setFont(0, file_font)
         item.setData(0, PATH_ROLE, str(path))
         item.setData(0, IS_DIR_ROLE, False)
         item.setToolTip(0, f"Fixada · {rel_tip}" if is_pinned else rel_tip)
@@ -522,7 +592,8 @@ class Sidebar(QFrame):
     ) -> int:
         count = 0
         skipped = skip_notes or set()
-        folder_icon = self._icon("folder")
+        folder_icon = self._mono_tree_icon("folder")
+        folder_fg = QColor(self._palette.text_strong) if self._palette else None
 
         # 1. Subpastas
         subfolders = (
@@ -534,6 +605,11 @@ class Sidebar(QFrame):
             dir_item = QTreeWidgetItem()
             dir_item.setText(0, sub.name)
             dir_item.setIcon(0, folder_icon)
+            dir_font = dir_item.font(0)
+            dir_font.setWeight(QFont.Weight.Medium)
+            dir_item.setFont(0, dir_font)
+            if folder_fg is not None:
+                dir_item.setForeground(0, folder_fg)
             dir_item.setData(0, PATH_ROLE, str(sub))
             dir_item.setData(0, IS_DIR_ROLE, True)
             dir_item.setToolTip(0, sub.relative_to(self._root_folder).as_posix())
@@ -630,23 +706,31 @@ class Sidebar(QFrame):
         self.new_menu.popup(pos)
 
     def _semantic_icon_colors(self) -> tuple[str, str, str]:
-        """Retorna cores discretas e dessaturadas: (drawing_slate, doc_terracotta, md_neutral)."""
-        is_dark = bool(self._palette and self._palette.name == DARK)
-        draw_color = "#7E9BBB" if is_dark else "#5A7491"
-        doc_color = "#C48377" if is_dark else "#A36358"
-        md_color = self._palette.muted if self._palette else "#8f8e8a"
-        return draw_color, doc_color, md_color
+        """Retorna tom monocromático/neutro suave para os ícones de tipo da árvore."""
+        neutral = self._palette.muted if self._palette else "#8f8e8a"
+        return neutral, neutral, neutral
+
+    def _mono_tree_icon(self, name: str) -> QIcon:
+        """Ícone monocromático suave que ganha contraste sutil quando selecionado ou ativo."""
+        normal_color = self._palette.muted if self._palette else "#8f8e8a"
+        active_color = self._palette.text_strong if self._palette else "#1c1c1a"
+        base = icons.icon(name, normal_color, size=15)
+        active = icons.icon(name, active_color, size=15)
+        result = QIcon()
+        result.addPixmap(base.pixmap(QSize(15, 15)), QIcon.Mode.Normal, QIcon.State.Off)
+        result.addPixmap(active.pixmap(QSize(15, 15)), QIcon.Mode.Selected, QIcon.State.Off)
+        result.addPixmap(active.pixmap(QSize(15, 15)), QIcon.Mode.Active, QIcon.State.Off)
+        return result
 
     def _file_icon(self, path: Path, *, is_infinite: bool | None = None):
-        draw_color, doc_color, md_color = self._semantic_icon_colors()
         if storage.is_paged_document(path):
             name = "file_pdf" if storage.is_pdf(path) else "file_book"
-            return icons.icon(name, doc_color)
+            return self._mono_tree_icon(name)
         if is_infinite if is_infinite is not None else storage.is_infinite_drawing(path):
-            return icons.icon("infinity", draw_color)
+            return self._mono_tree_icon("infinity")
         if storage.is_drawing(path):
-            return icons.icon("pen", draw_color)
-        return icons.icon("file", md_color)
+            return self._mono_tree_icon("pen")
+        return self._mono_tree_icon("file")
 
     def retranslate_ui(self) -> None:
         self.new_btn.setToolTip(i18n.tr("sidebar.new_tooltip"))
@@ -672,13 +756,12 @@ class Sidebar(QFrame):
     def apply_theme(self, p: Palette, is_dark: bool) -> None:
         self._palette = p
         self._is_dark = bool(is_dark)
-        draw_color, _doc_color, md_color = self._semantic_icon_colors()
         header_icon_color = p.muted
         self.folder_btn.setIcon(icons.icon("folder", header_icon_color, size=15))
         self.new_btn.setIcon(icons.icon("plus", header_icon_color, size=15))
-        self.new_note_action.setIcon(icons.icon("file", md_color, size=15))
-        self.new_drawing_action.setIcon(icons.icon("pen", draw_color, size=15))
-        self.new_infinite_action.setIcon(icons.icon("infinity", draw_color, size=15))
+        self.new_note_action.setIcon(icons.icon("file", p.muted, size=15))
+        self.new_drawing_action.setIcon(icons.icon("pen", p.muted, size=15))
+        self.new_infinite_action.setIcon(icons.icon("infinity", p.muted, size=15))
         self.new_folder_btn.setIcon(icons.icon("folder_plus", header_icon_color, size=15))
         self.settings_btn.setIcon(icons.icon("settings", p.muted, size=15))
         self._update_sort_icon()
@@ -689,9 +772,21 @@ class Sidebar(QFrame):
             self.theme_btn.setIcon(icons.icon("moon", p.muted, size=15))
             self.theme_btn.setAccessibleName(i18n.tr("sidebar.theme_dark"))
         self.theme_btn.setText("")
+        if p.name == DARK:
+            guide_color = QColor(255, 255, 255, 24)
+            selected_bg = "#2C313C"
+        elif p.name == BLUE:
+            guide_color = QColor(255, 255, 255, 32)
+            selected_bg = p.selected
+        else:
+            guide_color = QColor(28, 28, 26, 28)
+            selected_bg = "#E6E2D8"
         self.tree.set_theme_colors(
-            "#2E3340" if is_dark else "#D5D1C8",
+            guide_color,
             p.muted,
+            hover_bg=p.hover,
+            selected_bg=selected_bg,
+            chevron_active_color=p.text_strong,
         )
         self._refresh_tree_icons(self.tree.invisibleRootItem())
 
@@ -701,7 +796,7 @@ class Sidebar(QFrame):
         if item is None or bool(item.data(0, IS_DIR_ROLE)):
             return
         if path in self._pinned:
-            item.setIcon(0, self._icon("pin"))
+            item.setIcon(0, self._mono_tree_icon("pin"))
             return
         item.setIcon(0, self._file_icon(path, is_infinite=is_infinite))
 
@@ -725,20 +820,22 @@ class Sidebar(QFrame):
         self._rebuild_tree()
 
     def _refresh_tree_icons(self, parent: QTreeWidgetItem) -> None:
-        folder_icon = self._icon("folder")
-        pin_icon = self._icon("pin")
-        draw_color, doc_color, md_color = self._semantic_icon_colors()
-        file_icon = icons.icon("file", md_color)
-        draw_icon = icons.icon("pen", draw_color)
-        inf_icon = icons.icon("infinity", draw_color)
-        pdf_icon = icons.icon("file_pdf", doc_color)
-        book_icon = icons.icon("file_book", doc_color)
+        folder_icon = self._mono_tree_icon("folder")
+        pin_icon = self._mono_tree_icon("pin")
+        file_icon = self._mono_tree_icon("file")
+        draw_icon = self._mono_tree_icon("pen")
+        inf_icon = self._mono_tree_icon("infinity")
+        pdf_icon = self._mono_tree_icon("file_pdf")
+        book_icon = self._mono_tree_icon("file_book")
+        folder_fg = QColor(self._palette.text_strong) if self._palette else None
         for i in range(parent.childCount()):
             child = parent.child(i)
             path = Path(child.data(0, PATH_ROLE))
             is_dir = bool(child.data(0, IS_DIR_ROLE))
             if is_dir:
                 child.setIcon(0, folder_icon)
+                if folder_fg is not None:
+                    child.setForeground(0, folder_fg)
                 self._refresh_tree_icons(child)
             else:
                 if path in self._pinned:
