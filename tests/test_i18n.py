@@ -156,7 +156,9 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertIn("Pen", dv.pen_btn.toolTip())
             self.assertIn("Stroke eraser", dv.eraser_btn.toolTip())
             self.assertIn("Undo", dv.undo_btn.toolTip())
-            self.assertEqual(dv.page_label.text(), "Page 1 of 1")
+            self.assertEqual(dv.page_label.text(), "1 / 1")
+            self.assertIn("Page 1 of 1", dv.page_label.toolTip())
+            self.assertGreaterEqual(dv.page_label.minimumWidth(), 40)
             self.assertFalse(hasattr(dv, "export_pdf_btn"))
             self.assertIn("Export note", win.export_btn.toolTip())
             dv._sync_mode_ui()
@@ -257,7 +259,8 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertIn("Caneta", dv.pen_btn.toolTip())
             self.assertIn("Borracha", dv.eraser_btn.toolTip())
             self.assertIn("Desfazer", dv.undo_btn.toolTip())
-            self.assertEqual(dv.page_label.text(), "Página 1 de 1")
+            self.assertEqual(dv.page_label.text(), "1 / 1")
+            self.assertIn("Página 1 de 1", dv.page_label.toolTip())
 
             # 3. Nova instância de MainWindow restaura "pt_BR" de QSettings
             win.close()
@@ -283,7 +286,8 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win2.drawing_view.page_popover.pattern_btns["plain"].text(), "Blank")
             self.assertEqual(win2.drawing_view.pen_popover._title_label.text(), "Pen")
             self.assertEqual(win2.drawing_view.pen_popover.reset_btn.text(), "Reset")
-            self.assertEqual(win2.drawing_view.page_label.text(), "Page 1 of 1")
+            self.assertEqual(win2.drawing_view.page_label.text(), "1 / 1")
+            self.assertIn("Page 1 of 1", win2.drawing_view.page_label.toolTip())
 
             win2.close()
             win2.deleteLater()

@@ -288,7 +288,8 @@ class PdfCanvasViewAndExportTests(unittest.TestCase):
         self.view.load_file(notebook)
         self.assertEqual(self.view.canvas.page_count, 5)
         self.assertTrue(self.view.invert_pdf_btn.isVisible())
-        self.assertEqual(self.view.page_label.text(), "Page 1 of 5")
+        self.assertEqual(self.view.page_label.text(), "1 / 5")
+        self.assertIn("Page 1 of 5", self.view.page_label.toolTip())
 
         c = self.view.canvas
         c.set_pen_settings(PenSettings(espessura=3.4, suavizacao=0))
@@ -359,7 +360,8 @@ class PdfCanvasViewAndExportTests(unittest.TestCase):
         self.view.add_page_btn.click()
         self.assertEqual(c.page_count, 3)
         self.assertEqual(c._pages[1].page.type, PAGE_TYPE_BLANK)
-        self.assertEqual(self.view.page_label.text(), "Page 2 of 3")
+        self.assertEqual(self.view.page_label.text(), "2 / 3")
+        self.assertIn("Page 2 of 3", self.view.page_label.toolTip())
 
         # Página 2 original foi deslocada para o índice 2, mantendo as coordenadas locais exatas do seu traço
         self.assertIs(c._pages[2], p2_item)

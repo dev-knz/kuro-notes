@@ -191,7 +191,8 @@ class DrawingViewPdfNavTests(unittest.TestCase):
 
     def test_direct_page_jump_buttons_and_inline_input(self) -> None:
         self.assertEqual(self.view.canvas.current_page_index, 0)
-        self.assertEqual(self.view.page_label.text(), "Page 1 of 4")
+        self.assertEqual(self.view.page_label.text(), "1 / 4")
+        self.assertIn("Page 1 of 4", self.view.page_label.toolTip())
         self.assertFalse(self.view.prev_page_btn.isEnabled())
         self.assertTrue(self.view.next_page_btn.isEnabled())
 

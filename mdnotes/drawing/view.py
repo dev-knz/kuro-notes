@@ -751,10 +751,12 @@ class DrawingView(QWidget):
         self.page_label = QToolButton(self._doc_group_frame)
         self.page_label.setObjectName("DrawPageLabel")
         self.page_label.setAutoRaise(True)
-        self.page_label.setText("Página 1 de 1")
+        self.page_label.setText("1 / 1")
+        self.page_label.setMinimumWidth(42)
+        self.page_label.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.page_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.page_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.page_label.setToolTip("Ir para página…  (Ctrl+G)")
+        self.page_label.setToolTip(i18n.tr("draw.page.counter_tooltip", current=1, total=1))
         self.page_label.clicked.connect(self.start_page_jump)
 
         self.page_jump_input = QLineEdit(self._doc_group_frame)
@@ -2757,7 +2759,10 @@ class DrawingView(QWidget):
     def _on_current_page_changed(self, current: int, total: int) -> None:
         self._current_page_1based = current
         self._total_pages = total
-        self.page_label.setText(i18n.tr("draw.page.counter", current=current, total=total))
+        self.page_label.setText(i18n.tr("draw.page.counter_short", current=current, total=total))
+        self.page_label.setToolTip(
+            i18n.tr("draw.page.counter_tooltip", current=current, total=total)
+        )
         if hasattr(self, "remove_page_btn"):
             self.remove_page_btn.setEnabled(not self._read_only and total > 1)
         if hasattr(self, "prev_page_btn"):
@@ -3719,14 +3724,12 @@ class DrawingView(QWidget):
         self.remove_page_btn.setToolTip(i18n.tr("draw.action.remove_page"))
         self.prev_page_btn.setToolTip(i18n.tr("draw.action.prev_page"))
         self.next_page_btn.setToolTip(i18n.tr("draw.action.next_page"))
-        self.page_label.setText(
-            i18n.tr(
-                "draw.page.counter",
-                current=getattr(self, "_current_page_1based", 1),
-                total=getattr(self, "_total_pages", max(1, self.canvas.page_count)),
-            )
+        cur_p = getattr(self, "_current_page_1based", 1)
+        tot_p = getattr(self, "_total_pages", max(1, self.canvas.page_count))
+        self.page_label.setText(i18n.tr("draw.page.counter_short", current=cur_p, total=tot_p))
+        self.page_label.setToolTip(
+            i18n.tr("draw.page.counter_tooltip", current=cur_p, total=tot_p)
         )
-        self.page_label.setToolTip(i18n.tr("draw.page.jump_tooltip"))
         self.page_jump_input.setToolTip(i18n.tr("draw.page.jump_input_tooltip"))
 
         self.invert_pdf_btn.setToolTip(i18n.tr("draw.action.invert_pdf"))
