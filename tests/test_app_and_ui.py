@@ -104,7 +104,7 @@ class AppAndUiTests(unittest.TestCase):
             doc_tab_base = qss.split("QFrame#DocumentTab {", 1)[1].split("}", 1)[0]
             doc_tab_active = qss.split('QFrame#DocumentTab[active="true"] {', 1)[1].split("}", 1)[0]
             tree_selected = qss.split(
-                "QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {", 1
+                "QTreeWidget#NoteTree::item:selected,", 1
             )[1].split("}", 1)[0]
             self.assertNotIn("border-top:", view_tab_checked)
             self.assertIn("border-radius: 6px;", doc_tab_base)
@@ -1089,10 +1089,10 @@ class AppAndUiTests(unittest.TestCase):
         self.assertEqual(sidebar.new_btn.text(), "")
         self.assertFalse(sidebar.new_btn.icon().isNull())
 
-        # Branding Kuro Notes no cabeçalho sem a logo antiga do monograma "T"
-        self.assertEqual(sidebar.folder_label.text(), "Kuro Notes")
-        self.assertEqual(sidebar.folder_label.accessibleName(), "Kuro Notes")
-        self.assertIn("Kuro Notes", sidebar.folder_label.toolTip())
+        # Wordmark kuro-notes em minúsculas sem a logo antiga do monograma "T"
+        self.assertEqual(sidebar.folder_label.text(), "kuro-notes")
+        self.assertEqual(sidebar.folder_label.accessibleName(), "kuro-notes")
+        self.assertIn("kuro-notes", sidebar.folder_label.toolTip())
         self.assertIn(str(self.root), sidebar.folder_label.toolTip())
         self.assertFalse(hasattr(sidebar, "brand_icon_label"))
 
@@ -1100,14 +1100,17 @@ class AppAndUiTests(unittest.TestCase):
         header_center_y = sidebar.folder_label.geometry().center().y()
         for tool_btn in (sidebar.new_btn, sidebar.new_folder_btn, sidebar.sort_btn, sidebar.folder_btn):
             self.assertLessEqual(abs(tool_btn.geometry().center().y() - header_center_y), 3)
+            self.assertEqual(tool_btn.width(), 26)
+            self.assertEqual(tool_btn.height(), 26)
+            self.assertEqual(tool_btn.iconSize().width(), 15)
             self.assertLess(tool_btn.geometry().bottom(), sidebar.tree.geometry().top())
 
         # Sem linha de busca redundante na sidebar; árvore fica diretamente abaixo do cabeçalho
         self.assertFalse(hasattr(sidebar, "search_input"))
         self.assertFalse(hasattr(sidebar, "search_shortcut_badge"))
         self.assertLessEqual(
-            sidebar.tree.geometry().top() - sidebar.new_btn.geometry().bottom(),
-            24,
+            sidebar.tree.geometry().top() - sidebar.header_frame.geometry().bottom(),
+            16,
         )
         self.assertIn("QToolButton#SidebarNewBtn", light_qss)
         self.assertIn("QFrame#StatusDot", light_qss)
@@ -1116,9 +1119,9 @@ class AppAndUiTests(unittest.TestCase):
         self.assertIn("#2E3340", dark_qss)
         self.assertIn("font-weight: 600;", light_qss)
 
-        # Cores semânticas discretas distintas para .taedraw, .pdf/.epub e .md
+        # Ícones da árvore usam tom monocromático/neutro suave
         draw_col, doc_col, md_col = sidebar._semantic_icon_colors()
-        self.assertEqual(len({draw_col.lower(), doc_col.lower(), md_col.lower()}), 3)
+        self.assertEqual({draw_col.lower(), doc_col.lower(), md_col.lower()}, {md_col.lower()})
 
         # Clicar no ícone "+" do cabeçalho abre o menu dropdown com as 3 opções estilizadas
         self.assertFalse(sidebar.new_menu.isVisible())
@@ -1558,6 +1561,98 @@ class AppAndUiTests(unittest.TestCase):
             self.assertTrue(win._refresh_timer.isActive())
             win._refresh_timer.stop()
             win.drawing_view.cleanup()
+
+    def test_sidebar_wordmark_footer_and_continuous_tree_pill(self) -> None:
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtWidgets import QStyleOptionViewItem
+
+        from mdnotes import i18n
+        from mdnotes.sidebar import Sidebar
+
+        workspace = self.root / "ws_sidebar_polish"
+        workspace.mkdir()
+        sub = workspace / "Matematica"
+        sub.mkdir()
+        root_note = storage.create_note(workspace, "Resumo")
+        nested_note = storage.create_note(sub, "Derivadas")
+
+        sidebar = self._track(Sidebar())
+        sidebar.apply_theme(theme.palette(theme.LIGHT), False)
+        sidebar.setStyleSheet(theme.stylesheet(theme.palette(theme.LIGHT)))
+        sidebar.set_folder(workspace)
+        sidebar.set_notes([root_note, nested_note], current=nested_note)
+        sidebar.resize(260, 560)
+        sidebar.show()
+        self._app.processEvents()
+
+        # 1. Wordmark "kuro-notes" em minúsculas com família Iosevka / monospace no QSS
+        self.assertEqual(sidebar.folder_label.text(), "kuro-notes")
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            qss = theme.stylesheet(theme.palette(theme_name))
+            folder_block = qss.split("QLabel#FolderLabel {", 1)[1].split("}", 1)[0]
+            self.assertIn("Iosevka", folder_block)
+            self.assertIn("monospace", folder_block)
+            self.assertIn("font-weight: 500;", folder_block)
+
+            # 2. Sem fundo/borda separados em QTreeWidget#NoteTree::branch e ::item
+            branch_block = qss.split("QTreeWidget#NoteTree::branch,", 1)[1].split("}", 1)[0]
+            self.assertIn("background: transparent;", branch_block)
+            self.assertIn("border: none;", branch_block)
+            item_sel_block = qss.split("QTreeWidget#NoteTree::item:selected,", 1)[1].split("}", 1)[0]
+            self.assertIn("background: transparent;", item_sel_block)
+            self.assertIn("border: none;", item_sel_block)
+
+        # 3. 4 ações preservadas no cabeçalho com tamanho uniforme
+        for btn in (sidebar.new_btn, sidebar.new_folder_btn, sidebar.sort_btn, sidebar.folder_btn):
+            self.assertEqual(btn.size().width(), 26)
+            self.assertEqual(btn.size().height(), 26)
+            self.assertFalse(btn.icon().isNull())
+
+        # 4. Rodapé somente ícones com paridade i18n (en / pt_BR)
+        try:
+            for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
+                i18n.set_language(lang)
+                sidebar.retranslate_ui()
+                self.assertEqual(sidebar.theme_btn.text(), "")
+                self.assertEqual(sidebar.settings_btn.text(), "")
+                self.assertFalse(sidebar.theme_btn.icon().isNull())
+                self.assertFalse(sidebar.settings_btn.icon().isNull())
+                self.assertTrue(sidebar.theme_btn.toolTip().strip())
+                self.assertTrue(sidebar.theme_btn.accessibleName().strip())
+                self.assertTrue(sidebar.settings_btn.toolTip().strip())
+                self.assertTrue(sidebar.settings_btn.accessibleName().strip())
+        finally:
+            i18n.set_language(i18n.DEFAULT_LANGUAGE)
+
+        # 5. Pintura da pílula contínua (drawRow / drawBranches) na raiz e em subpasta
+        nested_item = sidebar._item_for(nested_note)
+        root_item = sidebar._item_for(root_note)
+        assert nested_item is not None and root_item is not None
+        self.assertEqual(Path(nested_item.data(0, Qt.ItemDataRole.UserRole)).resolve(), nested_note.resolve())
+        self.assertEqual(Path(root_item.data(0, Qt.ItemDataRole.UserRole)).resolve(), root_note.resolve())
+
+        tree = sidebar.tree
+        for target_item in (root_item, nested_item):
+            tree.setCurrentItem(target_item)
+            self._app.processEvents()
+            idx = tree.indexFromItem(target_item)
+            rect = tree.visualRect(idx)
+            self.assertGreater(rect.height(), 0)
+
+            img = QImage(tree.viewport().width(), max(rect.bottom() + 8, 60), QImage.Format.Format_ARGB32)
+            img.fill(QColor("#F7F6F2"))
+            painter = QPainter(img)
+            opt = QStyleOptionViewItem()
+            opt.rect = rect
+            tree.drawRow(painter, opt, idx)
+            painter.end()
+
+            # A pílula contínua cobre tanto a área esquerda (branch) quanto a área do item sem vão
+            mid_y = rect.top() + rect.height() // 2
+            left_pill_px = img.pixelColor(12, mid_y)
+            right_pill_px = img.pixelColor(tree.viewport().width() - 12, mid_y)
+            self.assertEqual(left_pill_px.name(), tree._selected_bg.name())
+            self.assertEqual(right_pill_px.name(), tree._selected_bg.name())
 
 
 if __name__ == "__main__":
