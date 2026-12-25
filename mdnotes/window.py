@@ -3079,6 +3079,7 @@ class MainWindow(QMainWindow):
         self._settings_overlay.retranslate_ui(self.language)
         for pane in self._panes():
             if pane.is_initialized:
+                pane.retranslate_ui()
                 pane.drawing_view.retranslate_ui()
         if self.active_pane.current is not None and self.active_pane.is_drawing():
             self._refresh_pane_status_after_mode_change(self.active_pane)

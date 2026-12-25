@@ -655,6 +655,48 @@ QToolButton#PaneCloseBtn:pressed {{
     background: {p.selected};
 }}
 
+/* ---------- Barra de formatação minimalista do editor Markdown ---------- */
+QFrame#EditorFormatBar {{
+    background: {p.editor_bg};
+    border: none;
+    border-bottom: 1px solid {'rgba(180, 212, 250, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.07)' if is_dark else 'rgba(0, 0, 0, 0.07)')};
+}}
+QToolButton#FormatBarBtn {{
+    background: transparent;
+    color: {p.text};
+    border: none;
+    border-radius: 6px;
+    padding: 0;
+}}
+QToolButton#FormatBarBtn:hover {{
+    background: {'rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(0, 0, 0, 0.06)'};
+}}
+QToolButton#FormatBarBtn:checked, QToolButton#FormatBarBtn:pressed {{
+    background: {'rgba(255, 255, 255, 0.15)' if is_dark else 'rgba(0, 0, 0, 0.10)'};
+    color: {p.text_strong};
+}}
+QToolButton#FormatBarDropdown {{
+    background: transparent;
+    color: {p.text};
+    border: none;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QToolButton#FormatBarDropdown::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+QToolButton#FormatBarDropdown:hover {{
+    background: {'rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(0, 0, 0, 0.06)'};
+    color: {p.text_strong};
+}}
+QToolButton#FormatBarDropdown:pressed {{
+    background: {'rgba(255, 255, 255, 0.15)' if is_dark else 'rgba(0, 0, 0, 0.10)'};
+    color: {p.text_strong};
+}}
+
 /* ---------- Barra lateral direita (Timer, Tarefas e Calculadora) ---------- */
 QFrame#RightSidebar {{
     background: {p.sidebar_bg};
