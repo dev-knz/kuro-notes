@@ -9,9 +9,9 @@
   --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "Hack",
     "DejaVu Sans Mono", ui-monospace, monospace;
 
-  --measure: 960px;          /* largura máxima da linha de texto */
-  --font-size: 16.5px;
-  --line-height: 1.72;
+  --measure: 740px;          /* largura máxima confortável da coluna de leitura/escrita */
+  --font-size: 16px;
+  --line-height: 1.65;
 }
 
 :root,
@@ -83,6 +83,40 @@
   color-scheme: dark;
 }
 
+[data-theme="blue"] {
+  --bg: #1E304A;
+  --surface: #243B5C;
+  --surface-hover: #385A8A;
+  --text: #EAF1FA;
+  --text-strong: #F7FAFF;
+  --muted: #A3B9D6;
+  --faint: #6E89AD;
+  --border: #3E5F8F;
+  --code-bg: #243B5C;
+  --code-text: #EAF1FA;
+  --inline-code-text: #F0A88A;
+  --quote-bg: #243B5C;
+  --quote-bar: #4B72A6;
+  --selection: rgba(116, 176, 234, 0.28);
+  --highlight-bg: #4F441E;
+  --highlight-text: #F7ECC2;
+  --link: #EAF1FA;
+  --link-underline: rgba(234, 241, 250, 0.45);
+  --checkbox: #A3B9D6;
+  --scrollbar: rgba(234, 241, 250, 0.18);
+  --shadow: 0 10px 28px rgba(8, 16, 28, 0.45), 0 2px 8px rgba(8, 16, 28, 0.30);
+
+  /* Syntax highlighting (Tema Azul-ardósia) */
+  --hl-keyword: #e099be;
+  --hl-string: #95d39b;
+  --hl-number: #f2b072;
+  --hl-comment: #88a0bf;
+  --hl-title: #8cc4ff;
+  --hl-builtin: #7ed0e2;
+  --hl-attr: #ecc885;
+  color-scheme: dark;
+}
+
 /* ------------------------------------------------------------------ */
 /* Base                                                                */
 /* ------------------------------------------------------------------ */
@@ -114,10 +148,23 @@ html, body {
 }
 
 .page {
-  max-width: calc(var(--measure) + 96px);
-  margin: 0;
-  padding: 40px 48px 40vh;   /* distância consistente da barra lateral + espaço no fim */
+  max-width: calc(var(--measure) + 64px);
+  margin: 0 auto;
+  padding: 36px 32px 40vh;
   min-height: 100vh;
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}
+
+body.split-mode .page {
+  max-width: none;
+  margin: 0;
+  padding: 28px 24px 40vh;
 }
 
 /* ------------------------------------------------------------------ */
@@ -196,7 +243,18 @@ kbd {
 /* Ênfase */
 .ProseMirror strong { font-weight: 650; color: var(--text-strong); }
 .ProseMirror em { font-style: italic; }
+.ProseMirror u {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.25px;
+}
 .ProseMirror del { color: var(--muted); }
+.ProseMirror div[data-align="center"],
+.ProseMirror div[align="center"] { text-align: center; }
+.ProseMirror div[data-align="right"],
+.ProseMirror div[align="right"] { text-align: right; }
+.ProseMirror div[data-align="justify"],
+.ProseMirror div[align="justify"] { text-align: justify; }
 .ProseMirror mark {
   background-color: var(--highlight-bg);
   color: var(--highlight-text);
