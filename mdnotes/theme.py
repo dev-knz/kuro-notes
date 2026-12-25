@@ -231,7 +231,6 @@ def stylesheet(p: Palette) -> str:
         else ("rgba(255, 255, 255, 0.12)" if is_dark else "rgba(24, 26, 31, 0.12)")
     )
     view_tab_bar_bg = "#223857" if is_blue else ("#15181F" if is_dark else "#EAE7DF")
-    view_tab_active_bg = "#385A8A" if is_blue else ("#2A2F3B" if is_dark else "#FFFFFF")
     tab_hover_bg = (
         "rgba(255, 255, 255, 0.08)"
         if is_blue
@@ -442,27 +441,122 @@ QLineEdit#FindInput {{
 QFrame#ViewTabBar {{
     background: {view_tab_bar_bg};
     border: none;
-    border-radius: 7px;
+    border-radius: 16px;
     padding: 0px;
 }}
 QPushButton#ViewTabBtn {{
     background: transparent;
     color: {p.muted};
     border: none;
-    border-radius: 5px;
-    padding: 0px 10px;
+    border-radius: 14px;
+    padding: 0px 12px;
     font-size: 12px;
     font-weight: 500;
 }}
 QPushButton#ViewTabBtn:hover {{
     color: {p.text_strong};
-    background: {'rgba(255, 255, 255, 0.04)' if is_dark else 'rgba(24, 26, 31, 0.04)'};
+    background: {'rgba(255, 255, 255, 0.06)' if is_dark else 'rgba(24, 26, 31, 0.05)'};
 }}
 QPushButton#ViewTabBtn:checked {{
-    background: {view_tab_active_bg};
-    color: {p.text_strong};
+    background: {calc_eq_bg};
+    color: #FFFFFF;
     border: none;
     font-weight: 600;
+}}
+QFrame#TopCommandBar {{
+    background: {'rgba(15, 24, 38, 0.55)' if is_blue else ('rgba(18, 20, 26, 0.65)' if is_dark else 'rgba(255, 255, 255, 0.65)')};
+    border: 1px solid {'rgba(180, 212, 250, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(0, 0, 0, 0.10)')};
+    border-radius: 8px;
+}}
+QFrame#TopCommandBar:hover {{
+    border-color: {'rgba(180, 212, 250, 0.36)' if is_blue else ('rgba(255, 255, 255, 0.18)' if is_dark else 'rgba(0, 0, 0, 0.18)')};
+}}
+QPushButton#CommandBarMainBtn {{
+    background: transparent;
+    color: {p.text_strong};
+    border: none;
+    border-radius: 6px;
+    padding: 0 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: left;
+}}
+QPushButton#CommandBarMainBtn[placeholder="true"] {{
+    color: {p.muted};
+    font-weight: 400;
+}}
+QFrame#CommandBarSep {{
+    background: {'rgba(180, 212, 250, 0.20)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(0, 0, 0, 0.10)')};
+    border: none;
+}}
+QToolButton#CommandBarMenuBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 0;
+}}
+QToolButton#CommandBarMenuBtn:hover {{
+    background: {'rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(0, 0, 0, 0.06)'};
+}}
+QToolButton#CommandBarMenuBtn:pressed {{
+    background: {'rgba(255, 255, 255, 0.14)' if is_dark else 'rgba(0, 0, 0, 0.10)'};
+}}
+QPushButton#DocsMenuItemBtn {{
+    background: transparent;
+    color: {p.text};
+    border: none;
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+    text-align: left;
+}}
+QPushButton#DocsMenuItemBtn[activeDoc="true"] {{
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QPushButton#DocsMenuItemBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+}}
+QToolButton#DocsMenuCloseBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 0;
+}}
+QToolButton#DocsMenuCloseBtn:hover {{
+    background: {p.hover};
+}}
+QDialog#QuickSwitcherDialog {{
+    background: {p.sidebar_bg};
+    border: 1px solid {p.border};
+    border-radius: 10px;
+}}
+QLineEdit#QuickSwitcherInput {{
+    background: {p.input_bg};
+    color: {p.text_strong};
+    border: 1px solid {p.border};
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 13px;
+}}
+QLineEdit#QuickSwitcherInput:focus {{
+    border-color: {p.accent};
+}}
+QListWidget#QuickSwitcherList {{
+    background: transparent;
+    border: none;
+    color: {p.text};
+    font-size: 12.5px;
+    outline: none;
+}}
+QListWidget#QuickSwitcherList::item {{
+    padding: 6px 8px;
+    border-radius: 6px;
+}}
+QListWidget#QuickSwitcherList::item:selected, QListWidget#QuickSwitcherList::item:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
 }}
 
 /* ---------- Divisor ---------- */
@@ -634,22 +728,31 @@ QToolButton#PaneCreateCardBtn:hover {{
 QToolButton#PaneCreateCardBtn:pressed {{
     background: {p.selected};
 }}
-QToolButton#CreateCardTopBtn {{
-    background: {'rgba(255, 255, 255, 0.05)' if is_dark else '#E6E3DA'};
-    color: {p.muted if is_dark else p.text};
-    border: 1px solid transparent;
-    border-radius: 4px;
-    padding: 3px 9px;
-    font-size: 11.5px;
-    font-weight: 500;
+QToolButton#TopBarIconBtn,
+QToolButton#CreateCardTopBtn,
+QToolButton#SplitViewBtn,
+QToolButton#RightSidebarToggleBtn {{
+    background: transparent;
+    color: {p.text};
+    border: none;
+    border-radius: 6px;
+    padding: 0;
 }}
-QToolButton#CreateCardTopBtn:hover {{
-    background: {'rgba(255, 255, 255, 0.10)' if is_dark else '#DEDAD0'};
+QToolButton#TopBarIconBtn:hover,
+QToolButton#CreateCardTopBtn:hover,
+QToolButton#SplitViewBtn:hover,
+QToolButton#RightSidebarToggleBtn:hover {{
+    background: {'rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(0, 0, 0, 0.06)'};
     color: {p.text_strong};
-    border-color: {'#3A4152' if is_dark else '#CFCAC0'};
 }}
-QToolButton#CreateCardTopBtn:pressed {{
-    background: {p.selected};
+QToolButton#TopBarIconBtn:checked,
+QToolButton#TopBarIconBtn:pressed,
+QToolButton#CreateCardTopBtn:pressed,
+QToolButton#SplitViewBtn:checked,
+QToolButton#SplitViewBtn:pressed,
+QToolButton#RightSidebarToggleBtn:pressed {{
+    background: {'rgba(255, 255, 255, 0.14)' if is_dark else 'rgba(0, 0, 0, 0.10)'};
+    color: {p.text_strong};
 }}
 QToolButton#PaneCloseBtn:pressed {{
     background: {p.selected};
