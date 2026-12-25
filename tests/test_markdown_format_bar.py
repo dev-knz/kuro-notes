@@ -320,6 +320,88 @@ class MarkdownFormatBarTests(unittest.TestCase):
             pane.cleanup()
             pane.deleteLater()
 
+    def test_editor_renders_div_align_blocks_without_raw_html_tags(self) -> None:
+        import time
+
+        from mdnotes.editor import EditorView
+
+        sample_md = (
+            '<div align="justify">\n'
+            'Parágrafo justificado com **negrito** e `codigo`.\n\n'
+            '- Item **um** com `pill`\n'
+            '</div>\n\n'
+            '<div align="center">Centralizado</div>\n\n'
+            '<div align="right">Direita</div>\n\n'
+            '<div align="left">Esquerda</div>\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            note = Path(tmp).resolve() / "alinhamento.md"
+            note.write_text(sample_md, encoding="utf-8")
+
+            view = EditorView()
+            view.resize(900, 600)
+            view.show()
+            try:
+                view.load_document(note, sample_md)
+
+                result: dict[str, object] = {}
+                deadline = time.monotonic() + 8.0
+                while time.monotonic() < deadline:
+                    self._app.processEvents()
+                    if view._ready:
+                        box: list[object] = []
+
+                        def _cb(val, b=box):
+                            b.append(val)
+
+                        view.page().runJavaScript(
+                            """(() => {
+                                const pm = document.querySelector('.ProseMirror');
+                                if (!pm || !pm.innerText.includes('Parágrafo justificado')) return '';
+                                return JSON.stringify({
+                                    text: pm.innerText,
+                                    html: pm.innerHTML,
+                                    justifyCount: pm.querySelectorAll('div[align="justify"]').length,
+                                    centerCount: pm.querySelectorAll('div[align="center"]').length,
+                                    rightCount: pm.querySelectorAll('div[align="right"]').length,
+                                    strongCount: pm.querySelectorAll('strong').length,
+                                    codeCount: pm.querySelectorAll('code').length,
+                                    liCount: pm.querySelectorAll('li').length,
+                                });
+                            })()""",
+                            _cb,
+                        )
+                        t_cb = time.monotonic() + 0.5
+                        while not box and time.monotonic() < t_cb:
+                            self._app.processEvents()
+                            time.sleep(0.01)
+                        if box and isinstance(box[0], str) and box[0]:
+                            import json
+
+                            result = json.loads(box[0])
+                            break
+                    time.sleep(0.03)
+
+                self.assertTrue(result, "EditorView não renderizou o documento dentro do timeout")
+                rendered_text = str(result["text"])
+                self.assertNotIn("<div", rendered_text.lower())
+                self.assertNotIn("</div>", rendered_text.lower())
+                self.assertIn("Parágrafo justificado", rendered_text)
+                self.assertIn("Centralizado", rendered_text)
+                self.assertIn("Direita", rendered_text)
+                self.assertIn("Esquerda", rendered_text)
+                self.assertEqual(result["justifyCount"], 1)
+                self.assertEqual(result["centerCount"], 1)
+                self.assertEqual(result["rightCount"], 1)
+                self.assertGreaterEqual(int(result["strongCount"]), 2)
+                self.assertGreaterEqual(int(result["codeCount"]), 2)
+                self.assertGreaterEqual(int(result["liCount"]), 1)
+            finally:
+                view.cleanup()
+                view.close()
+                view.deleteLater()
+                self._app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

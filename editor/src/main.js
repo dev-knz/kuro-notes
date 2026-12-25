@@ -65,6 +65,7 @@ import {
 import { highlightPlugin, toggleHighlightCommand } from './highlight.js';
 import {
   formattingPlugin,
+  normalizeAlignDivMarkdown,
   toggleUnderlineCommand,
   setTextAlignCommand,
 } from './formatting.js';
@@ -1536,7 +1537,7 @@ async function createEditor(markdown, editable) {
   const instance = await Editor.make()
     .config((ctx) => {
       ctx.set(rootCtx, root);
-      ctx.set(defaultValueCtx, markdown);
+      ctx.set(defaultValueCtx, normalizeAlignDivMarkdown(markdown));
       ctx.update(editorViewOptionsCtx, (prev) => ({
         ...prev,
         editable: () => !readOnly && editable,
@@ -1987,12 +1988,12 @@ window.editorAPI = {
         if (lineEnd === -1) lineEnd = val.length;
         const block = val.slice(lineStart, lineEnd);
         const unwrapped = block.replace(
-          /^<div\s+align=["']?(?:center|right|justify)["']?[^>]*>([\s\S]*?)<\/div>$/i,
+          /^<div\s+align=["']?(?:left|center|right|justify)["']?[^>]*>([\s\S]*?)<\/div>$/i,
           '$1',
         ).trim();
         const nextBlock =
           align === 'center' || align === 'right' || align === 'justify'
-            ? `<div align="${align}">${unwrapped}</div>`
+            ? `<div align="${align}">\n\n${unwrapped}\n\n</div>`
             : unwrapped;
         sourceEditor.setRangeText(nextBlock, lineStart, lineEnd, 'end');
       }

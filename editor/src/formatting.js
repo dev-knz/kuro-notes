@@ -22,10 +22,122 @@ const VALID_ALIGNS = new Set(['center', 'right', 'justify']);
 
 const OPEN_U_RE = /^<u(?:\s+[^>]*)?>$/i;
 const CLOSE_U_RE = /^<\/u>$/i;
-const OPEN_DIV_ALIGN_RE = /^<div\s+[^>]*align=["']?(center|right|justify)["']?[^>]*>$/i;
+const OPEN_DIV_ALIGN_RE = /^<div\s+[^>]*align=["']?(left|center|right|justify)["']?[^>]*>$/i;
 const CLOSE_DIV_RE = /^<\/div>$/i;
 const SINGLE_LINE_DIV_ALIGN_RE =
-  /^<div\s+[^>]*align=["']?(center|right|justify)["']?[^>]*>([\s\S]*?)<\/div>$/i;
+  /^<div\s+[^>]*align=["']?(left|center|right|justify)["']?[^>]*>([\s\S]*?)<\/div>$/i;
+const OPEN_DIV_PREFIX_RE =
+  /^(\s*)(<div\s+[^>]*align=["']?(?:left|center|right|justify)["']?[^>]*>)(.*)$/i;
+const CLOSE_DIV_SUFFIX_RE = /^(.*)(<\/div>)(\s*)$/i;
+const FENCE_RE = /^\s*(`{3,}|~{3,})/;
+
+/**
+ * Normaliza blocos `<div align="left|center|right|justify">...</div>` no Markdown
+ * garantindo linhas em branco ao redor das tags de abertura/fechamento (fora de cercas
+ * de código) para que o parser CommonMark/Remark sempre interprete o Markdown interno
+ * (listas, negrito, pills de código) em vez de expor HTML literal.
+ */
+export function normalizeAlignDivMarkdown(markdown) {
+  if (typeof markdown !== 'string' || !markdown.includes('<div') && !markdown.includes('<DIV')) {
+    return markdown;
+  }
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let divDepth = 0;
+
+  const ensureBlankBefore = () => {
+    if (out.length > 0 && out[out.length - 1].trim() !== '') {
+      out.push('');
+    }
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const fenceMatch = line.match(FENCE_RE);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = marker[0];
+        fenceLen = marker.length;
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+        inFence = false;
+        fenceChar = '';
+        fenceLen = 0;
+      }
+      out.push(line);
+      continue;
+    }
+
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+
+    const trimmed = line.trim();
+
+    // Caso 1: `<div align="...">conteúdo</div>` na mesma linha
+    const single = trimmed.match(SINGLE_LINE_DIV_ALIGN_RE);
+    if (single) {
+      const align = single[1].toLowerCase();
+      const inner = single[2].trim();
+      ensureBlankBefore();
+      out.push(`<div align="${align}">`);
+      out.push('');
+      if (inner) out.push(inner);
+      out.push('');
+      out.push('</div>');
+      out.push('');
+      continue;
+    }
+
+    // Caso 2: abertura `<div align="...">` (sozinha ou com texto logo após na mesma linha)
+    const openPref = line.match(OPEN_DIV_PREFIX_RE);
+    if (openPref) {
+      const openTag = openPref[2];
+      const rest = openPref[3].trim();
+      ensureBlankBefore();
+      out.push(openTag);
+      out.push('');
+      divDepth += 1;
+      if (rest) {
+        const closeInRest = rest.match(CLOSE_DIV_SUFFIX_RE);
+        if (closeInRest) {
+          const beforeClose = closeInRest[1].trim();
+          if (beforeClose) out.push(beforeClose);
+          out.push('');
+          out.push('</div>');
+          out.push('');
+          divDepth = Math.max(0, divDepth - 1);
+        } else {
+          out.push(rest);
+        }
+      }
+      continue;
+    }
+
+    // Caso 3: fechamento `</div>` quando dentro de um bloco align aberto
+    if (divDepth > 0 && CLOSE_DIV_SUFFIX_RE.test(line)) {
+      const closeMatch = line.match(CLOSE_DIV_SUFFIX_RE);
+      const beforeClose = (closeMatch ? closeMatch[1] : '').trim();
+      if (beforeClose) {
+        out.push(beforeClose);
+      }
+      ensureBlankBefore();
+      out.push('</div>');
+      out.push('');
+      divDepth = Math.max(0, divDepth - 1);
+      continue;
+    }
+
+    out.push(line);
+  }
+
+  return out.join('\n').replace(/\n{3,}/g, '\n\n');
+}
 
 /* ------------------------------------------------------------------ */
 /* Remark AST transform: <u>...</u> e <div align="...">...</div>      */
@@ -62,41 +174,57 @@ function transformInlineUnderline(children) {
   return out;
 }
 
+function _extractStandaloneHtml(node) {
+  if (!node) return null;
+  if (node.type === 'html') return (node.value || '').trim();
+  if (node.type === 'paragraph' && Array.isArray(node.children)) {
+    const meaningful = node.children.filter(
+      (c) => !(c && c.type === 'text' && !(c.value || '').trim()),
+    );
+    if (meaningful.length === 1 && meaningful[0] && meaningful[0].type === 'html') {
+      return (meaningful[0].value || '').trim();
+    }
+  }
+  return null;
+}
+
 function transformAlignBlocks(children) {
   if (!Array.isArray(children) || children.length === 0) return children;
   const out = [];
   let i = 0;
   while (i < children.length) {
     const node = children[i];
-    if (node && node.type === 'html') {
-      const trimmed = (node.value || '').trim();
-      const singleMatch = trimmed.match(SINGLE_LINE_DIV_ALIGN_RE);
+    const htmlVal = _extractStandaloneHtml(node);
+    if (htmlVal !== null) {
+      const singleMatch = htmlVal.match(SINGLE_LINE_DIV_ALIGN_RE);
       if (singleMatch) {
         const align = singleMatch[1].toLowerCase();
         const innerText = singleMatch[2].trim();
-        out.push({
-          type: 'alignBlock',
-          align,
-          children: [
-            {
-              type: 'paragraph',
-              children: innerText ? [{ type: 'text', value: innerText }] : [],
-            },
-          ],
-        });
+        const para = {
+          type: 'paragraph',
+          children: innerText ? [{ type: 'text', value: innerText }] : [],
+        };
+        if (align === 'left') {
+          out.push(para);
+        } else {
+          out.push({
+            type: 'alignBlock',
+            align,
+            children: [para],
+          });
+        }
         i += 1;
         continue;
       }
 
-      const openMatch = trimmed.match(OPEN_DIV_ALIGN_RE);
+      const openMatch = htmlVal.match(OPEN_DIV_ALIGN_RE);
       if (openMatch) {
         const align = openMatch[1].toLowerCase();
         let closeIdx = -1;
         let depth = 1;
         for (let j = i + 1; j < children.length; j++) {
-          const cand = children[j];
-          if (cand && cand.type === 'html') {
-            const ct = (cand.value || '').trim();
+          const ct = _extractStandaloneHtml(children[j]);
+          if (ct !== null) {
             if (OPEN_DIV_ALIGN_RE.test(ct)) depth += 1;
             else if (CLOSE_DIV_RE.test(ct)) {
               depth -= 1;
@@ -109,17 +237,42 @@ function transformAlignBlocks(children) {
         }
         if (closeIdx !== -1) {
           const innerBlocks = transformAlignBlocks(children.slice(i + 1, closeIdx));
-          out.push({
-            type: 'alignBlock',
-            align,
-            children:
-              innerBlocks.length > 0
-                ? innerBlocks
-                : [{ type: 'paragraph', children: [] }],
-          });
+          const resolvedBlocks =
+            innerBlocks.length > 0 ? innerBlocks : [{ type: 'paragraph', children: [] }];
+          if (align === 'left') {
+            out.push(...resolvedBlocks);
+          } else {
+            out.push({
+              type: 'alignBlock',
+              align,
+              children: resolvedBlocks,
+            });
+          }
           i = closeIdx + 1;
           continue;
         }
+      }
+    }
+
+    // Defesa extra: parágrafo cujo 1º filho é `<div align="...">` e último filho é `</div>`
+    if (node && node.type === 'paragraph' && Array.isArray(node.children) && node.children.length >= 2) {
+      const first = node.children[0];
+      const last = node.children[node.children.length - 1];
+      const openMatch =
+        first && first.type === 'html' ? (first.value || '').trim().match(OPEN_DIV_ALIGN_RE) : null;
+      const hasClose =
+        last && last.type === 'html' && CLOSE_DIV_RE.test((last.value || '').trim());
+      if (openMatch && hasClose) {
+        const align = openMatch[1].toLowerCase();
+        const innerInline = transformInlineUnderline(node.children.slice(1, -1));
+        const para = { type: 'paragraph', children: innerInline };
+        if (align === 'left') {
+          out.push(para);
+        } else {
+          out.push({ type: 'alignBlock', align, children: [para] });
+        }
+        i += 1;
+        continue;
       }
     }
 
