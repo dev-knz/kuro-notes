@@ -2418,12 +2418,13 @@ QMenu::separator {{
     margin: 4px 6px;
 }}
 QToolTip {{
-    background: {p.input_bg};
-    color: {p.text};
-    border: 1px solid {p.border};
-    border-radius: 4px;
-    padding: 4px 7px;
-    font-size: 12px;
+    background: {'#243B5C' if is_blue else ('#252A34' if is_dark else '#FDFCF9')};
+    color: {'#EFF5FC' if is_blue else ('#E8ECF2' if is_dark else '#1C1C1A')};
+    border: 1px solid {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.11)' if is_dark else 'rgba(28, 28, 26, 0.12)')};
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    font-weight: 400;
 }}
 QMessageBox, QInputDialog, QDialog {{
     background: {p.sidebar_bg};

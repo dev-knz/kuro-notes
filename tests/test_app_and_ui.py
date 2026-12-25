@@ -1654,6 +1654,54 @@ class AppAndUiTests(unittest.TestCase):
             self.assertEqual(left_pill_px.name(), tree._selected_bg.name())
             self.assertEqual(right_pill_px.name(), tree._selected_bg.name())
 
+    def test_modernized_rounded_tooltips_and_controller(self) -> None:
+        from PySide6.QtCore import QEvent, QPoint
+        from PySide6.QtGui import QHelpEvent
+        from PySide6.QtWidgets import QPushButton
+
+        from mdnotes import i18n
+        from mdnotes.tooltip import RoundedToolTipController, format_tooltip_text
+
+        # QSS de QToolTip harmonizado nos 3 temas com border-radius 8px e fonte compacta
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            qss = theme.stylesheet(theme.palette(theme_name))
+            tip_block = qss.split("QToolTip {", 1)[1].split("}", 1)[0]
+            self.assertIn("border-radius: 8px;", tip_block)
+            self.assertIn("padding: 5px 9px;", tip_block)
+            self.assertIn("font-size: 11.5px;", tip_block)
+            self.assertIn("border: 1px solid rgba(", tip_block)
+
+        # Sem espaço duplo antes de atalhos nas traduções
+        for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
+            for key, val in i18n.TRANSLATIONS[lang].items():
+                self.assertNotIn("  (", val, msg=f"Espaço duplo em {lang}:{key}")
+
+        self.assertEqual(format_tooltip_text("Pen  (P or B)"), "Pen (P or B)")
+
+        btn = self._track(QPushButton("Chalk"))
+        btn.setToolTip("Chalk  (C)")
+        btn.show()
+        ctrl = RoundedToolTipController()
+        try:
+            ctrl.attach_widget(btn)
+            for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+                ctrl.apply_theme(theme.palette(theme_name))
+            ev = QHelpEvent(QEvent.Type.ToolTip, QPoint(5, 5), QPoint(120, 120))
+            self.assertTrue(ctrl.eventFilter(btn, ev))
+            self.assertTrue(ctrl.bubble.isVisible())
+            self.assertEqual(ctrl.bubble._label.text(), "Chalk (C)")
+
+            # Leave oculta a bolha
+            ctrl.eventFilter(btn, QEvent(QEvent.Type.Leave))
+            self.assertFalse(ctrl.bubble.isVisible())
+
+            # suppressTooltip evita sobrepor popover aberto
+            btn.setProperty("suppressTooltip", True)
+            self.assertTrue(ctrl.eventFilter(btn, ev))
+            self.assertFalse(ctrl.bubble.isVisible())
+        finally:
+            ctrl.uninstall()
+
 
 if __name__ == "__main__":
     unittest.main()

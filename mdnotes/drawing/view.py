@@ -1234,6 +1234,7 @@ class DrawingView(QWidget):
         self.hide_chalk_popover()
         self.hide_color_popover()
         self.hide_page_popover()
+        self.pen_btn.setProperty("suppressTooltip", True)
         self.pen_popover.set_pen_settings(self.canvas.pen_settings, emit=False)
         self.pen_popover.set_color(self.canvas.color)
         self._reposition_pen_popover()
@@ -1242,6 +1243,7 @@ class DrawingView(QWidget):
         self._sync_app_event_filter()
 
     def hide_pen_popover(self) -> None:
+        self.pen_btn.setProperty("suppressTooltip", False)
         if self.pen_popover.isVisible():
             self.pen_popover.hide()
         self._sync_app_event_filter()
@@ -1256,6 +1258,7 @@ class DrawingView(QWidget):
         self.hide_pen_popover()
         self.hide_color_popover()
         self.hide_page_popover()
+        self.chalk_btn.setProperty("suppressTooltip", True)
         self.chalk_popover.set_chalk_settings(self.canvas.chalk_settings, emit=False)
         self.chalk_popover.set_chalk_sound_enabled(self.canvas.chalk_sound_enabled, emit=False)
         self.chalk_popover.set_chalk_sound_volume(self.canvas.chalk_sound_volume, emit=False)
@@ -1266,6 +1269,7 @@ class DrawingView(QWidget):
         self._sync_app_event_filter()
 
     def hide_chalk_popover(self) -> None:
+        self.chalk_btn.setProperty("suppressTooltip", False)
         if hasattr(self, "chalk_popover") and self.chalk_popover.isVisible():
             self.chalk_popover.hide()
         self._sync_app_event_filter()

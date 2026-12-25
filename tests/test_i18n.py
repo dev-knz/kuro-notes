@@ -71,11 +71,11 @@ class I18nModuleTests(unittest.TestCase):
 
         self.assertEqual(
             i18n.tr("sidebar.new_folder_in_tooltip", language="en", name="Math"),
-            'New folder in "Math"  (Ctrl+Shift+N)',
+            'New folder in "Math" (Ctrl+Shift+N)',
         )
         self.assertEqual(
             i18n.tr("sidebar.new_folder_in_tooltip", language="pt_BR", name="Math"),
-            'Nova pasta em "Math"  (Ctrl+Shift+N)',
+            'Nova pasta em "Math" (Ctrl+Shift+N)',
         )
 
 
@@ -120,7 +120,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
                 ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"],
             )
             self.assertEqual(
-                win.calendar_view.day_task_input.placeholderText(), "Add task…  (Enter)"
+                win.calendar_view.day_task_input.placeholderText(), "Add task… (Enter)"
             )
             self.assertTrue(win.calendar_view.day_subtitle_label.text().startswith("Today · "))
             self.assertEqual(win.flashcards_view.new_deck_btn.text(), "New deck")
@@ -215,7 +215,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
                 ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"],
             )
             self.assertEqual(
-                win.calendar_view.day_task_input.placeholderText(), "Marcar tarefa…  (Enter)"
+                win.calendar_view.day_task_input.placeholderText(), "Marcar tarefa… (Enter)"
             )
             self.assertTrue(win.calendar_view.day_subtitle_label.text().startswith("Hoje · "))
             self.assertEqual(win.flashcards_view.new_deck_btn.text(), "Novo baralho")

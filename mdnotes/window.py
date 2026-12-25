@@ -56,6 +56,7 @@ from .right_sidebar import MODE_FOCUS, RightSidebar
 from .settings_dialog import SettingsOverlay
 from .sidebar import Sidebar
 from .tasks import TaskStore
+from .tooltip import get_tooltip_controller
 from .workspace_pane import DocumentPane, _file_stat_sig
 
 DEFAULT_SIDEBAR_WIDTH = 250
@@ -94,6 +95,7 @@ class MainWindow(QMainWindow):
         self._editor_cls = EditorView
         self.folder: Path | None = None
         self._active_tab: str = TAB_NOTES
+        self._tooltip_controller = get_tooltip_controller()
         self.theme_name = self.settings.value("theme", theme.LIGHT, str)
         saved_lang = self.settings.value(i18n.SETTINGS_LANGUAGE_KEY, i18n.DEFAULT_LANGUAGE, str)
         self.language = i18n.set_language(saved_lang)
@@ -3248,6 +3250,9 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         app.setPalette(theme.qpalette(p))
         app.setStyleSheet(theme.stylesheet(p))
+        if hasattr(self, "_tooltip_controller"):
+            self._tooltip_controller.apply_theme(p)
+            self._tooltip_controller.attach_tree(self)
         self.sidebar.apply_theme(p, theme.is_dark_theme(self.theme_name))
         self.right_sidebar.apply_theme(p)
         self.calendar_view.apply_theme(p)
@@ -3305,6 +3310,7 @@ class MainWindow(QMainWindow):
                     app.focusChanged.disconnect(self._on_app_focus_changed)
                 except (RuntimeError, TypeError):
                     pass
+            self._tooltip_controller.hide_tooltip()
             self._settings_overlay.cleanup()
             for pane in self._panes():
                 pane.cleanup()

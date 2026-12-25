@@ -223,14 +223,14 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         self.app.processEvents()
 
         dv = win.active_pane.drawing_view
-        self.assertEqual(dv.focus_mode_btn.toolTip(), "Focus mode — hide top bar  (F11)")
+        self.assertEqual(dv.focus_mode_btn.toolTip(), "Focus mode — hide top bar (F11)")
 
         win.set_language(i18n.LANG_PT_BR)
-        self.assertEqual(dv.focus_mode_btn.toolTip(), "Modo Foco — ocultar barra superior  (F11)")
+        self.assertEqual(dv.focus_mode_btn.toolTip(), "Modo Foco — ocultar barra superior (F11)")
 
         win.set_focus_mode(True)
         self.assertEqual(
-            dv.focus_mode_btn.toolTip(), "Sair do Modo Foco — mostrar barra superior  (F11)"
+            dv.focus_mode_btn.toolTip(), "Sair do Modo Foco — mostrar barra superior (F11)"
         )
 
     def test_pill_nav_switching_text_only_and_topbar_redesign(self) -> None:
