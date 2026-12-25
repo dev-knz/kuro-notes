@@ -801,13 +801,6 @@ class DrawingView(QWidget):
         self.pdf_search_btn.clicked.connect(self.open_pdf_search)
         self.pdf_search_btn.hide()
 
-        self.export_pdf_btn = self._tool_button(
-            "Exportar caderno como PDF anotado  (Ctrl+Shift+E)",
-            checkable=False,
-            parent=self._doc_group_frame,
-        )
-        self.export_pdf_btn.clicked.connect(self.choose_and_export_pdf)
-
         self.reset_zoom_btn = QToolButton(self._doc_group_frame)
         self.reset_zoom_btn.setObjectName("DrawZoomBtn")
         self.reset_zoom_btn.setAutoRaise(True)
@@ -831,7 +824,6 @@ class DrawingView(QWidget):
         doc_row.addWidget(self.bg_btn)
         doc_row.addWidget(self.invert_pdf_btn)
         doc_row.addWidget(self.pdf_search_btn)
-        doc_row.addWidget(self.export_pdf_btn)
         doc_row.addWidget(self.reset_zoom_btn)
         row.addWidget(self._doc_group_frame)
         row.addStretch(1)
@@ -3634,7 +3626,6 @@ class DrawingView(QWidget):
         self.bg_btn.setIcon(icons.icon("grid", strong, size=20))
         self.invert_pdf_btn.setIcon(icons.icon("contrast", strong, size=20))
         self.pdf_search_btn.setIcon(icons.icon("search", strong, size=20))
-        self.export_pdf_btn.setIcon(icons.icon("download", strong, size=20))
         self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted, size=16))
         self._refresh_focus_mode_btn()
         self.selection_copy_btn.setIcon(icons.icon("copy", strong, size=14))
@@ -3730,7 +3721,6 @@ class DrawingView(QWidget):
 
         self.invert_pdf_btn.setToolTip(i18n.tr("draw.action.invert_pdf"))
         self.pdf_search_btn.setToolTip(i18n.tr("draw.action.pdf_search"))
-        self.export_pdf_btn.setToolTip(i18n.tr("draw.action.export_pdf"))
         self.reset_zoom_btn.setToolTip(i18n.tr("draw.action.reset_zoom"))
         self._refresh_focus_mode_btn()
 
