@@ -728,6 +728,8 @@ class MainWindow(QMainWindow):
         """Centraliza geometricamente a CommandBar em janelas largas e encolhe suavemente nas estreitas."""
         if not hasattr(self, "topbar_left_slot") or not hasattr(self, "topbar_right_slot"):
             return
+        if not self.topbar.isVisible():
+            return
         left_w = self.topbar_left_content.sizeHint().width()
         right_w = self.topbar_right_content.sizeHint().width()
         total_w = self.topbar.width()
@@ -736,15 +738,18 @@ class MainWindow(QMainWindow):
         side_w = max(left_w, right_w)
         # 20px margens horizontais + 16px espaçamento entre os 3 slots
         avail_center = total_w - (2 * side_w) - 36
-        if avail_center >= self.command_bar.minimumWidth():
+        if avail_center >= 220:
             self.topbar_left_slot.setMinimumWidth(side_w)
             self.topbar_right_slot.setMinimumWidth(side_w)
+            self.command_bar.setMinimumWidth(220)
+            self.command_bar.setMaximumWidth(420)
             self.command_bar.setFixedWidth(min(420, avail_center))
         else:
             self.topbar_left_slot.setMinimumWidth(left_w)
             self.topbar_right_slot.setMinimumWidth(right_w)
-            narrow_w = max(140, min(420, total_w - left_w - right_w - 36))
+            narrow_w = max(168, min(420, total_w - left_w - right_w - 28))
             self.command_bar.setMinimumWidth(min(220, narrow_w))
+            self.command_bar.setMaximumWidth(420)
             self.command_bar.setFixedWidth(narrow_w)
 
     def _sync_document_tab_bar_host(self) -> None:
@@ -1665,7 +1670,7 @@ class MainWindow(QMainWindow):
         )
 
     def _active_open_docs(self) -> list[Path]:
-        tabs = list(self.active_pane.tab_bar.tabs())
+        tabs = list(self.active_pane.tab_bar.paths())
         if not tabs and self.active_pane.current is not None:
             return [self.active_pane.current]
         return tabs
@@ -1701,7 +1706,7 @@ class MainWindow(QMainWindow):
             recent_docs=self._recent_docs,
             palette=p,
             on_select=self._on_quick_switcher_selected,
-            on_close=lambda doc_path: self.close_pane_tab(self.active_pane, doc_path),
+            on_close=lambda doc_path: self.close_tab(self.active_pane, doc_path),
         )
 
     def show_open_docs_menu(self) -> None:

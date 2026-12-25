@@ -92,8 +92,8 @@ class CommandBar(QFrame):
 
     def _refresh_elided_label(self) -> None:
         raw = self._doc_title or i18n.tr("topbar.command_placeholder")
-        avail = max(48, self.main_btn.width() - 32)
-        if self.main_btn.width() <= 0:
+        avail = max(48, self.main_btn.width() - 24)
+        if not self.isVisible() or self.main_btn.width() <= 0:
             self.main_btn.setText(raw)
         else:
             elided = self.main_btn.fontMetrics().elidedText(
