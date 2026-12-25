@@ -10,6 +10,7 @@ from PySide6.QtCore import (
     QByteArray,
     QEvent,
     QFileSystemWatcher,
+    QPoint,
     QSettings,
     QSize,
     Qt,
@@ -38,6 +39,7 @@ from PySide6.QtWidgets import (
 
 from . import __app_name__, i18n, icons, storage, theme
 from .calendar_view import CalendarView
+from .command_bar import CommandBar, QuickSwitcherPopup, build_open_docs_menu
 from .drawing.view import VIEW_STATE_PREFIX, DrawingView
 from .drawing_model import DrawingFormatError, resolve_portable_path
 from .editor import EditorView
@@ -108,6 +110,7 @@ class MainWindow(QMainWindow):
         )
         self._sidebar_anim: QVariantAnimation | None = None
         self._ignore_file_events_until: float = 0.0
+        self._recent_docs: list[Path] = self._load_recent_docs()
 
         self.setWindowTitle(__app_name__)
         self.setMinimumSize(QSize(640, 420))
@@ -254,24 +257,25 @@ class MainWindow(QMainWindow):
         self.sidebar.exportPdfRequested.connect(self.export_pdf)
         self.sidebar.exportHtmlRequested.connect(self.export_html)
 
-        # Barra superior discreta (lateral + abas Notas/Calendário + ferramentas do editor + lateral direita)
+        # Barra superior minimalista (44px): pílula à esquerda, command bar centralizada, ícones flat à direita
         self.toggle_btn = QToolButton()
-        self.toggle_btn.setIconSize(QSize(17, 17))
+        self.toggle_btn.setObjectName("TopBarIconBtn")
+        self.toggle_btn.setFixedSize(28, 28)
+        self.toggle_btn.setIconSize(QSize(16, 16))
         self.toggle_btn.setToolTip("Mostrar/ocultar barra lateral  (Ctrl+Shift+B)")
         self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_btn.clicked.connect(self.toggle_sidebar)
 
-        # Seletor de navegação global (Notas | Calendário | Flashcards) como segmented control compacto
+        # Seletor de navegação global em pílula arredondada (sem ícones internos)
         self.view_tab_bar = QFrame()
         self.view_tab_bar.setObjectName("ViewTabBar")
-        self.view_tab_bar.setFixedHeight(28)
+        self.view_tab_bar.setFixedHeight(32)
 
         self.notes_tab_btn = QPushButton("Notas")
         self.notes_tab_btn.setObjectName("ViewTabBtn")
         self.notes_tab_btn.setCheckable(True)
         self.notes_tab_btn.setChecked(True)
-        self.notes_tab_btn.setFixedHeight(24)
-        self.notes_tab_btn.setIconSize(QSize(13, 13))
+        self.notes_tab_btn.setFixedHeight(26)
         self.notes_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.notes_tab_btn.setToolTip("Aba de Notas  (Ctrl+1)")
         self.notes_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_NOTES))
@@ -279,8 +283,7 @@ class MainWindow(QMainWindow):
         self.calendar_tab_btn = QPushButton("Calendário")
         self.calendar_tab_btn.setObjectName("ViewTabBtn")
         self.calendar_tab_btn.setCheckable(True)
-        self.calendar_tab_btn.setFixedHeight(24)
-        self.calendar_tab_btn.setIconSize(QSize(13, 13))
+        self.calendar_tab_btn.setFixedHeight(26)
         self.calendar_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.calendar_tab_btn.setToolTip("Aba de Calendário  (Ctrl+2 ou Ctrl+Shift+C)")
         self.calendar_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_CALENDAR))
@@ -288,18 +291,25 @@ class MainWindow(QMainWindow):
         self.flashcards_tab_btn = QPushButton("Flashcards")
         self.flashcards_tab_btn.setObjectName("ViewTabBtn")
         self.flashcards_tab_btn.setCheckable(True)
-        self.flashcards_tab_btn.setFixedHeight(24)
-        self.flashcards_tab_btn.setIconSize(QSize(13, 13))
+        self.flashcards_tab_btn.setFixedHeight(26)
         self.flashcards_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.flashcards_tab_btn.setToolTip("Aba de Flashcards  (Ctrl+3)")
         self.flashcards_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_FLASHCARDS))
 
         tab_bar_layout = QHBoxLayout(self.view_tab_bar)
-        tab_bar_layout.setContentsMargins(2, 2, 2, 2)
+        tab_bar_layout.setContentsMargins(3, 3, 3, 3)
         tab_bar_layout.setSpacing(2)
         tab_bar_layout.addWidget(self.notes_tab_btn)
         tab_bar_layout.addWidget(self.calendar_tab_btn)
         tab_bar_layout.addWidget(self.flashcards_tab_btn)
+
+        # Barra de busca/comando centralizada (clique -> Quick Switcher, ▾ -> docs abertos/recentes)
+        self.command_bar = CommandBar()
+        self.command_bar.searchRequested.connect(self.open_quick_switcher)
+        self.command_bar.docsMenuRequested.connect(self.show_open_docs_menu)
+
+        self.quick_switcher = QuickSwitcherPopup(self)
+        self.quick_switcher.documentSelected.connect(self._on_quick_switcher_selected)
 
         self.title_label = QLabel("")
         self.title_label.setObjectName("TitleLabel")
@@ -324,12 +334,16 @@ class MainWindow(QMainWindow):
         self.status_container.hide()
 
         self.toc_btn = QToolButton()
+        self.toc_btn.setObjectName("TopBarIconBtn")
+        self.toc_btn.setFixedSize(28, 28)
         self.toc_btn.setIconSize(QSize(15, 15))
         self.toc_btn.setToolTip("Sumário de cabeçalhos da nota  (Ctrl+Shift+O)")
         self.toc_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toc_btn.clicked.connect(self.show_toc_menu)
 
         self.source_btn = QToolButton()
+        self.source_btn.setObjectName("TopBarIconBtn")
+        self.source_btn.setFixedSize(28, 28)
         self.source_btn.setIconSize(QSize(15, 15))
         self.source_btn.setCheckable(True)
         self.source_btn.setToolTip("Alternar modo Markdown puro  (Ctrl+/)")
@@ -337,6 +351,8 @@ class MainWindow(QMainWindow):
         self.source_btn.clicked.connect(self.toggle_source_mode)
 
         self.export_btn = QToolButton()
+        self.export_btn.setObjectName("TopBarIconBtn")
+        self.export_btn.setFixedSize(28, 28)
         self.export_btn.setIconSize(QSize(15, 15))
         self.export_btn.setToolTip("Exportar nota (PDF / HTML) e limpar imagens órfãs")
         self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -344,15 +360,16 @@ class MainWindow(QMainWindow):
 
         self.create_card_btn = QToolButton()
         self.create_card_btn.setObjectName("CreateCardTopBtn")
-        self.create_card_btn.setText("Criar card")
-        self.create_card_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.create_card_btn.setIconSize(QSize(14, 14))
+        self.create_card_btn.setFixedSize(28, 28)
+        self.create_card_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.create_card_btn.setIconSize(QSize(15, 15))
         self.create_card_btn.setToolTip("Criar flashcard a partir do documento/seleção  (Ctrl+Shift+F)")
         self.create_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.create_card_btn.clicked.connect(lambda: self.open_quick_flashcard_modal())
 
         self.split_btn = QToolButton()
         self.split_btn.setObjectName("SplitViewBtn")
+        self.split_btn.setFixedSize(28, 28)
         self.split_btn.setIconSize(QSize(15, 15))
         self.split_btn.setCheckable(True)
         self.split_btn.setToolTip("Dividir tela  (Ctrl+\\)")
@@ -361,8 +378,9 @@ class MainWindow(QMainWindow):
 
         self.right_toggle_btn = QToolButton()
         self.right_toggle_btn.setObjectName("RightSidebarToggleBtn")
+        self.right_toggle_btn.setFixedSize(28, 28)
         self.right_toggle_btn.setProperty("pomodoroAlert", False)
-        self.right_toggle_btn.setIconSize(QSize(17, 17))
+        self.right_toggle_btn.setIconSize(QSize(16, 16))
         self.right_toggle_btn.setToolTip(
             "Mostrar/ocultar barra lateral direita — Pomodoro e Tarefas  (Ctrl+Shift+\\)"
         )
@@ -377,7 +395,7 @@ class MainWindow(QMainWindow):
         self.find_input = QLineEdit()
         self.find_input.setObjectName("FindInput")
         self.find_input.setPlaceholderText("Buscar na nota…")
-        self.find_input.setFixedWidth(180)
+        self.find_input.setFixedWidth(160)
         self.find_input.textChanged.connect(
             lambda text: self._active_editor().find_in_page(text, False)
         )
@@ -409,52 +427,78 @@ class MainWindow(QMainWindow):
         find_layout.addWidget(self.find_next_btn)
         find_layout.addWidget(self.find_close_btn)
 
-        # Controles exclusivos da aba de Notas na barra superior
+        # Controles exclusivos da aba de Notas na barra superior (todos ícones flat)
         self.title_label.hide()
         self.editor_topbar_tools = QWidget()
         editor_tools_layout = QHBoxLayout(self.editor_topbar_tools)
-        editor_tools_layout.setContentsMargins(4, 0, 2, 0)
-        editor_tools_layout.setSpacing(4)
+        editor_tools_layout.setContentsMargins(0, 0, 0, 0)
+        editor_tools_layout.setSpacing(2)
         editor_tools_layout.addWidget(self.status_container)
-        editor_tools_layout.addSpacing(2)
         editor_tools_layout.addWidget(self.create_card_btn)
-        editor_tools_layout.addSpacing(4)
         editor_tools_layout.addWidget(self.toc_btn)
         editor_tools_layout.addWidget(self.source_btn)
         editor_tools_layout.addWidget(self.export_btn)
         editor_tools_layout.addWidget(self.split_btn)
         editor_tools_layout.addWidget(self.find_bar)
 
+        # Mantidos ocultos por padrão (gerenciador interno de abas continua ativo via menu ▾ / Ctrl+Tab)
         self.topbar_tabs_divider = QFrame()
         self.topbar_tabs_divider.setObjectName("TopBarDivider")
         self.topbar_tabs_divider.setFixedSize(17, 20)
+        self.topbar_tabs_divider.hide()
 
         self.inline_tab_host = QWidget()
         self.inline_tab_host.setObjectName("InlineTabHost")
         self.inline_tab_host.setMinimumWidth(0)
-        self.inline_tab_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.inline_tab_host.setFixedHeight(34)
         self._inline_tab_layout = QHBoxLayout(self.inline_tab_host)
         self._inline_tab_layout.setContentsMargins(0, 0, 0, 0)
         self._inline_tab_layout.setSpacing(0)
+        self.inline_tab_host.hide()
 
         self.topbar_spacer = QWidget()
-        self.topbar_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.topbar_spacer.hide()
+
+        # Containers esquerdo e direito balanceados para centralização geométrica da CommandBar
+        self.topbar_left_slot = QWidget()
+        self.topbar_left_slot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.topbar_left_content = QWidget(self.topbar_left_slot)
+        left_content_layout = QHBoxLayout(self.topbar_left_content)
+        left_content_layout.setContentsMargins(0, 0, 0, 0)
+        left_content_layout.setSpacing(8)
+        left_content_layout.addWidget(self.toggle_btn)
+        left_content_layout.addWidget(self.view_tab_bar)
+
+        left_slot_layout = QHBoxLayout(self.topbar_left_slot)
+        left_slot_layout.setContentsMargins(0, 0, 0, 0)
+        left_slot_layout.setSpacing(0)
+        left_slot_layout.addWidget(self.topbar_left_content, 0, Qt.AlignmentFlag.AlignVCenter)
+        left_slot_layout.addStretch(1)
+
+        self.topbar_right_slot = QWidget()
+        self.topbar_right_slot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.topbar_right_content = QWidget(self.topbar_right_slot)
+        right_content_layout = QHBoxLayout(self.topbar_right_content)
+        right_content_layout.setContentsMargins(0, 0, 0, 0)
+        right_content_layout.setSpacing(2)
+        right_content_layout.addWidget(self.editor_topbar_tools)
+        right_content_layout.addWidget(self.right_toggle_btn)
+
+        right_slot_layout = QHBoxLayout(self.topbar_right_slot)
+        right_slot_layout.setContentsMargins(0, 0, 0, 0)
+        right_slot_layout.setSpacing(0)
+        right_slot_layout.addStretch(1)
+        right_slot_layout.addWidget(self.topbar_right_content, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.topbar = QFrame()
         self.topbar.setObjectName("TopBar")
-        self.topbar.setFixedHeight(34)
+        self.topbar.setFixedHeight(44)
         top_layout = QHBoxLayout(self.topbar)
-        top_layout.setContentsMargins(8, 0, 10, 0)
-        top_layout.setSpacing(6)
-        top_layout.addWidget(self.toggle_btn)
-        top_layout.addWidget(self.view_tab_bar)
-        top_layout.addWidget(self.topbar_tabs_divider)
-        top_layout.addWidget(self.inline_tab_host, 1)
-        top_layout.addWidget(self.topbar_spacer, 1)
-        top_layout.addWidget(self.editor_topbar_tools, 0)
-        top_layout.addWidget(self.right_toggle_btn)
+        top_layout.setContentsMargins(10, 0, 10, 0)
+        top_layout.setSpacing(8)
+        top_layout.addWidget(self.topbar_left_slot, 1)
+        top_layout.addWidget(self.command_bar, 0, Qt.AlignmentFlag.AlignVCenter)
+        top_layout.addWidget(self.topbar_right_slot, 1)
 
         # Área principal de documentos com suporte a Tela Dividida (QSplitter horizontal)
         self.left_pane = DocumentPane(
@@ -678,36 +722,51 @@ class MainWindow(QMainWindow):
         self._sync_document_tab_bar_host()
         self._update_surface_controls()
         self._update_toggle_icon()
+        self._balance_topbar()
+
+    def _balance_topbar(self) -> None:
+        """Centraliza geometricamente a CommandBar em janelas largas e encolhe suavemente nas estreitas."""
+        if not hasattr(self, "topbar_left_slot") or not hasattr(self, "topbar_right_slot"):
+            return
+        left_w = self.topbar_left_content.sizeHint().width()
+        right_w = self.topbar_right_content.sizeHint().width()
+        total_w = self.topbar.width()
+        if total_w <= 0:
+            total_w = self.width()
+        side_w = max(left_w, right_w)
+        # 20px margens horizontais + 16px espaçamento entre os 3 slots
+        avail_center = total_w - (2 * side_w) - 36
+        if avail_center >= self.command_bar.minimumWidth():
+            self.topbar_left_slot.setMinimumWidth(side_w)
+            self.topbar_right_slot.setMinimumWidth(side_w)
+            self.command_bar.setFixedWidth(min(420, avail_center))
+        else:
+            self.topbar_left_slot.setMinimumWidth(left_w)
+            self.topbar_right_slot.setMinimumWidth(right_w)
+            narrow_w = max(140, min(420, total_w - left_w - right_w - 36))
+            self.command_bar.setMinimumWidth(min(220, narrow_w))
+            self.command_bar.setFixedWidth(narrow_w)
 
     def _sync_document_tab_bar_host(self) -> None:
-        """Posiciona a DocumentTabBar inline na TopBar em painel único (Notas) ou nos painéis no Split View."""
-        is_notes = self._active_tab == TAB_NOTES
-        inline_active = is_notes and not self.is_split_open
-
-        if inline_active:
-            self.left_pane.detach_tab_bar_from_header()
-            if self.left_pane.tab_bar.parent() is not self.inline_tab_host:
-                self.left_pane.tab_bar.setParent(self.inline_tab_host)
-                self._inline_tab_layout.addWidget(self.left_pane.tab_bar, 1)
-            self.left_pane.tab_bar.set_inline_mode(True)
-            self.left_pane.tab_bar.show()
-            self.topbar_tabs_divider.show()
-            self.inline_tab_host.show()
-            self.topbar_spacer.hide()
-            return
-
-        if self.left_pane.tab_bar.parent() is self.inline_tab_host:
-            self._inline_tab_layout.removeWidget(self.left_pane.tab_bar)
-        self.topbar_tabs_divider.hide()
-        self.inline_tab_host.hide()
-        self.topbar_spacer.show()
-
+        """Oculta a fileira de abas na TopBar por padrão, preservando o modelo interno e os headers do Split View."""
         if self.is_split_open:
+            if self.left_pane.tab_bar.parent() is self.inline_tab_host:
+                self._inline_tab_layout.removeWidget(self.left_pane.tab_bar)
+            self.topbar_tabs_divider.hide()
+            self.inline_tab_host.hide()
             self.left_pane.attach_tab_bar_to_header()
             self.right_pane.attach_tab_bar_to_header()
-        else:
-            self.left_pane.detach_tab_bar_from_header()
-            self.left_pane.tab_bar.hide()
+            return
+
+        # Em painel único, mantém left_pane.tab_bar hospedada internamente (oculta) para Ctrl+Tab e menu ▾
+        self.left_pane.detach_tab_bar_from_header()
+        if self.left_pane.tab_bar.parent() is not self.inline_tab_host:
+            self.left_pane.tab_bar.setParent(self.inline_tab_host)
+            self._inline_tab_layout.addWidget(self.left_pane.tab_bar, 1)
+        self.left_pane.tab_bar.set_inline_mode(True)
+        self.left_pane.tab_bar.hide()
+        self.topbar_tabs_divider.hide()
+        self.inline_tab_host.hide()
 
     def _current_is_drawing(self, pane: DocumentPane | None = None) -> bool:
         target = pane if pane is not None else self.active_pane
@@ -727,6 +786,7 @@ class MainWindow(QMainWindow):
         self.create_card_btn.setVisible(self.active_pane.current is not None)
         if is_draw:
             self.find_bar.hide()
+        self._balance_topbar()
 
     def _show_notes_surface(self, pane: DocumentPane | None = None) -> None:
         target = pane if pane is not None else self.active_pane
@@ -1249,6 +1309,7 @@ class MainWindow(QMainWindow):
         pane = self.active_pane
         title = self._format_title(pane.current) if pane.current else ""
         self.title_label.setText(title)
+        self.command_bar.set_document_title(title)
         self._set_topbar_status(pane.stats_text, pane.stats_tooltip)
         self.source_btn.blockSignals(True)
         self.source_btn.setChecked(pane.source_mode and not pane.is_drawing())
@@ -1568,12 +1629,90 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Erro ao salvar “{name}”: {message}", 8000)
 
     # ------------------------------------------------------------------ #
-    # Busca rápida (Ctrl+P) e Busca na nota (Ctrl+F)                     #
+    # Busca rápida (Ctrl+P / CommandBar) e Menu de Documentos (▾)        #
     # ------------------------------------------------------------------ #
 
+    def _load_recent_docs(self) -> list[Path]:
+        raw = self.settings.value("ui/recent_docs", "", str) or ""
+        if not raw:
+            return []
+        try:
+            items = json.loads(raw)
+        except ValueError:
+            return []
+        out: list[Path] = []
+        if isinstance(items, list):
+            for entry in items:
+                if isinstance(entry, str) and entry:
+                    out.append(Path(entry))
+        return out[:15]
+
+    def _record_recent_doc(self, path: Path | None) -> None:
+        if path is None:
+            return
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        self._recent_docs = [
+            p for p in self._recent_docs if (p.resolve() if p.exists() else p) != resolved
+        ]
+        self._recent_docs.insert(0, resolved)
+        self._recent_docs = self._recent_docs[:15]
+        self.settings.setValue(
+            "ui/recent_docs",
+            json.dumps([str(p) for p in self._recent_docs]),
+        )
+
+    def _active_open_docs(self) -> list[Path]:
+        tabs = list(self.active_pane.tab_bar.tabs())
+        if not tabs and self.active_pane.current is not None:
+            return [self.active_pane.current]
+        return tabs
+
     def focus_sidebar_search(self) -> None:
-        self._ensure_sidebar_visible()
-        self.sidebar.focus_search()
+        self.open_quick_switcher()
+
+    def open_quick_switcher(self) -> None:
+        p = theme.palette(self.theme_name)
+        self.quick_switcher.open_for_workspace(
+            self.folder,
+            open_docs=self._active_open_docs(),
+            palette=p,
+        )
+        anchor = self.command_bar.mapToGlobal(self.command_bar.rect().bottomLeft())
+        x = anchor.x() + (self.command_bar.width() - self.quick_switcher.width()) // 2
+        y = anchor.y() + 4
+        self.quick_switcher.move(x, y)
+        self.quick_switcher.show()
+        self.quick_switcher.search_input.setFocus()
+
+    def _on_quick_switcher_selected(self, path: Path) -> None:
+        if self._active_tab != TAB_NOTES:
+            self.set_active_tab(TAB_NOTES)
+        self.open_note(path)
+
+    def _create_open_docs_menu(self) -> QMenu:
+        p = theme.palette(self.theme_name)
+        return build_open_docs_menu(
+            parent=self,
+            open_docs=self._active_open_docs(),
+            active_doc=self.active_pane.current,
+            recent_docs=self._recent_docs,
+            palette=p,
+            on_select=self._on_quick_switcher_selected,
+            on_close=lambda doc_path: self.close_pane_tab(self.active_pane, doc_path),
+        )
+
+    def show_open_docs_menu(self) -> None:
+        menu = self._create_open_docs_menu()
+        pos = self.command_bar.mapToGlobal(self.command_bar.rect().bottomRight())
+        menu_w = max(240, menu.sizeHint().width())
+        menu.exec(QPoint(pos.x() - menu_w, pos.y() + 4))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._balance_topbar()
 
     def open_find_bar(self) -> None:
         if self._active_tab != TAB_NOTES:
@@ -2325,9 +2464,11 @@ class MainWindow(QMainWindow):
         self._sync_watcher()
         if target is self.left_pane:
             self.settings.setValue("lastNote", str(shown))
+        self._record_recent_doc(shown)
         if target is self.active_pane:
             self.sidebar.select(shown)
             self.title_label.setText(title)
+            self.command_bar.set_document_title(title)
         self._show_notes_surface(target)
         self._on_drawing_meta(
             target,
@@ -2382,9 +2523,11 @@ class MainWindow(QMainWindow):
         self._sync_watcher()
         if target is self.left_pane:
             self.settings.setValue("lastNote", str(path))
+        self._record_recent_doc(path)
         if target is self.active_pane:
             self.sidebar.select(path)
             self.title_label.setText(title)
+            self.command_bar.set_document_title(title)
         _load_editor_document(target.editor, path, text, focus=focus)
         if cached is not None:
             target.set_zoom_factor(cached.zoom_factor)
@@ -2412,6 +2555,7 @@ class MainWindow(QMainWindow):
         self._reconcile_duplicate_read_only()
         if target is self.active_pane:
             self.title_label.setText("")
+            self.command_bar.set_document_title("")
             self._set_topbar_status("", "")
             self.sidebar.select(None)
         if target.is_initialized:
@@ -2680,6 +2824,7 @@ class MainWindow(QMainWindow):
         pane.set_header_title(title)
         if pane is self.active_pane:
             self.title_label.setText(title)
+            self.command_bar.set_document_title(title)
         if pane is self.left_pane:
             self.settings.setValue("lastNote", str(new_path))
 
@@ -2991,28 +3136,20 @@ class MainWindow(QMainWindow):
         is_dark = theme.is_dark_theme(self.theme_name)
         active_accent = "#7B98BA" if is_dark else p.accent
         action_color = p.muted if is_dark else p.text
-        is_notes = self._active_tab == TAB_NOTES
-        is_calendar = self._active_tab == TAB_CALENDAR
-        is_flashcards = self._active_tab == TAB_FLASHCARDS
-        self.toggle_btn.setIcon(icons.icon("sidebar", action_color))
-        self.notes_tab_btn.setIcon(icons.icon("file", p.text_strong if is_notes else p.muted))
-        self.calendar_tab_btn.setIcon(
-            icons.icon("calendar", p.text_strong if is_calendar else p.muted)
-        )
-        self.flashcards_tab_btn.setIcon(
-            icons.icon("flashcards", p.text_strong if is_flashcards else p.muted)
-        )
-        self.right_toggle_btn.setIcon(icons.icon("sidebar_right", action_color))
-        self.toc_btn.setIcon(icons.icon("toc", action_color))
+        self.toggle_btn.setIcon(icons.icon("sidebar", action_color, size=16))
+        self.command_bar.apply_theme(p)
+        self.right_toggle_btn.setIcon(icons.icon("sidebar_right", action_color, size=16))
+        self.toc_btn.setIcon(icons.icon("toc", action_color, size=15))
         self.source_btn.setIcon(
-            icons.icon("code", active_accent if self.source_btn.isChecked() else action_color)
+            icons.icon("code", active_accent if self.source_btn.isChecked() else action_color, size=15)
         )
-        self.export_btn.setIcon(icons.icon("download", action_color))
-        self.create_card_btn.setIcon(icons.icon("flashcards", action_color, size=14))
+        self.export_btn.setIcon(icons.icon("download", action_color, size=15))
+        self.create_card_btn.setIcon(icons.icon("flashcards", action_color, size=15))
         self.split_btn.setIcon(
             icons.icon(
                 "split_horizontal",
                 active_accent if self.split_btn.isChecked() else action_color,
+                size=15,
             )
         )
         self.find_prev_btn.setIcon(icons.icon("chevron_up", action_color))
@@ -3059,7 +3196,10 @@ class MainWindow(QMainWindow):
         self.flashcards_tab_btn.setText(i18n.tr("nav.flashcards"))
         self.flashcards_tab_btn.setToolTip(i18n.tr("nav.flashcards_tooltip"))
 
-        self.create_card_btn.setText(i18n.tr("topbar.create_card"))
+        self.command_bar.retranslate_ui()
+        self.quick_switcher.retranslate_ui()
+
+        self.create_card_btn.setText("")
         self.create_card_btn.setToolTip(i18n.tr("topbar.create_card_tooltip"))
         self.toc_btn.setToolTip(i18n.tr("topbar.toc_tooltip"))
         self.source_btn.setToolTip(i18n.tr("topbar.source_tooltip"))
@@ -3083,6 +3223,7 @@ class MainWindow(QMainWindow):
                 pane.drawing_view.retranslate_ui()
         if self.active_pane.current is not None and self.active_pane.is_drawing():
             self._refresh_pane_status_after_mode_change(self.active_pane)
+        self._balance_topbar()
 
     def open_settings(self) -> None:
         if self._settings_overlay.is_open:
