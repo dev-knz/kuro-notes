@@ -807,7 +807,7 @@ class DrawingView(QWidget):
         self.reset_zoom_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.reset_zoom_btn.setIconSize(QSize(13, 13))
         self.reset_zoom_btn.setText("100%")
-        self.reset_zoom_btn.setToolTip("Resetar visualização normal da página  (Ctrl+0)")
+        self.reset_zoom_btn.setToolTip(i18n.tr("draw.action.reset_zoom"))
         self.reset_zoom_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_zoom_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.reset_zoom_btn.clicked.connect(self.reset_zoom)
@@ -1286,6 +1286,14 @@ class DrawingView(QWidget):
             is_infinite=self.canvas.is_infinite,
         )
 
+    def _update_reset_zoom_tooltip(self) -> None:
+        key = (
+            "draw.action.reset_zoom_infinite"
+            if self.canvas.is_infinite
+            else "draw.action.reset_zoom"
+        )
+        self.reset_zoom_btn.setToolTip(i18n.tr(key))
+
     def _sync_mode_ui(self) -> None:
         is_inf = self.canvas.is_infinite
         self._page_sep.setVisible(not is_inf)
@@ -1301,11 +1309,7 @@ class DrawingView(QWidget):
             self.close_pdf_search()
         else:
             self.page_label.setVisible(not self.page_jump_input.isVisible())
-        self.reset_zoom_btn.setToolTip(
-            "Centralizar quadro infinito  (Ctrl+0)"
-            if is_inf
-            else "Resetar visualização normal da página  (Ctrl+0)"
-        )
+        self._update_reset_zoom_tooltip()
         if hasattr(self, "minimap_toggle_btn"):
             self.minimap_toggle_btn.setVisible(is_inf)
             self.minimap.setVisible(is_inf and self._minimap_user_visible)
@@ -3721,7 +3725,7 @@ class DrawingView(QWidget):
 
         self.invert_pdf_btn.setToolTip(i18n.tr("draw.action.invert_pdf"))
         self.pdf_search_btn.setToolTip(i18n.tr("draw.action.pdf_search"))
-        self.reset_zoom_btn.setToolTip(i18n.tr("draw.action.reset_zoom"))
+        self._update_reset_zoom_tooltip()
         self._refresh_focus_mode_btn()
 
         if hasattr(self, "minimap_toggle_btn"):
