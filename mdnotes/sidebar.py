@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
-    QPushButton,
     QStyledItemDelegate,
     QToolButton,
     QTreeWidget,
@@ -20,7 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import __app_name__, i18n, icons, storage
+from . import i18n, icons, storage
 from .theme import DARK, Palette
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
@@ -199,11 +198,11 @@ class Sidebar(QFrame):
         self._expanded_dirs: set[Path] = set()
         self._pending_rename: tuple[Path, str] | None = None
 
-        # Cabeçalho: marca Kuro Notes + criar (+) + nova pasta + ordenar + trocar pasta
-        self.folder_label = QLabel(__app_name__)
+        # Cabeçalho: wordmark kuro-notes + criar (+) + nova pasta + ordenar + trocar pasta
+        self.folder_label = QLabel("kuro-notes")
         self.folder_label.setObjectName("FolderLabel")
-        self.folder_label.setToolTip(__app_name__)
-        self.folder_label.setAccessibleName(__app_name__)
+        self.folder_label.setToolTip("kuro-notes")
+        self.folder_label.setAccessibleName("kuro-notes")
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.brand_label = self.folder_label
 
@@ -237,12 +236,15 @@ class Sidebar(QFrame):
         self.new_btn = QToolButton()
         self.new_btn.setObjectName("SidebarNewBtn")
         self.new_btn.setToolTip("Criar nota, desenho ou quadro infinito")
+        self.new_btn.setFixedSize(26, 26)
         self.new_btn.setIconSize(QSize(15, 15))
         self.new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_btn.clicked.connect(self.open_new_menu)
 
         self.new_folder_btn = QToolButton()
+        self.new_folder_btn.setObjectName("SidebarHeaderBtn")
         self.new_folder_btn.setToolTip("Nova pasta na raiz  (Ctrl+Shift+N)")
+        self.new_folder_btn.setFixedSize(26, 26)
         self.new_folder_btn.setIconSize(QSize(15, 15))
         self.new_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_folder_btn.clicked.connect(
@@ -250,19 +252,26 @@ class Sidebar(QFrame):
         )
 
         self.sort_btn = QToolButton()
+        self.sort_btn.setObjectName("SidebarHeaderBtn")
+        self.sort_btn.setFixedSize(26, 26)
         self.sort_btn.setIconSize(QSize(15, 15))
         self.sort_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.sort_btn.clicked.connect(self._toggle_sort)
 
         self.folder_btn = QToolButton()
+        self.folder_btn.setObjectName("SidebarHeaderBtn")
         self.folder_btn.setToolTip("Escolher pasta de notas  (Ctrl+O)")
-        self.folder_btn.setIconSize(QSize(16, 16))
+        self.folder_btn.setFixedSize(26, 26)
+        self.folder_btn.setIconSize(QSize(15, 15))
         self.folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.folder_btn.clicked.connect(self.chooseFolderRequested)
 
-        header = QHBoxLayout()
-        header.setContentsMargins(12, 12, 8, 6)
-        header.setSpacing(2)
+        self.header_frame = QFrame(self)
+        self.header_frame.setObjectName("SidebarHeader")
+        self.header_frame.setFixedHeight(44)
+        header = QHBoxLayout(self.header_frame)
+        header.setContentsMargins(14, 0, 10, 0)
+        header.setSpacing(3)
         header.addLayout(brand_row, 1)
         header.addWidget(self.new_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(self.new_folder_btn, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -303,30 +312,35 @@ class Sidebar(QFrame):
         self.empty_label.setObjectName("EmptyListLabel")
         self.empty_label.hide()
 
-        # Rodapé: alternar tema e configurações
-        self.theme_btn = QPushButton()
-        self.theme_btn.setObjectName("SidebarAction")
+        # Rodapé enxuto: apenas ícones flat de tema (lua/sol) e configurações
+        self.theme_btn = QToolButton()
+        self.theme_btn.setObjectName("SidebarFooterBtn")
         self.theme_btn.setToolTip("Alternar tema claro/escuro  (Ctrl+Shift+L)")
+        self.theme_btn.setFixedSize(28, 28)
         self.theme_btn.setIconSize(QSize(15, 15))
         self.theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.theme_btn.clicked.connect(self.themeToggleRequested)
 
         self.settings_btn = QToolButton()
+        self.settings_btn.setObjectName("SidebarFooterBtn")
         self.settings_btn.setToolTip("Configurações  (Ctrl+,)")
+        self.settings_btn.setFixedSize(28, 28)
         self.settings_btn.setIconSize(QSize(15, 15))
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_btn.clicked.connect(self.settingsRequested)
 
         footer = QHBoxLayout()
-        footer.setContentsMargins(8, 6, 8, 10)
+        footer.setContentsMargins(10, 6, 10, 10)
         footer.setSpacing(4)
-        footer.addWidget(self.theme_btn, 1)
+        footer.addWidget(self.theme_btn)
         footer.addWidget(self.settings_btn)
+        footer.addStretch(1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addLayout(header)
+        layout.addWidget(self.header_frame)
+        layout.addSpacing(8)
         layout.addWidget(self.empty_label)
         layout.addWidget(self.tree, 1)
         layout.addLayout(footer)
@@ -344,7 +358,7 @@ class Sidebar(QFrame):
         self._root_folder = folder
         self._expanded_dirs.clear()
         self._last_tree_signature = None
-        tip = f"{__app_name__} — {folder}" if folder else __app_name__
+        tip = f"kuro-notes — {folder}" if folder else "kuro-notes"
         self.folder_label.setToolTip(tip)
         self._update_new_folder_tooltip()
 
@@ -644,10 +658,13 @@ class Sidebar(QFrame):
         self.new_infinite_action.setToolTip(i18n.tr("sidebar.new_infinite_tooltip"))
         self.folder_btn.setToolTip(i18n.tr("sidebar.open_folder_tooltip"))
         self.theme_btn.setToolTip(i18n.tr("sidebar.theme_toggle_tooltip"))
-        self.theme_btn.setText(
+        self.theme_btn.setText("")
+        self.theme_btn.setAccessibleName(
             i18n.tr("sidebar.theme_light") if self._is_dark else i18n.tr("sidebar.theme_dark")
         )
         self.settings_btn.setToolTip(i18n.tr("sidebar.settings_tooltip"))
+        self.settings_btn.setText("")
+        self.settings_btn.setAccessibleName(i18n.tr("settings.title"))
         self.empty_label.setText(i18n.tr("sidebar.empty_folder"))
         self._update_sort_icon()
         self._update_new_folder_tooltip()
@@ -656,21 +673,22 @@ class Sidebar(QFrame):
         self._palette = p
         self._is_dark = bool(is_dark)
         draw_color, _doc_color, md_color = self._semantic_icon_colors()
-        action_icon_color = "#C0C7D4" if is_dark else "#57544D"
-        self.folder_btn.setIcon(icons.icon("folder", p.muted))
-        self.new_btn.setIcon(icons.icon("plus", p.text_strong, size=15))
-        self.new_note_action.setIcon(icons.icon("file", md_color))
-        self.new_drawing_action.setIcon(icons.icon("pen", draw_color))
-        self.new_infinite_action.setIcon(icons.icon("infinity", draw_color))
-        self.new_folder_btn.setIcon(icons.icon("folder_plus", action_icon_color))
-        self.settings_btn.setIcon(icons.icon("settings", p.muted))
+        header_icon_color = p.muted
+        self.folder_btn.setIcon(icons.icon("folder", header_icon_color, size=15))
+        self.new_btn.setIcon(icons.icon("plus", header_icon_color, size=15))
+        self.new_note_action.setIcon(icons.icon("file", md_color, size=15))
+        self.new_drawing_action.setIcon(icons.icon("pen", draw_color, size=15))
+        self.new_infinite_action.setIcon(icons.icon("infinity", draw_color, size=15))
+        self.new_folder_btn.setIcon(icons.icon("folder_plus", header_icon_color, size=15))
+        self.settings_btn.setIcon(icons.icon("settings", p.muted, size=15))
         self._update_sort_icon()
         if is_dark:
-            self.theme_btn.setIcon(icons.icon("sun", p.muted))
-            self.theme_btn.setText(i18n.tr("sidebar.theme_light"))
+            self.theme_btn.setIcon(icons.icon("sun", p.muted, size=15))
+            self.theme_btn.setAccessibleName(i18n.tr("sidebar.theme_light"))
         else:
-            self.theme_btn.setIcon(icons.icon("moon", p.muted))
-            self.theme_btn.setText(i18n.tr("sidebar.theme_dark"))
+            self.theme_btn.setIcon(icons.icon("moon", p.muted, size=15))
+            self.theme_btn.setAccessibleName(i18n.tr("sidebar.theme_dark"))
+        self.theme_btn.setText("")
         self.tree.set_theme_colors(
             "#2E3340" if is_dark else "#D5D1C8",
             p.muted,
@@ -694,10 +712,10 @@ class Sidebar(QFrame):
     def _update_sort_icon(self) -> None:
         color = self._palette.muted if self._palette else "#8f8e8a"
         if self._sort_by == "recent":
-            self.sort_btn.setIcon(icons.icon("clock", color))
+            self.sort_btn.setIcon(icons.icon("clock", color, size=15))
             self.sort_btn.setToolTip(i18n.tr("sidebar.sort_recent_tooltip"))
         else:
-            self.sort_btn.setIcon(icons.icon("sort_az", color))
+            self.sort_btn.setIcon(icons.icon("sort_az", color, size=15))
             self.sort_btn.setToolTip(i18n.tr("sidebar.sort_az_tooltip"))
 
     def _toggle_sort(self) -> None:
