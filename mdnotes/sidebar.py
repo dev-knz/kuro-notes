@@ -5,13 +5,25 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QModelIndex, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QDropEvent, QFont, QIcon, QMouseEvent, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QDropEvent,
+    QFont,
+    QIcon,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
+    QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QToolButton,
@@ -33,6 +45,32 @@ class _RenameDelegate(QStyledItemDelegate):
     def __init__(self, sidebar: "Sidebar") -> None:
         super().__init__(sidebar)
         self._sidebar = sidebar
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        # A pílula contínua já foi pintada em _NoteTreeWidget.drawRow();
+        # remove os flags nativos para evitar um segundo fundo/contorno sobre a coluna do item.
+        opt.backgroundBrush = QBrush(Qt.GlobalColor.transparent)
+        opt.state &= ~(
+            QStyle.StateFlag.State_Selected
+            | QStyle.StateFlag.State_MouseOver
+            | QStyle.StateFlag.State_HasFocus
+        )
+        if is_selected or is_hovered:
+            palette = self._sidebar._palette
+            if palette is not None:
+                opt.palette.setColor(QPalette.ColorRole.Text, QColor(palette.text_strong))
+            if not opt.icon.isNull():
+                opt.icon = QIcon(opt.icon.pixmap(opt.decorationSize, QIcon.Mode.Selected))
+        super().paint(painter, opt, index)
 
     def createEditor(self, parent, option, index):
         editor = super().createEditor(parent, option, index)
