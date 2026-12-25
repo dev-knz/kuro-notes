@@ -247,6 +247,11 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(255, 255, 255, 0.04)" if is_dark else "rgba(255, 255, 255, 0.55)")
     )
+    sidebar_divider = (
+        "rgba(255, 255, 255, 0.08)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.06)" if is_dark else "rgba(28, 28, 26, 0.07)")
+    )
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -261,13 +266,21 @@ QMainWindow, QWidget#Central {{
 QFrame#Sidebar {{
     background: {p.sidebar_bg};
     border: none;
-    border-right: 1px solid {p.border};
+    border-right: 1px solid {sidebar_divider};
+}}
+QFrame#SidebarHeader {{
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid {chrome_divider};
 }}
 QLabel#FolderLabel {{
     color: {p.text_strong};
-    font-size: 13.5px;
-    font-weight: 600;
-    letter-spacing: -0.1px;
+    background: transparent;
+    border: none;
+    font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
+    font-size: 14.5px;
+    font-weight: 500;
+    letter-spacing: 0.7px;
     padding: 0 2px 0 0;
 }}
 QLabel#SectionLabel {{
@@ -315,17 +328,24 @@ QToolButton:hover, QPushButton#SidebarAction:hover {{
 QToolButton:pressed, QPushButton#SidebarAction:pressed {{
     background: {p.selected};
 }}
-QToolButton#SidebarNewBtn {{
+QToolButton#SidebarNewBtn,
+QToolButton#SidebarHeaderBtn,
+QToolButton#SidebarFooterBtn {{
     background: transparent;
-    color: {p.text_strong};
+    color: {p.muted};
     border: none;
-    border-radius: 5px;
-    padding: 4px;
+    border-radius: 6px;
+    padding: 0px;
 }}
-QToolButton#SidebarNewBtn:hover {{
+QToolButton#SidebarNewBtn:hover,
+QToolButton#SidebarHeaderBtn:hover,
+QToolButton#SidebarFooterBtn:hover {{
     background: {p.hover};
+    color: {p.text_strong};
 }}
-QToolButton#SidebarNewBtn:pressed {{
+QToolButton#SidebarNewBtn:pressed,
+QToolButton#SidebarHeaderBtn:pressed,
+QToolButton#SidebarFooterBtn:pressed {{
     background: {p.selected};
 }}
 QMenu#SidebarNewMenu {{
@@ -362,29 +382,61 @@ QLineEdit#SidebarSearch:focus {{
 }}
 
 /* ---------- Lista / Árvore de notas ---------- */
-QListWidget#NoteList, QTreeWidget#NoteTree {{
+QListWidget#NoteList {{
     background: transparent;
     border: none;
     color: {p.text};
     font-size: 12.5px;
     padding: 2px 0;
 }}
-QListWidget#NoteList::item, QTreeWidget#NoteTree::item {{
+QListWidget#NoteList::item {{
     padding: 5px 8px;
     margin: 1px 6px;
     border-radius: 5px;
     border: none;
 }}
-QListWidget#NoteList::item:hover, QTreeWidget#NoteTree::item:hover {{
+QListWidget#NoteList::item:hover {{
     background: {p.hover};
 }}
-QListWidget#NoteList::item:selected, QTreeWidget#NoteTree::item:selected {{
+QListWidget#NoteList::item:selected {{
     background: {'#2C313C' if is_dark else '#E6E2D8'};
     color: {p.text_strong};
     font-weight: 600;
 }}
-QTreeWidget#NoteTree::branch {{
+QTreeWidget#NoteTree {{
     background: transparent;
+    border: none;
+    color: {p.text};
+    font-size: 12.5px;
+    padding: 2px 0;
+    show-decoration-selected: 0;
+}}
+QTreeWidget#NoteTree::item {{
+    padding: 5px 10px 5px 4px;
+    margin: 0px;
+    border: none;
+    border-radius: 0px;
+    background: transparent;
+}}
+QTreeWidget#NoteTree::item:hover {{
+    background: transparent;
+    border: none;
+}}
+QTreeWidget#NoteTree::item:selected,
+QTreeWidget#NoteTree::item:selected:active,
+QTreeWidget#NoteTree::item:selected:!active {{
+    background: transparent;
+    border: none;
+    color: {p.text_strong};
+}}
+QTreeWidget#NoteTree::branch,
+QTreeWidget#NoteTree::branch:hover,
+QTreeWidget#NoteTree::branch:selected,
+QTreeWidget#NoteTree::branch:selected:active,
+QTreeWidget#NoteTree::branch:selected:!active {{
+    background: transparent;
+    border: none;
+    margin: 0px;
 }}
 QListWidget#NoteList QLineEdit, QTreeWidget#NoteTree QLineEdit {{
     background: {p.input_bg};
