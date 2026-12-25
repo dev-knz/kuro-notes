@@ -2418,11 +2418,11 @@ QMenu::separator {{
     margin: 4px 6px;
 }}
 QToolTip {{
-    background: {'#243B5C' if is_blue else ('#252A34' if is_dark else '#FDFCF9')};
-    color: {'#EFF5FC' if is_blue else ('#E8ECF2' if is_dark else '#1C1C1A')};
-    border: 1px solid {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.11)' if is_dark else 'rgba(28, 28, 26, 0.12)')};
-    border-radius: 8px;
-    padding: 5px 9px;
+    background: {'#243B5C' if is_blue else ('#2B303B' if is_dark else '#22252B')};
+    color: {'#EFF5FC' if is_blue else ('#ECEFF4' if is_dark else '#F4F5F7')};
+    border: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(255, 255, 255, 0.08)')};
+    border-radius: 6px;
+    padding: 4px 8px;
     font-size: 11.5px;
     font-weight: 400;
 }}

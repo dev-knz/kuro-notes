@@ -153,20 +153,20 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
 
             # Tooltips e navegação da DrawingView em inglês
             dv = win.drawing_view
-            self.assertIn("Pen", dv.pen_btn.toolTip())
-            self.assertIn("Stroke eraser", dv.eraser_btn.toolTip())
-            self.assertIn("Undo", dv.undo_btn.toolTip())
+            self.assertEqual(dv.pen_btn.toolTip(), "Pen (P / B)")
+            self.assertEqual(dv.eraser_btn.toolTip(), "Eraser (E)")
+            self.assertEqual(dv.undo_btn.toolTip(), "Undo (Ctrl+Z)")
             self.assertEqual(dv.page_label.text(), "1 / 1")
             self.assertIn("Page 1 of 1", dv.page_label.toolTip())
             self.assertGreaterEqual(dv.page_label.minimumWidth(), 40)
             self.assertFalse(hasattr(dv, "export_pdf_btn"))
             self.assertIn("Export note", win.export_btn.toolTip())
             dv._sync_mode_ui()
-            self.assertEqual(dv.reset_zoom_btn.toolTip(), "Reset page zoom (Ctrl+0)")
+            self.assertEqual(dv.reset_zoom_btn.toolTip(), "Reset zoom (Ctrl+0)")
             self.assertNotIn("  (", dv.reset_zoom_btn.toolTip())
             self.assertEqual(dv.pdf_nav_drawer.thumbs_tab_btn.text(), "Thumbnails")
             self.assertEqual(dv.pdf_nav_drawer.toc_tab_btn.text(), "Outline")
-            self.assertEqual(dv.pdf_nav_drawer.close_btn.toolTip(), "Close navigation panel")
+            self.assertEqual(dv.pdf_nav_drawer.close_btn.toolTip(), "Close panel")
 
             # Popover da caneta em inglês
             pp = dv.pen_popover
@@ -232,9 +232,9 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(dv.page_popover.pattern_btns["plain"].text(), "Lisa")
             self.assertEqual(dv.pdf_nav_drawer.thumbs_tab_btn.text(), "Miniaturas")
             self.assertEqual(dv.pdf_nav_drawer.toc_tab_btn.text(), "Sumário")
-            self.assertEqual(dv.pdf_nav_drawer.close_btn.toolTip(), "Fechar painel de navegação")
+            self.assertEqual(dv.pdf_nav_drawer.close_btn.toolTip(), "Fechar painel")
             dv._sync_mode_ui()
-            self.assertEqual(dv.reset_zoom_btn.toolTip(), "Resetar zoom da página (Ctrl+0)")
+            self.assertEqual(dv.reset_zoom_btn.toolTip(), "Resetar zoom (Ctrl+0)")
             self.assertNotIn("  (", dv.reset_zoom_btn.toolTip())
             self.assertEqual(pp._title_label.text(), "Caneta")
             self.assertEqual(pp.reset_btn.text(), "Padrão")
