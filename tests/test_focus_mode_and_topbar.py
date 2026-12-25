@@ -270,19 +270,40 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         self.assertFalse(hasattr(win.sidebar, "search_input"))
         self.assertFalse(hasattr(win.sidebar, "search_shortcut_badge"))
 
+        # CommandBar compacta (28px, max 320px) e sem separador vertical rígido
+        self.assertEqual(win.command_bar.height(), 28)
+        self.assertLessEqual(win.command_bar.maximumWidth(), 320)
+        self.assertLessEqual(win.command_bar.width(), 320)
+        self.assertFalse(hasattr(win.command_bar, "sep"))
+
         # Centralização geométrica da CommandBar na TopBar em janela larga
         topbar_center = win.topbar.rect().center().x()
         cmd_center = win.command_bar.mapTo(win.topbar, win.command_bar.rect().center()).x()
         self.assertLessEqual(abs(cmd_center - topbar_center), 4)
 
-        # Estilos de pílula e command bar presentes nos 3 temas
+        # Estilos concêntricos (9px/6px + padding 3px), destaque neutro sem azul sólido
+        # e Quick Switcher borderless (sem anel azul de foco) nos 3 temas
         for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
             qss = theme.stylesheet(theme.palette(theme_name))
-            self.assertIn("QFrame#ViewTabBar", qss)
-            self.assertIn("border-radius: 16px;", qss)
-            self.assertIn("border-radius: 14px;", qss)
+            tab_bar_block = _extract_qss_block(qss, "QFrame#ViewTabBar")
+            tab_btn_block = _extract_qss_block(qss, "QPushButton#ViewTabBtn")
+            tab_checked_block = _extract_qss_block(qss, "QPushButton#ViewTabBtn:checked")
+            qs_card_block = _extract_qss_block(qss, "QFrame#QuickSwitcherCard")
+            qs_input_focus = _extract_qss_block(qss, "QLineEdit#QuickSwitcherInput:focus")
+            qs_scroll = _extract_qss_block(qss, "QListWidget#QuickSwitcherList QScrollBar:vertical")
+
+            self.assertIn("border-radius: 9px;", tab_bar_block)
+            self.assertIn("padding: 3px;", tab_bar_block)
+            self.assertIn("border-radius: 6px;", tab_btn_block)
+            if theme_name == theme.LIGHT:
+                self.assertIn("#FFFFFF", tab_checked_block)
+                self.assertNotIn("#2B5B84", tab_checked_block)
             self.assertIn("QFrame#TopCommandBar", qss)
             self.assertIn("QPushButton#CommandBarMainBtn", qss)
+            self.assertIn("border-radius: 12px;", qs_card_block)
+            self.assertIn("border: none;", qs_input_focus)
+            self.assertNotIn("border-color:", qs_input_focus)
+            self.assertIn("width: 4px;", qs_scroll)
 
     def test_command_bar_quick_switcher_and_open_docs_menu(self) -> None:
         workspace = self.root / "ws_cmd"
@@ -377,6 +398,48 @@ class FocusModeAndTopbarTests(unittest.TestCase):
             self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_PT_BR])
             self.assertTrue(i18n.TRANSLATIONS[i18n.LANG_EN][key].strip())
             self.assertTrue(i18n.TRANSLATIONS[i18n.LANG_PT_BR][key].strip())
+
+    def test_quick_switcher_deduplicates_and_disambiguates_same_stem_files(self) -> None:
+        from mdnotes.command_bar import _PATH_ROLE
+
+        workspace = self.root / "ws_qs_dedup"
+        sub = workspace / "lei8112"
+        sub.mkdir(parents=True)
+        md_file = storage.create_note(sub, "constituicao")
+        draw_file = sub / "constituicao.taedraw"
+        draw_file.write_text(dumps_document([]), encoding="utf-8")
+        unique_file = storage.create_note(sub, "artigos")
+
+        win = self._make_window(workspace)
+        # Passa md_file duplicado em open_docs + ambos os arquivos no workspace
+        win.quick_switcher.open_for_workspace(
+            workspace,
+            open_docs=[md_file, md_file.resolve()],
+            palette=theme.palette(theme.LIGHT),
+        )
+        self.app.processEvents()
+
+        items = [
+            win.quick_switcher.results_list.item(i)
+            for i in range(win.quick_switcher.results_list.count())
+        ]
+        paths = [Path(it.data(_PATH_ROLE)).resolve() for it in items]
+        labels = [it.text() for it in items]
+
+        # Nenhuma entrada duplicada pelo caminho resolvido
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertIn(md_file.resolve(), paths)
+        self.assertIn(draw_file.resolve(), paths)
+        self.assertIn(unique_file.resolve(), paths)
+
+        # Arquivos com mesmo stem na mesma pasta mostram pista da extensão (.md vs .taedraw)
+        md_label = labels[paths.index(md_file.resolve())]
+        draw_label = labels[paths.index(draw_file.resolve())]
+        unique_label = labels[paths.index(unique_file.resolve())]
+        self.assertIn(".md", md_label)
+        self.assertIn(".taedraw", draw_label)
+        self.assertNotEqual(md_label, draw_label)
+        self.assertNotIn(".md", unique_label)
 
 
 if __name__ == "__main__":
