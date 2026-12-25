@@ -28,6 +28,7 @@ class _Bridge(QObject):
     linkRequested = Signal(str)
     imagePasteRequested = Signal(str, str)
     metaUpdated = Signal(dict)
+    formatStateChanged = Signal(dict)
     createFlashcardRequested = Signal(str)
 
     @Slot(str, str)
@@ -56,6 +57,15 @@ class _Bridge(QObject):
             data = json.loads(payload)
             if isinstance(data, dict):
                 self.metaUpdated.emit(data)
+        except ValueError:
+            pass
+
+    @Slot(str)
+    def updateFormatState(self, payload: str) -> None:  # noqa: N802
+        try:
+            data = json.loads(payload)
+            if isinstance(data, dict):
+                self.formatStateChanged.emit(data)
         except ValueError:
             pass
 
@@ -104,6 +114,7 @@ class EditorView(QWebEngineView):
     imagePasteRequested = Signal(str, str)
     noteLinkClicked = Signal(str)
     metaUpdated = Signal(dict)
+    formatStateChanged = Signal(dict)
     exportPdfRequested = Signal()
     exportHtmlRequested = Signal()
     createFlashcardRequested = Signal(str)
@@ -113,6 +124,7 @@ class EditorView(QWebEngineView):
         super().__init__(parent)
         self._ready = False
         self._read_only = False
+        self._split_mode = False
         self._queue: list[str] = []
         self._theme = "light"
         self._base_url: str | None = None
@@ -134,6 +146,7 @@ class EditorView(QWebEngineView):
         self._bridge.linkRequested.connect(self._open_link)
         self._bridge.imagePasteRequested.connect(self._on_bridge_image_paste)
         self._bridge.metaUpdated.connect(self.metaUpdated)
+        self._bridge.formatStateChanged.connect(self.formatStateChanged)
         self._bridge.createFlashcardRequested.connect(self.createFlashcardRequested)
         self._channel = QWebChannel(page)
         self._channel.registerObject("bridge", self._bridge)
@@ -181,6 +194,8 @@ class EditorView(QWebEngineView):
             self.page().runJavaScript(f"editorAPI.setBaseUrl({json.dumps(self._base_url)})")
         if self._read_only:
             self.page().runJavaScript("editorAPI.setReadOnly(true)")
+        if self._split_mode:
+            self.page().runJavaScript("editorAPI.setSplitMode(true)")
         queued, self._queue = self._queue, []
         for script in queued:
             self.page().runJavaScript(script)
@@ -381,6 +396,21 @@ class EditorView(QWebEngineView):
             return
         self._read_only = next_val
         self._call("setReadOnly", next_val)
+
+    def apply_format(self, cmd: str, value: object = None) -> None:
+        if self._read_only:
+            return
+        if value is None:
+            self._call("format", str(cmd))
+        else:
+            self._call("format", str(cmd), value)
+
+    def set_split_mode(self, enabled: bool) -> None:
+        next_val = bool(enabled)
+        if next_val == self._split_mode:
+            return
+        self._split_mode = next_val
+        self._call("setSplitMode", next_val)
 
     def flush(self, callback: Callable[[dict | None], None]) -> None:
         """Obtém do editor alterações ainda não salvas e chama `callback`.

@@ -25,6 +25,7 @@ import {
   commonmark,
   remarkPreserveEmptyLinePlugin,
   wrapInHeadingCommand,
+  turnIntoTextCommand,
   wrapInBulletListCommand,
   wrapInOrderedListCommand,
   wrapInBlockquoteCommand,
@@ -62,6 +63,11 @@ import {
   deleteTable,
 } from '@milkdown/kit/prose/tables';
 import { highlightPlugin, toggleHighlightCommand } from './highlight.js';
+import {
+  formattingPlugin,
+  toggleUnderlineCommand,
+  setTextAlignCommand,
+} from './formatting.js';
 
 import hljs from 'highlight.js/lib/core';
 import python from 'highlight.js/lib/languages/python';
@@ -618,8 +624,69 @@ function openLinkEditor(view) {
   return true;
 }
 
+let lastFormatStateJson = '';
+
+function computeFormatState(view) {
+  if (!view || !view.state) {
+    return {
+      bold: false,
+      italic: false,
+      underline: false,
+      strike: false,
+      block: 'paragraph',
+      list: '',
+      align: 'left',
+    };
+  }
+  const { state } = view;
+  const { $from } = state.selection;
+  let block = 'paragraph';
+  if ($from.parent.type.name === 'heading') {
+    const lvl = Number($from.parent.attrs.level) || 1;
+    if (lvl >= 1 && lvl <= 3) block = `h${lvl}`;
+  }
+
+  let list = '';
+  let align = 'left';
+  for (let d = $from.depth; d > 0; d--) {
+    const node = $from.node(d);
+    const name = node.type.name;
+    if (!list) {
+      if (name === 'list_item' && node.attrs.checked != null) {
+        list = 'task_list';
+      } else if (name === 'bullet_list') {
+        list = 'bullet_list';
+      } else if (name === 'ordered_list') {
+        list = 'ordered_list';
+      }
+    }
+    if (align === 'left' && name === 'align_block') {
+      align = node.attrs.align || 'center';
+    }
+  }
+
+  return {
+    bold: hasMarkInSelection(state, 'strong'),
+    italic: hasMarkInSelection(state, 'emphasis'),
+    underline: hasMarkInSelection(state, 'underline'),
+    strike: hasMarkInSelection(state, 'strike_through'),
+    block,
+    list,
+    align,
+  };
+}
+
+function emitFormatState(view) {
+  if (!bridge || typeof bridge.updateFormatState !== 'function') return;
+  const json = JSON.stringify(computeFormatState(view));
+  if (json === lastFormatStateJson) return;
+  lastFormatStateJson = json;
+  bridge.updateFormatState(json);
+}
+
 function updateSelectionToolbar(view) {
   activeToolbarView = view;
+  emitFormatState(view);
   if (readOnly) {
     hideSelectionToolbar();
     return;
@@ -795,6 +862,12 @@ const selectionToolbarPlugin = $prose(
               return true;
             }
             return false;
+          }
+          if (key === 'u') {
+            event.preventDefault();
+            callCommand(toggleUnderlineCommand.key);
+            updateSelectionToolbar(view);
+            return true;
           }
           if (key === 'e') {
             event.preventDefault();
@@ -1484,6 +1557,7 @@ async function createEditor(markdown, editable) {
     .use(commonmarkPure)
     .use(gfm)
     .use(highlightPlugin)
+    .use(formattingPlugin)
     .use(history)
     .use(clipboard)
     .use(indent)
@@ -1858,7 +1932,111 @@ window.editorAPI = {
   },
 
   setTheme(name) {
-    document.documentElement.dataset.theme = name === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme =
+      name === 'dark' || name === 'blue' ? name : 'light';
+  },
+
+  setSplitMode(enabled) {
+    document.body.classList.toggle('split-mode', Boolean(enabled));
+  },
+
+  format(cmd, value = null) {
+    if (readOnly) return;
+    if (sourceMode) {
+      const start = sourceEditor.selectionStart ?? 0;
+      const end = sourceEditor.selectionEnd ?? start;
+      const val = sourceEditor.value;
+      const selected = val.slice(start, end);
+      const wrapInline = (open, close) => {
+        if (
+          selected.startsWith(open) &&
+          selected.endsWith(close) &&
+          selected.length >= open.length + close.length
+        ) {
+          const inner = selected.slice(open.length, selected.length - close.length);
+          sourceEditor.setRangeText(inner, start, end, 'select');
+        } else {
+          sourceEditor.setRangeText(`${open}${selected}${close}`, start, end, 'select');
+        }
+      };
+      const prefixLine = (prefix) => {
+        const lineStart = val.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+        let lineEnd = val.indexOf('\n', end);
+        if (lineEnd === -1) lineEnd = val.length;
+        const line = val.slice(lineStart, lineEnd);
+        const stripped = line.replace(/^(#{1,6}\s+|-\s+\[[ xX]\]\s+|[-*+]\s+|\d+\.\s+)/, '');
+        const nextLine = line.startsWith(prefix) ? stripped : `${prefix}${stripped}`;
+        sourceEditor.setRangeText(nextLine, lineStart, lineEnd, 'end');
+      };
+
+      if (cmd === 'strong') wrapInline('**', '**');
+      else if (cmd === 'emphasis') wrapInline('*', '*');
+      else if (cmd === 'underline') wrapInline('<u>', '</u>');
+      else if (cmd === 'strikethrough') wrapInline('~~', '~~');
+      else if (cmd === 'paragraph') prefixLine('');
+      else if (cmd === 'h1') prefixLine('# ');
+      else if (cmd === 'h2') prefixLine('## ');
+      else if (cmd === 'h3') prefixLine('### ');
+      else if (cmd === 'bullet_list') prefixLine('- ');
+      else if (cmd === 'ordered_list') prefixLine('1. ');
+      else if (cmd === 'task_list') prefixLine('- [ ] ');
+      else if (cmd === 'align') {
+        const align = String(value || 'left').toLowerCase();
+        const lineStart = val.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+        let lineEnd = val.indexOf('\n', end);
+        if (lineEnd === -1) lineEnd = val.length;
+        const block = val.slice(lineStart, lineEnd);
+        const unwrapped = block.replace(
+          /^<div\s+align=["']?(?:center|right|justify)["']?[^>]*>([\s\S]*?)<\/div>$/i,
+          '$1',
+        ).trim();
+        const nextBlock =
+          align === 'center' || align === 'right' || align === 'justify'
+            ? `<div align="${align}">${unwrapped}</div>`
+            : unwrapped;
+        sourceEditor.setRangeText(nextBlock, lineStart, lineEnd, 'end');
+      }
+      sourceEditor.dispatchEvent(new Event('input', { bubbles: true }));
+      sourceEditor.focus();
+      return;
+    }
+
+    if (!editor) return;
+    if (cmd === 'strong') callCommand(toggleStrongCommand.key);
+    else if (cmd === 'emphasis') callCommand(toggleEmphasisCommand.key);
+    else if (cmd === 'underline') callCommand(toggleUnderlineCommand.key);
+    else if (cmd === 'strikethrough') callCommand(toggleStrikethroughCommand.key);
+    else if (cmd === 'paragraph') callCommand(turnIntoTextCommand.key);
+    else if (cmd === 'h1') callCommand(wrapInHeadingCommand.key, 1);
+    else if (cmd === 'h2') callCommand(wrapInHeadingCommand.key, 2);
+    else if (cmd === 'h3') callCommand(wrapInHeadingCommand.key, 3);
+    else if (cmd === 'bullet_list') callCommand(wrapInBulletListCommand.key);
+    else if (cmd === 'ordered_list') callCommand(wrapInOrderedListCommand.key);
+    else if (cmd === 'task_list') {
+      callCommand(wrapInBulletListCommand.key);
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const { state } = view;
+        const { $from } = state.selection;
+        for (let d = $from.depth; d > 0; d--) {
+          const node = $from.node(d);
+          if (node.type.name === 'list_item') {
+            const pos = $from.before(d);
+            view.dispatch(
+              state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: false }),
+            );
+            break;
+          }
+        }
+      });
+    } else if (cmd === 'align') {
+      callCommand(setTextAlignCommand.key, String(value || 'left'));
+    }
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.focus();
+      updateSelectionToolbar(view);
+    });
   },
 
   /** Base para resolver caminhos relativos (imagens) a partir da pasta das notas. */

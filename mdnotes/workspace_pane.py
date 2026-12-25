@@ -24,6 +24,7 @@ from . import icons, storage, theme
 from .document_tabs import DocumentTabBar, DocumentTabItem
 from .drawing.view import DrawingView
 from .editor import EditorView
+from .markdown_format import MarkdownFormatBar
 
 TAB_CACHE_MAX = 5
 
@@ -149,6 +150,8 @@ class DocumentPane(QFrame):
         self._minimap_visible: bool | None = None
 
         self._editor: EditorView | None = None
+        self._editor_container: QWidget | None = None
+        self._format_bar: MarkdownFormatBar | None = None
         self._drawing_view: DrawingView | None = None
         self._initialized: bool = False
         self._f2_shortcuts: list[QShortcut] = []
@@ -253,6 +256,12 @@ class DocumentPane(QFrame):
         return self._editor
 
     @property
+    def format_bar(self) -> MarkdownFormatBar:
+        self.ensure_initialized()
+        assert self._format_bar is not None
+        return self._format_bar
+
+    @property
     def drawing_view(self) -> DrawingView:
         self.ensure_initialized()
         assert self._drawing_view is not None
@@ -269,14 +278,32 @@ class DocumentPane(QFrame):
         self._editor = editor
         self._drawing_view = drawing_view
 
-        self.surface_stack.addWidget(editor)
+        editor_container = QWidget(self.surface_stack)
+        editor_container.setObjectName("MarkdownEditorContainer")
+        format_bar = MarkdownFormatBar(editor_container)
+        format_bar.formatRequested.connect(self._on_format_requested)
+        format_bar.installEventFilter(self)
+        format_bar.hide()
+
+        ec_layout = QVBoxLayout(editor_container)
+        ec_layout.setContentsMargins(0, 0, 0, 0)
+        ec_layout.setSpacing(0)
+        ec_layout.addWidget(format_bar)
+        ec_layout.addWidget(editor, 1)
+
+        self._editor_container = editor_container
+        self._format_bar = format_bar
+
+        self.surface_stack.addWidget(editor_container)
         self.surface_stack.addWidget(drawing_view)
-        self.surface_stack.setCurrentWidget(editor)
+        self.surface_stack.setCurrentWidget(editor_container)
 
         editor.saveRequested.connect(self._on_editor_save_requested)
         editor.imagePasteRequested.connect(self._on_editor_image_pasted)
         editor.noteLinkClicked.connect(lambda href: self.noteLinkClicked.emit(self, href))
         editor.metaUpdated.connect(self._on_editor_meta_updated)
+        if hasattr(editor, "formatStateChanged"):
+            editor.formatStateChanged.connect(format_bar.apply_format_state)
         editor.exportPdfRequested.connect(lambda: self.exportPdfRequested.emit(self))
         editor.exportHtmlRequested.connect(lambda: self.exportHtmlRequested.emit(self))
         editor.ready.connect(lambda: self.editorReady.emit(self))
@@ -324,8 +351,11 @@ class DocumentPane(QFrame):
         if self._palette is not None:
             drawing_view.apply_theme(self._palette)
             editor.set_theme(self._theme_name, self._palette.editor_bg)
+            format_bar.apply_theme(self._palette)
         if hasattr(editor, "setZoomFactor"):
             editor.setZoomFactor(self._zoom_factor)
+        if hasattr(editor, "set_split_mode"):
+            editor.set_split_mode(bool(self.property("splitOpen")))
         if self._pen_cursor_style is not None:
             drawing_view.set_pen_cursor_style(self._pen_cursor_style, persist=False)
         if self._default_paper_color is not None:
@@ -336,6 +366,20 @@ class DocumentPane(QFrame):
             if hasattr(editor, "set_read_only"):
                 editor.set_read_only(True)
             drawing_view.set_read_only(True)
+        self._update_format_bar_visibility()
+
+    def _on_format_requested(self, cmd: str, value: object) -> None:
+        self.activated.emit(self)
+        if self._read_only or self._editor is None:
+            return
+        if hasattr(self._editor, "apply_format"):
+            self._editor.apply_format(cmd, value)
+
+    def _update_format_bar_visibility(self) -> None:
+        if self._format_bar is None:
+            return
+        show_bar = self.current is not None and not self.is_drawing() and not self._read_only
+        self._format_bar.setVisible(show_bar)
 
     def _on_editor_save_requested(self, doc_id: str, markdown: str) -> None:
         if self._read_only:
@@ -392,6 +436,7 @@ class DocumentPane(QFrame):
             if hasattr(self._editor, "set_read_only"):
                 self._editor.set_read_only(next_val)
             self._drawing_view.set_read_only(next_val)
+        self._update_format_bar_visibility()
         if changed:
             self.read_only_badge.update()
 
@@ -438,6 +483,8 @@ class DocumentPane(QFrame):
         self.header.setVisible(is_split or self.tab_bar.parent() is self.header)
         self.header_stats.setVisible(is_split)
         self.create_card_btn.setVisible(is_split)
+        if self._editor is not None and hasattr(self._editor, "set_split_mode"):
+            self._editor.set_split_mode(is_split)
         if bool(self.property("splitOpen")) == is_split:
             return
         self.setProperty("splitOpen", is_split)
@@ -460,10 +507,11 @@ class DocumentPane(QFrame):
     def show_surface(self) -> None:
         if not self._initialized:
             return
-        assert self._drawing_view is not None and self._editor is not None
+        assert self._drawing_view is not None and self._editor_container is not None
         self.surface_stack.setCurrentWidget(
-            self._drawing_view if self.is_drawing() else self._editor
+            self._drawing_view if self.is_drawing() else self._editor_container
         )
+        self._update_format_bar_visibility()
 
     def focus_surface(self) -> None:
         if not self._initialized:
@@ -516,6 +564,10 @@ class DocumentPane(QFrame):
         if self._drawing_view is not None:
             self._drawing_view.toggle_minimap(bool(visible), persist=persist)
 
+    def retranslate_ui(self) -> None:
+        if self._format_bar is not None:
+            self._format_bar.retranslate_ui()
+
     def apply_theme(self, theme_name: str, p: theme.Palette) -> None:
         self._theme_name = theme_name
         self._palette = p
@@ -527,6 +579,8 @@ class DocumentPane(QFrame):
             assert self._drawing_view is not None and self._editor is not None
             self._drawing_view.apply_theme(p)
             self._editor.set_theme(theme_name, p.editor_bg)
+            if self._format_bar is not None:
+                self._format_bar.apply_theme(p)
         _repolish(self)
 
     def capture_markdown_cache(
