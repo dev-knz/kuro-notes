@@ -14,18 +14,19 @@ aviso no log (sem síntese procedural de ruído).
 
 from __future__ import annotations
 
+import array
 import importlib.resources as importlib_resources
 import io
 import logging
 import math
 import os
-import struct
 import sys
+import threading
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QObject, QTimer
+from PySide6.QtCore import QIODevice, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 try:
@@ -90,6 +91,7 @@ class ChalkAudioBuffer:
 
 _CACHED_AUDIO_BUFFER: ChalkAudioBuffer | None = None
 _AUDIO_BUFFER_LOADED: bool = False
+_AUDIO_BUFFER_LOCK = threading.Lock()
 
 
 def resolve_chalk_wav_path() -> Path | None:
@@ -128,13 +130,22 @@ def _read_chalk_wav_bytes(wav_path: Path | None = None) -> bytes | None:
     return None
 
 
-def _pack_pcm16(samples: list[float], gain: float) -> bytes:
-    pcm = bytearray(len(samples) * 2)
-    pack_into = struct.pack_into
-    for i, s in enumerate(samples):
-        clamped = max(-0.96, min(0.96, s * gain))
-        pack_into("<h", pcm, i * 2, int(clamped * 32767.0))
-    return bytes(pcm)
+def _scale_pcm16_array(samples: array.array, gain: float) -> bytes:
+    """Escala um `array('h')` in-place somente se `gain != 1.0` e retorna bytes little-endian."""
+    if abs(gain - 1.0) > 1e-4:
+        limit = int(0.96 * 32767.0)
+        for i, v in enumerate(samples):
+            scaled = int(v * gain)
+            if scaled > limit:
+                scaled = limit
+            elif scaled < -limit:
+                scaled = -limit
+            samples[i] = scaled
+    if sys.byteorder != "little":
+        out = array.array("h", samples)
+        out.byteswap()
+        return out.tobytes()
+    return samples.tobytes()
 
 
 def load_chalk_audio_buffer(
@@ -173,7 +184,11 @@ def load_chalk_audio_buffer(
         _LOG.warning("Chalk audio disabled: invalid WAV file (%s).", exc)
         return None
 
-    samples = [v / 32767.0 for (v,) in struct.iter_unpack("<h", raw_pcm)]
+    samples = array.array("h")
+    samples.frombytes(raw_pcm[: (len(raw_pcm) // 2) * 2])
+    if sys.byteorder != "little":
+        samples.byteswap()
+
     actual_frames = len(samples) // channels
     if actual_frames < 256:
         _LOG.warning("Chalk audio disabled: truncated WAV data (frames=%s).", actual_frames)
@@ -202,7 +217,7 @@ def load_chalk_audio_buffer(
     intro_and_body = samples[:loop_end_sample]
 
     # Região de loop (loop_start_frame .. loop_end_frame): mistura a cauda final nos primeiros `fade_frames`
-    loop_body = list(samples[loop_start_sample:loop_end_sample])
+    loop_body = samples[loop_start_sample:loop_end_sample]
     if fade_frames > 0:
         half_pi = 0.5 * math.pi
         for i in range(fade_frames):
@@ -212,12 +227,13 @@ def load_chalk_audio_buffer(
             base_idx = i * channels
             tail_idx = (loop_end_frame + i) * channels
             for ch in range(channels):
-                loop_body[base_idx + ch] = (
-                    loop_body[base_idx + ch] * w_in + samples[tail_idx + ch] * w_out
-                )
+                mixed = int(loop_body[base_idx + ch] * w_in + samples[tail_idx + ch] * w_out)
+                loop_body[base_idx + ch] = max(-32767, min(32767, mixed))
 
     # Normalização suave para manter o sample audível com margem dinâmica limpa
-    peak = max((abs(s) for s in intro_and_body), default=0.0)
+    hi = max(intro_and_body) if intro_and_body else 0
+    lo = min(intro_and_body) if intro_and_body else 0
+    peak = max(abs(hi), abs(lo)) / 32767.0
     gain = (0.78 / peak) if (1e-6 < peak < 0.72) else 1.0
 
     return ChalkAudioBuffer(
@@ -226,18 +242,21 @@ def load_chalk_audio_buffer(
         sample_width=sampwidth,
         loop_start_sec=loop_start_frame / float(sample_rate),
         loop_start_frame=loop_start_frame,
-        intro_and_body_pcm=_pack_pcm16(intro_and_body, gain),
-        loop_body_pcm=_pack_pcm16(loop_body, gain),
+        intro_and_body_pcm=_scale_pcm16_array(intro_and_body, gain),
+        loop_body_pcm=_scale_pcm16_array(loop_body, gain),
     )
 
 
 def get_chalk_audio_buffer() -> ChalkAudioBuffer | None:
     """Retorna o `ChalkAudioBuffer` em cache em memória (carregado uma única vez)."""
     global _CACHED_AUDIO_BUFFER, _AUDIO_BUFFER_LOADED
-    if not _AUDIO_BUFFER_LOADED:
-        _CACHED_AUDIO_BUFFER = load_chalk_audio_buffer()
-        _AUDIO_BUFFER_LOADED = True
-    return _CACHED_AUDIO_BUFFER
+    if _AUDIO_BUFFER_LOADED:
+        return _CACHED_AUDIO_BUFFER
+    with _AUDIO_BUFFER_LOCK:
+        if not _AUDIO_BUFFER_LOADED:
+            _CACHED_AUDIO_BUFFER = load_chalk_audio_buffer()
+            _AUDIO_BUFFER_LOADED = True
+        return _CACHED_AUDIO_BUFFER
 
 
 def normalize_chalk_sound_volume(value: object, *, fallback: int = DEFAULT_CHALK_SOUND_VOLUME) -> int:
@@ -336,6 +355,8 @@ class _TapAndLoopPcmDevice(QIODevice):
 class ChalkSoundEngine(QObject):
     """Controlador de áudio em tempo real do giz (Tap inicial + Loop contínuo via `assets/chalk_loop.wav`)."""
 
+    _preloadReady = Signal(object, object)
+
     def __init__(
         self,
         parent: QObject | None = None,
@@ -360,6 +381,14 @@ class ChalkSoundEngine(QObject):
         self._target_volume: float = 0.0
         self._active: bool = False
         self._test_burst_count: int = 0
+        self._preload_in_progress: bool = False
+        self._preload_thread: threading.Thread | None = None
+        self._closed: bool = False
+
+        self._preloadReady.connect(
+            self._on_preload_ready,
+            Qt.ConnectionType.QueuedConnection,
+        )
 
         self._stillness_timer = QTimer(self)
         self._stillness_timer.setSingleShot(True)
@@ -431,24 +460,72 @@ class ChalkSoundEngine(QObject):
             return True
         return False
 
+    def _load_buffer_sync(self) -> ChalkAudioBuffer | None:
+        if self._wav_path is None and self._loop_start_sec == DEFAULT_LOOP_START_SEC:
+            return get_chalk_audio_buffer()
+        return load_chalk_audio_buffer(
+            self._wav_path,
+            loop_start_sec=self._loop_start_sec,
+        )
+
     def _ensure_audio_buffer(self) -> ChalkAudioBuffer | None:
         if self._buffer_checked:
             return self._audio_buffer
+        self._audio_buffer = self._load_buffer_sync()
         self._buffer_checked = True
-        if self._wav_path is None and self._loop_start_sec == DEFAULT_LOOP_START_SEC:
-            self._audio_buffer = get_chalk_audio_buffer()
-        else:
-            self._audio_buffer = load_chalk_audio_buffer(
-                self._wav_path,
-                loop_start_sec=self._loop_start_sec,
-            )
         return self._audio_buffer
 
     def preload(self) -> None:
-        """Pré-carrega `assets/chalk_loop.wav` e inicializa o `QAudioSink` sem travar em offscreen."""
-        buf = self._ensure_audio_buffer()
-        if buf is not None and not self._is_headless_platform():
-            self._ensure_audio_sink()
+        """Pré-carrega `assets/chalk_loop.wav` e sonda o dispositivo de áudio em background sem travar a UI."""
+        if self._closed or self._preload_in_progress:
+            return
+        headless = self._is_headless_platform()
+        if self._buffer_checked and (headless or self._audio_sink is not None or self._sink_failed):
+            return
+        self._preload_in_progress = True
+
+        def _worker() -> None:
+            buf = self._audio_buffer if self._buffer_checked else self._load_buffer_sync()
+            device = None
+            if buf is not None and not headless and not self._closed:
+                device = self._default_audio_device()
+            if self._closed:
+                self._preload_in_progress = False
+                return
+            try:
+                self._preloadReady.emit(buf, device)
+            except RuntimeError:
+                self._preload_in_progress = False
+
+        t = threading.Thread(target=_worker, name="chalk-audio-preload", daemon=True)
+        self._preload_thread = t
+        t.start()
+
+    def _on_preload_ready(self, buf: object, device: object) -> None:
+        self._preload_in_progress = False
+        if self._closed:
+            return
+        if not self._buffer_checked:
+            self._audio_buffer = buf if isinstance(buf, ChalkAudioBuffer) else None
+            self._buffer_checked = True
+        if (
+            self._audio_buffer is not None
+            and not self._is_headless_platform()
+            and self._audio_sink is None
+            and not self._sink_failed
+        ):
+            self._init_sink_with_device(self._audio_buffer, device)
+            if self._active and self._current_volume > _STOP_THRESHOLD:
+                self._apply_backend_volume(self._current_volume, start_if_needed=True)
+
+    def cleanup(self) -> None:
+        """Encerra timers, sink e thread de preload com segurança (sem travar no shutdown)."""
+        self._closed = True
+        self.mute_immediately()
+        t = self._preload_thread
+        self._preload_thread = None
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=0.05)
 
     def _default_audio_device(self):
         if QMediaDevices is None:
@@ -464,17 +541,9 @@ class ChalkSoundEngine(QObject):
             _LOG.warning("Chalk audio: failed to query audio output devices: %s", exc)
         return None
 
-    def _ensure_audio_sink(self) -> QAudioSink | None:
-        if self._sink_failed:
+    def _init_sink_with_device(self, buf: ChalkAudioBuffer, device) -> QAudioSink | None:
+        if QAudioSink is None or QAudioFormat is None:
             return None
-        if self._audio_sink is not None:
-            return self._audio_sink
-        if QAudioSink is None or QAudioFormat is None or self._is_headless_platform():
-            return None
-        buf = self._ensure_audio_buffer()
-        if buf is None:
-            return None
-        device = self._default_audio_device()
         if device is None:
             _LOG.warning("Chalk audio: no audio output device available.")
             self._sink_failed = True
@@ -503,6 +572,22 @@ class ChalkSoundEngine(QObject):
             _LOG.warning("Chalk audio: QAudioSink initialization failed: %s", exc)
             self._sink_failed = True
             return None
+
+    def _ensure_audio_sink(self) -> QAudioSink | None:
+        if self._sink_failed or self._closed:
+            return None
+        if self._audio_sink is not None:
+            return self._audio_sink
+        if QAudioSink is None or QAudioFormat is None or self._is_headless_platform():
+            return None
+        # Evita bloquear a thread principal caso a sondagem em background ainda esteja em andamento
+        if self._preload_in_progress:
+            return None
+        buf = self._ensure_audio_buffer()
+        if buf is None:
+            return None
+        device = self._default_audio_device()
+        return self._init_sink_with_device(buf, device)
 
     def compute_target_volume(self, speed_px_s: float, pressure: float) -> float:
         """Calcula o ganho alvo em [0.0, 1.0] a partir da velocidade (px/s) e pressão [0, 1]."""

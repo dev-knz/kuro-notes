@@ -1665,8 +1665,10 @@ class DrawingView(QWidget):
         self.flush()
         self._save_pool.waitForDone()
         self.hide_pen_popover()
+        self.hide_chalk_popover()
         self.hide_color_popover()
         self.hide_page_popover()
+        self.canvas.chalk_sound_engine.cleanup()
         if self._app_filter_installed:
             app = QApplication.instance()
             if app is not None:

@@ -411,6 +411,31 @@ class ChalkBrushTests(unittest.TestCase):
                 view2.cleanup()
                 view2.deleteLater()
 
+    def test_chalk_first_selection_preload_is_non_blocking_and_cleans_up(self) -> None:
+        import time
+        from unittest import mock
+
+        engine = ChalkSoundEngine(enabled=True, volume=65)
+        try:
+            def _slow_device():
+                time.sleep(0.20)
+                return None
+
+            with (
+                mock.patch.object(engine, "_is_headless_platform", return_value=False),
+                mock.patch.object(engine, "_default_audio_device", side_effect=_slow_device),
+            ):
+                t0 = time.perf_counter()
+                engine.preload()
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                self.assertLess(elapsed_ms, 80.0)
+                self.assertTrue(engine._preload_in_progress)
+                # Enquanto preload roda em background, _ensure_audio_sink não bloqueia
+                self.assertIsNone(engine._ensure_audio_sink())
+        finally:
+            engine.cleanup()
+            self.assertTrue(engine._closed)
+
 
 if __name__ == "__main__":
     unittest.main()
