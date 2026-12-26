@@ -495,29 +495,33 @@ QLineEdit#FindInput {{
     font-size: 12.5px;
 }}
 QFrame#ViewTabBar {{
-    background: {'rgba(12, 22, 38, 0.34)' if is_blue else ('rgba(255, 255, 255, 0.055)' if is_dark else 'rgba(28, 28, 26, 0.055)')};
+    background: transparent;
     border: none;
-    border-radius: 9px;
-    padding: 3px;
+    border-radius: 0px;
+    padding: 0px;
 }}
 QPushButton#ViewTabBtn {{
     background: transparent;
     color: {p.muted};
     border: none;
-    border-radius: 6px;
-    padding: 0px 11px;
-    font-size: 12px;
-    font-weight: 500;
+    border-bottom: 2px solid transparent;
+    border-radius: 0px;
+    padding: 2px 2px 0px 2px;
+    font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0.4px;
 }}
 QPushButton#ViewTabBtn:hover {{
     color: {p.text_strong};
-    background: {'rgba(255, 255, 255, 0.06)' if (is_dark or is_blue) else 'rgba(28, 28, 26, 0.045)'};
+    background: transparent;
 }}
 QPushButton#ViewTabBtn:checked {{
-    background: {'#385A8A' if is_blue else ('#2C313C' if is_dark else '#FFFFFF')};
-    color: {'#F4F8FD' if is_blue else ('#F1F3F7' if is_dark else '#1C1C1A')};
-    border: 1px solid {'rgba(190, 216, 248, 0.16)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
-    font-weight: 600;
+    background: transparent;
+    color: {p.text_strong};
+    border: none;
+    border-bottom: 2px solid {p.text_strong};
+    font-weight: 500;
 }}
 QFrame#TopCommandBar {{
     background: {'rgba(12, 22, 38, 0.34)' if is_blue else ('rgba(255, 255, 255, 0.055)' if is_dark else 'rgba(28, 28, 26, 0.055)')};

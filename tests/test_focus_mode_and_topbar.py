@@ -281,8 +281,13 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         cmd_center = win.command_bar.mapTo(win.topbar, win.command_bar.rect().center()).x()
         self.assertLessEqual(abs(cmd_center - topbar_center), 4)
 
-        # Estilos concêntricos (9px/6px + padding 3px), destaque neutro sem azul sólido
-        # e Quick Switcher borderless (sem anel azul de foco) nos 3 temas
+        # Abas planas em Iosevka (sem fundo de pílula nem cartão branco) com rótulos em minúsculas
+        # e indicador inferior rente à divisória da TopBar nos 3 temas
+        for btn in (win.notes_tab_btn, win.calendar_tab_btn, win.flashcards_tab_btn):
+            self.assertEqual(btn.text(), btn.text().lower())
+            self.assertEqual(btn.height(), 43)
+        self.assertEqual(win.view_tab_bar.height(), 43)
+
         for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
             qss = theme.stylesheet(theme.palette(theme_name))
             tab_bar_block = _extract_qss_block(qss, "QFrame#ViewTabBar")
@@ -292,12 +297,14 @@ class FocusModeAndTopbarTests(unittest.TestCase):
             qs_input_focus = _extract_qss_block(qss, "QLineEdit#QuickSwitcherInput:focus")
             qs_scroll = _extract_qss_block(qss, "QListWidget#QuickSwitcherList QScrollBar:vertical")
 
-            self.assertIn("border-radius: 9px;", tab_bar_block)
-            self.assertIn("padding: 3px;", tab_bar_block)
-            self.assertIn("border-radius: 6px;", tab_btn_block)
-            if theme_name == theme.LIGHT:
-                self.assertIn("#FFFFFF", tab_checked_block)
-                self.assertNotIn("#2B5B84", tab_checked_block)
+            self.assertIn("background: transparent;", tab_bar_block)
+            self.assertIn("border: none;", tab_bar_block)
+            self.assertIn("Iosevka", tab_btn_block)
+            self.assertIn("border-bottom: 2px solid transparent;", tab_btn_block)
+            self.assertIn("background: transparent;", tab_checked_block)
+            self.assertIn("border-bottom: 2px solid", tab_checked_block)
+            self.assertNotIn("#FFFFFF", tab_checked_block)
+            self.assertNotIn("#2B5B84", tab_checked_block)
             self.assertIn("QFrame#TopCommandBar", qss)
             self.assertIn("QPushButton#CommandBarMainBtn", qss)
             self.assertIn("border-radius: 12px;", qs_card_block)
