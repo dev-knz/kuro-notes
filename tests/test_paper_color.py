@@ -123,6 +123,59 @@ class PaperColorModelAndCanvasTests(unittest.TestCase):
             self.assertIsNone(theme_doc.background_color)
             self.assertIsNone(theme_doc.pages[0].background_color)
 
+    def test_paginated_page_clips_strokes_beyond_page_bounds(self) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtWidgets import QGraphicsItem
+
+        from mdnotes.drawing_model import Stroke
+
+        canvas = DrawingCanvas()
+        canvas.set_theme(theme.palette(theme.LIGHT))
+        page = DrawingPage(page_id="p1", type=PAGE_TYPE_BLANK, width=200.0, height=200.0, background="plain")
+        canvas.load_document(loads_document(dumps_document(pages=[page], background="plain")))
+        pi = canvas._pages[0]
+
+        self.assertTrue(bool(pi.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape))
+        self.assertEqual(pi.shape().boundingRect(), QRectF(0.0, 0.0, 200.0, 200.0))
+
+        # Traço vermelho forte atravessando a borda direita da folha
+        stroke = Stroke(
+            id="s_bleed",
+            color="#ff0000",
+            width=12.0,
+            highlighter=False,
+            points=[[180.0, 100.0, 1.0], [220.0, 100.0, 1.0]],
+        )
+        canvas.add_stroke(stroke, page_id="p1")
+        # Os dados originais do traço são preservados intactos
+        self.assertEqual(len(canvas._items["s_bleed"].stroke.points), 2)
+        self.assertAlmostEqual(canvas._items["s_bleed"].stroke.points[1][0], 220.0)
+
+        # Renderiza uma faixa que cobre a borda direita (x=190..230) sobre fundo azul puro
+        img = QImage(60, 40, QImage.Format.Format_ARGB32)
+        img.fill(QColor("#0000ff"))
+        painter = QPainter(img)
+        canvas._scene.render(
+            painter,
+            target=QRectF(0.0, 0.0, 60.0, 40.0),
+            source=QRectF(180.0, 80.0, 60.0, 40.0),
+        )
+        painter.end()
+
+        # Dentro da folha (x=190 -> img x=10) deve haver tinta vermelha; fora da folha (x=215 -> img x=35) não
+        inside = QColor(img.pixel(10, 20))
+        outside = QColor(img.pixel(35, 20))
+        self.assertGreater(inside.red(), 200)
+        self.assertLess(outside.red(), 40)
+
+        # No modo infinito o clipping de folha é desativado
+        canvas.load_document(loads_document(dumps_document(pages=[page], background="plain", mode="infinite")))
+        self.assertFalse(bool(canvas._pages[0].flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape))
+
+        canvas.close()
+        canvas.deleteLater()
+
 
 class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
     @classmethod

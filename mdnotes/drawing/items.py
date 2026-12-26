@@ -721,6 +721,7 @@ class PageItem(QGraphicsItem):
 
     def _sync_shadow(self) -> None:
         next_val = not self._infinite
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape, next_val)
         if next_val != self._has_page_shadow:
             self.prepareGeometryChange()
             self._has_page_shadow = next_val
@@ -832,6 +833,11 @@ class PageItem(QGraphicsItem):
         if self._has_page_shadow:
             return QRectF(-1.0, -1.0, self.page.width + 5.0, self.page.height + 6.0)
         return QRectF(0.0, 0.0, self.page.width, self.page.height)
+
+    def shape(self) -> QPainterPath:
+        path = QPainterPath()
+        path.addRect(0.0, 0.0, self.page.width, self.page.height)
+        return path
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         if self._infinite:
