@@ -567,6 +567,8 @@ class DocumentPane(QFrame):
     def retranslate_ui(self) -> None:
         if self._format_bar is not None:
             self._format_bar.retranslate_ui()
+        if self._editor is not None and hasattr(self._editor, "retranslate_ui"):
+            self._editor.retranslate_ui()
 
     def apply_theme(self, theme_name: str, p: theme.Palette) -> None:
         self._theme_name = theme_name

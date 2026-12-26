@@ -78,6 +78,35 @@ class I18nModuleTests(unittest.TestCase):
             'Nova pasta em "Math" (Ctrl+Shift+N)',
         )
 
+    def test_editor_placeholder_i18n_and_retranslate(self) -> None:
+        from mdnotes.editor import WEB_DIR, EditorView
+
+        css_path = (WEB_DIR / "editor.css").resolve()
+        css_text = css_path.read_text(encoding="utf-8")
+        self.assertIn("var(--editor-placeholder", css_text)
+        self.assertNotIn("Comece a escrever ou digite / para comandos", css_text)
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            en_payload = EditorView.editor_i18n_payload()
+            self.assertEqual(en_payload["lang"], "en")
+            self.assertEqual(en_payload["placeholder"], "Start writing or type / for commands…")
+            self.assertEqual(en_payload["sourcePlaceholder"], "Write plain Markdown…")
+            self.assertEqual(en_payload["emptyMessage"], "No note open")
+            self.assertNotIn("Comece", en_payload["placeholder"])
+
+            i18n.set_language(i18n.LANG_PT_BR)
+            pt_payload = EditorView.editor_i18n_payload()
+            self.assertEqual(pt_payload["lang"], "pt-BR")
+            self.assertEqual(
+                pt_payload["placeholder"], "Comece a escrever ou digite / para comandos…"
+            )
+            self.assertEqual(pt_payload["sourcePlaceholder"], "Escreva em Markdown puro…")
+            self.assertEqual(pt_payload["emptyMessage"], "Nenhuma nota aberta")
+        finally:
+            i18n.set_language(prev_lang)
+
 
 class I18nSettingsIntegrationTests(unittest.TestCase):
     @classmethod

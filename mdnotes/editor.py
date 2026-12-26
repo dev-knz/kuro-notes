@@ -15,6 +15,8 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QMenu
 
+from . import i18n
+
 WEB_DIR = Path(__file__).resolve().parent / "web"
 INDEX_PATH = (WEB_DIR / "index.html").resolve()
 INDEX_URL = QUrl.fromLocalFile(str(INDEX_PATH))
@@ -187,9 +189,61 @@ class EditorView(QWebEngineView):
     def _on_load_started(self) -> None:
         self._ready = False
 
+    @staticmethod
+    def editor_i18n_payload() -> dict:
+        lang = i18n.get_language()
+        return {
+            "lang": "pt-BR" if lang == i18n.LANG_PT_BR else "en",
+            "placeholder": i18n.tr("editor.placeholder"),
+            "sourcePlaceholder": i18n.tr("editor.source_placeholder"),
+            "emptyMessage": i18n.tr("editor.empty_message"),
+            "emptyHint": i18n.tr("editor.empty_hint"),
+            "toolbar": {
+                "bold": i18n.tr("editor.toolbar.bold"),
+                "italic": i18n.tr("editor.toolbar.italic"),
+                "strike": i18n.tr("editor.toolbar.strike"),
+                "highlight": i18n.tr("editor.toolbar.highlight"),
+                "code": i18n.tr("editor.toolbar.code"),
+                "link": i18n.tr("editor.toolbar.link"),
+                "flashcard": i18n.tr("editor.toolbar.flashcard"),
+                "linkPlaceholder": i18n.tr("editor.toolbar.link_placeholder"),
+                "linkApply": i18n.tr("editor.toolbar.link_apply"),
+                "linkRemove": i18n.tr("editor.toolbar.link_remove"),
+            },
+            "code": {
+                "langTooltip": i18n.tr("editor.code.lang_tooltip"),
+                "plaintext": i18n.tr("editor.code.plaintext"),
+                "copy": i18n.tr("editor.code.copy"),
+                "copyTooltip": i18n.tr("editor.code.copy_tooltip"),
+            },
+            "table": {
+                "rowBefore": i18n.tr("editor.table.row_before"),
+                "rowBeforeTooltip": i18n.tr("editor.table.row_before_tooltip"),
+                "rowAfter": i18n.tr("editor.table.row_after"),
+                "rowAfterTooltip": i18n.tr("editor.table.row_after_tooltip"),
+                "colBefore": i18n.tr("editor.table.col_before"),
+                "colBeforeTooltip": i18n.tr("editor.table.col_before_tooltip"),
+                "colAfter": i18n.tr("editor.table.col_after"),
+                "colAfterTooltip": i18n.tr("editor.table.col_after_tooltip"),
+                "alignLeft": i18n.tr("editor.table.align_left"),
+                "alignCenter": i18n.tr("editor.table.align_center"),
+                "alignRight": i18n.tr("editor.table.align_right"),
+                "delRow": i18n.tr("editor.table.del_row"),
+                "delRowTooltip": i18n.tr("editor.table.del_row_tooltip"),
+                "delCol": i18n.tr("editor.table.del_col"),
+                "delColTooltip": i18n.tr("editor.table.del_col_tooltip"),
+                "delTable": i18n.tr("editor.table.del_table"),
+                "delTableTooltip": i18n.tr("editor.table.del_table_tooltip"),
+            },
+        }
+
+    def retranslate_ui(self) -> None:
+        self._call("setI18n", self.editor_i18n_payload())
+
     def _on_page_ready(self) -> None:
         self._ready = True
         self.page().runJavaScript(f"editorAPI.setTheme({json.dumps(self._theme)})")
+        self.page().runJavaScript(f"editorAPI.setI18n({json.dumps(self.editor_i18n_payload())})")
         if self._base_url:
             self.page().runJavaScript(f"editorAPI.setBaseUrl({json.dumps(self._base_url)})")
         if self._read_only:
@@ -458,7 +512,7 @@ class EditorView(QWebEngineView):
         menu = QMenu(self)
         selected_text = (self.selectedText() or "").strip()
         if selected_text:
-            flashcard_action = QAction("Criar flashcard da seleção", menu)
+            flashcard_action = QAction(i18n.tr("editor.ctx.create_flashcard"), menu)
             flashcard_action.triggered.connect(
                 lambda _=False, txt=selected_text: self.createFlashcardRequested.emit(txt)
             )
@@ -467,15 +521,15 @@ class EditorView(QWebEngineView):
 
         mutating_actions = {WA.Undo, WA.Redo, WA.Cut, WA.Paste, WA.PasteAndMatchStyle}
         entries = [
-            (WA.Undo, "Desfazer"),
-            (WA.Redo, "Refazer"),
+            (WA.Undo, i18n.tr("editor.ctx.undo")),
+            (WA.Redo, i18n.tr("editor.ctx.redo")),
             None,
-            (WA.Cut, "Recortar"),
-            (WA.Copy, "Copiar"),
-            (WA.Paste, "Colar"),
-            (WA.PasteAndMatchStyle, "Colar como texto"),
+            (WA.Cut, i18n.tr("editor.ctx.cut")),
+            (WA.Copy, i18n.tr("editor.ctx.copy")),
+            (WA.Paste, i18n.tr("editor.ctx.paste")),
+            (WA.PasteAndMatchStyle, i18n.tr("editor.ctx.paste_plain")),
             None,
-            (WA.SelectAll, "Selecionar tudo"),
+            (WA.SelectAll, i18n.tr("editor.ctx.select_all")),
         ]
         for entry in entries:
             if entry is None:
@@ -491,15 +545,15 @@ class EditorView(QWebEngineView):
             menu.addAction(action)
 
         menu.addSeparator()
-        src_action = QAction("Alternar modo Markdown puro  (Ctrl+/)", menu)
+        src_action = QAction(i18n.tr("editor.ctx.toggle_source"), menu)
         src_action.triggered.connect(self.toggle_source_mode)
         menu.addAction(src_action)
 
-        pdf_action = QAction("Exportar como PDF…", menu)
+        pdf_action = QAction(i18n.tr("editor.ctx.export_pdf"), menu)
         pdf_action.triggered.connect(self.exportPdfRequested)
         menu.addAction(pdf_action)
 
-        html_action = QAction("Exportar como HTML…", menu)
+        html_action = QAction(i18n.tr("editor.ctx.export_html"), menu)
         html_action.triggered.connect(self.exportHtmlRequested)
         menu.addAction(html_action)
         return menu

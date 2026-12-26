@@ -2049,6 +2049,85 @@ window.editorAPI = {
     }
     base.href = url;
   },
+
+  /** Atualiza textos localizados (placeholder, empty state e toolbars flutuantes) em tempo real. */
+  setI18n(strings) {
+    if (!strings || typeof strings !== 'object') return;
+    if (strings.lang) {
+      document.documentElement.lang = String(strings.lang);
+    }
+    if (typeof strings.placeholder === 'string') {
+      editorEl.style.setProperty('--editor-placeholder', JSON.stringify(strings.placeholder));
+      editorEl.dataset.placeholder = strings.placeholder;
+    }
+    if (typeof strings.sourcePlaceholder === 'string' && sourceEditor) {
+      sourceEditor.placeholder = strings.sourcePlaceholder;
+    }
+    if (emptyState) {
+      const msgEl = emptyState.querySelector('.message');
+      const hintEl = emptyState.querySelector('.hint');
+      if (msgEl && typeof strings.emptyMessage === 'string') {
+        msgEl.textContent = strings.emptyMessage;
+      }
+      if (hintEl && typeof strings.emptyHint === 'string') {
+        hintEl.textContent = strings.emptyHint;
+      }
+    }
+    if (toolbarEl && strings.toolbar) {
+      const tb = strings.toolbar;
+      const setTitle = (sel, val) => {
+        const el = toolbarEl.querySelector(sel);
+        if (el && typeof val === 'string') el.title = val;
+      };
+      setTitle('[data-cmd="strong"]', tb.bold);
+      setTitle('[data-cmd="emphasis"]', tb.italic);
+      setTitle('[data-cmd="strikethrough"]', tb.strike);
+      setTitle('[data-cmd="highlight"]', tb.highlight);
+      setTitle('[data-cmd="code"]', tb.code);
+      setTitle('[data-cmd="link"]', tb.link);
+      setTitle('[data-cmd="flashcard"]', tb.flashcard);
+      setTitle('#toolbar-link-apply', tb.linkApply);
+      setTitle('#toolbar-link-remove', tb.linkRemove);
+      const linkInput = toolbarEl.querySelector('#toolbar-link-input');
+      if (linkInput && typeof tb.linkPlaceholder === 'string') {
+        linkInput.placeholder = tb.linkPlaceholder;
+      }
+    }
+    if (codeToolbarEl && strings.code) {
+      const langSel = codeToolbarEl.querySelector('#code-lang-select');
+      if (langSel) {
+        if (typeof strings.code.langTooltip === 'string') langSel.title = strings.code.langTooltip;
+        const plainOpt = langSel.querySelector('option[value="plaintext"]');
+        if (plainOpt && typeof strings.code.plaintext === 'string') {
+          plainOpt.textContent = strings.code.plaintext;
+        }
+      }
+      const copyBtn = codeToolbarEl.querySelector('#code-copy-btn');
+      if (copyBtn) {
+        if (typeof strings.code.copy === 'string') copyBtn.textContent = strings.code.copy;
+        if (typeof strings.code.copyTooltip === 'string') copyBtn.title = strings.code.copyTooltip;
+      }
+    }
+    if (tableToolbarEl && strings.table) {
+      const tt = strings.table;
+      const setBtn = (cmd, text, title) => {
+        const el = tableToolbarEl.querySelector(`[data-table-cmd="${cmd}"]`);
+        if (!el) return;
+        if (typeof text === 'string') el.textContent = text;
+        if (typeof title === 'string') el.title = title;
+      };
+      setBtn('row-before', tt.rowBefore, tt.rowBeforeTooltip);
+      setBtn('row-after', tt.rowAfter, tt.rowAfterTooltip);
+      setBtn('col-before', tt.colBefore, tt.colBeforeTooltip);
+      setBtn('col-after', tt.colAfter, tt.colAfterTooltip);
+      setBtn('align-left', null, tt.alignLeft);
+      setBtn('align-center', null, tt.alignCenter);
+      setBtn('align-right', null, tt.alignRight);
+      setBtn('del-row', tt.delRow, tt.delRowTooltip);
+      setBtn('del-col', tt.delCol, tt.delColTooltip);
+      setBtn('del-table', tt.delTable, tt.delTableTooltip);
+    }
+  },
 };
 
 /* ------------------------------------------------------------------ */

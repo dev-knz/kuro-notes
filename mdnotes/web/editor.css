@@ -210,7 +210,7 @@ kbd {
 
 /* Placeholder do documento vazio */
 .editor.is-empty .ProseMirror > p:first-child::before {
-  content: "Comece a escrever ou digite / para comandos…";
+  content: var(--editor-placeholder, "Start writing or type / for commands…");
   color: var(--faint);
   pointer-events: none;
   position: absolute;
