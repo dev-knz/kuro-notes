@@ -82,7 +82,7 @@ class DrawingToolShortcutsTests(unittest.TestCase):
         for idx, key in enumerate(keys):
             self._press(key)
             self.assertEqual(self.view._active_color_slot, idx)
-            self.assertTrue(self.view.color_slot_buttons[idx].isChecked())
+            self.assertEqual(self.view.canvas.color, self.view._color_slots[idx])
 
     def test_modifiers_do_not_trigger_single_key_tool_binds(self) -> None:
         self.view.set_tool(TOOL_PEN)
@@ -117,8 +117,6 @@ class DrawingToolShortcutsTests(unittest.TestCase):
         self.assertIn("(H)", self.view.hand_btn.toolTip())
         self.assertIn("(V", self.view.select_btn.toolTip())
         self.assertIn("(I)", self.view.insert_space_btn.toolTip())
-        for idx, btn in enumerate(self.view.color_slot_buttons, start=1):
-            self.assertIn(f"({idx}", btn.toolTip())
 
 
 if __name__ == "__main__":

@@ -107,29 +107,29 @@ class TestContextToolDock(unittest.TestCase):
             view.set_tool(TOOL_PEN)
             self._app.processEvents()
 
-            # Espessura via popover do dock -> sincroniza toolbar e canvas
+            # Espessura via popover do dock -> sincroniza canvas e dock
             view.toggle_context_thickness_popover()
             self._app.processEvents()
             self.assertTrue(view.context_thickness_popover.isVisible())
             view.context_thickness_popover.buttons["thick"].click()
             self._app.processEvents()
-            self.assertTrue(view.width_btns["thick"].isChecked())
+            self.assertAlmostEqual(view.canvas.pen_width, 4.2, places=2)
             self.assertEqual(dock._active_width_preset, "thick")
 
-            # Espessura via toolbar -> sincroniza dock e popover
+            # Espessura via API/atalho -> sincroniza dock e popover
             view.set_width_preset("thin")
             self._app.processEvents()
             self.assertEqual(dock._active_width_preset, "thin")
             self.assertTrue(view.context_thickness_popover.buttons["thin"].isChecked())
 
-            # Cor via dock -> sincroniza toolbar e canvas
+            # Cor via dock -> sincroniza estado e canvas
             dock.color_swatch_btns[2].click()
             self._app.processEvents()
             target_slot = dock._quick_slot_indices[2]
             self.assertEqual(view._active_color_slot, target_slot)
-            self.assertTrue(view.color_slot_buttons[target_slot].isChecked())
+            self.assertTrue(dock.color_swatch_btns[2].isChecked())
 
-            # Cor via toolbar -> sincroniza dock
+            # Cor via API/atalho -> sincroniza dock
             view.select_color_slot(1)
             self._app.processEvents()
             self.assertEqual(dock._active_color_slot, 1)
@@ -193,24 +193,54 @@ class TestContextToolDock(unittest.TestCase):
         finally:
             view.close()
 
-    def test_top_draw_toolbar_pen_and_eraser_buttons_remain_intact(self) -> None:
+    def test_top_draw_toolbar_preserves_main_tools_and_removes_duplicate_color_width_controls(
+        self,
+    ) -> None:
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QToolButton
+
         view = self._make_view()
         try:
             for btn in (
                 view.pen_btn,
-                view.chalk_btn,
                 view.width_btns["highlighter"],
+                view.chalk_btn,
                 view.eraser_btn,
-                view.width_btns["thin"],
-                view.width_btns["medium"],
-                view.width_btns["thick"],
             ):
                 self.assertTrue(
                     view._toolbar.isAncestorOf(btn),
                     f"Botão {btn} deve permanecer na DrawToolbar superior",
                 )
                 self.assertFalse(btn.isHidden())
-            self.assertGreaterEqual(len(view.color_slot_buttons), 4)
+
+            # Nenhum swatch de cor, seletor de cor ou botão de tamanho duplicado na DrawToolbar
+            self.assertFalse(hasattr(view, "color_slot_buttons"))
+            self.assertFalse(hasattr(view, "color_picker_btn"))
+            self.assertEqual(list(view.width_btns.keys()), ["highlighter"])
+            toolbar_btns = view._toolbar.findChildren(QToolButton)
+            self.assertFalse(any(b.objectName() == "DrawColorSwatchBtn" for b in toolbar_btns))
+            self.assertFalse(any(b.objectName() == "DrawSizeBtn" for b in toolbar_btns))
+
+            # Escala útil dos ícones com dropdown (Caneta e Giz) corresponde aos ícones sem seta (20px)
+            def _glyph_height(btn: QToolButton, max_logical_x: int | None = None) -> int:
+                sz = btn.iconSize()
+                pm = btn.icon().pixmap(QSize(sz.width(), sz.height()), 2.0)
+                img = pm.toImage()
+                w = img.width() if max_logical_x is None else min(img.width(), max_logical_x * 2)
+                ys = [
+                    y
+                    for y in range(img.height())
+                    for x in range(w)
+                    if img.pixelColor(x, y).alpha() > 20
+                ]
+                return (max(ys) - min(ys) + 1) if ys else 0
+
+            h_pen = _glyph_height(view.pen_btn, max_logical_x=20)
+            h_chalk = _glyph_height(view.chalk_btn, max_logical_x=20)
+            h_hl = _glyph_height(view.width_btns["highlighter"])
+            h_eraser = _glyph_height(view.eraser_btn)
+            self.assertLessEqual(abs(h_pen - h_hl), 4)
+            self.assertLessEqual(abs(h_chalk - h_eraser), 4)
         finally:
             view.close()
 

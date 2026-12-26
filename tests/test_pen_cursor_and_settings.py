@@ -174,7 +174,7 @@ class PenCursorTests(unittest.TestCase):
                 view.select_color_slot(0)
 
                 def _toolbar_slot0_hex() -> str:
-                    pm = view.color_slot_buttons[0].icon().pixmap(16, 16)
+                    pm = view.context_tool_dock.color_swatch_btns[0].icon().pixmap(22, 22)
                     img = pm.toImage()
                     return img.pixelColor(img.width() // 2, img.height() // 2).name()
 

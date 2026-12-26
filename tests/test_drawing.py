@@ -968,23 +968,23 @@ class DrawingViewTests(unittest.TestCase):
 
     def test_tools_colors_and_widths(self) -> None:
         v = self.view
-        v.color_btns["blue"].click()
+        v.select_color_slot(1)  # blue
         v.width_btns["highlighter"].click()
         self.assertEqual(v.canvas.color, "blue")
         self.assertTrue(v.canvas.is_highlighter)
         v.eraser_btn.click()
         self.assertEqual(v.canvas.tool, TOOL_ERASER)
-        v.color_btns["green"].click()  # escolher cor volta para a caneta
+        v.select_color_slot(2)  # green -> escolher cor volta para a caneta
         self.assertEqual(v.canvas.tool, TOOL_PEN)
         self.assertTrue(v.pen_btn.isChecked())
-        v.width_btns["thin"].click()
+        v.set_width_preset("thin")
         self.assertFalse(v.canvas.is_highlighter)
-        v.color_btns["red"].click()
+        v.select_color_slot(4)  # red
         self.assertEqual(v.canvas.color, "red")
-        v.color_btns["purple"].click()
+        v.select_color_slot(5)  # purple
         self.assertEqual(v.canvas.color, "purple")
-        self.assertEqual(len(v.color_btns), 6)
-        self.assertEqual(len(v.width_btns), 4)
+        self.assertEqual(len(v._color_slots), 6)
+        self.assertEqual(list(v.width_btns.keys()), ["highlighter"])
 
     def test_quick_color_swatches_and_three_standard_sizes(self) -> None:
         v = self.view
@@ -992,36 +992,37 @@ class DrawingViewTests(unittest.TestCase):
         v.show()
         self._app.processEvents()
 
-        # Exatamente 5 swatches rápidos visíveis + botão HSV na barra superior
-        visible_swatches = [b for b in v.color_slot_buttons if not b.isHidden()]
-        self.assertEqual(len(visible_swatches), 5)
-        self.assertTrue(v.color_picker_btn.isVisible())
+        # Swatches de cor e tamanhos não duplicam mais na barra superior; ficam na barra direita
+        self.assertFalse(hasattr(v, "color_picker_btn"))
+        self.assertFalse(hasattr(v, "color_slot_buttons"))
+        self.assertTrue(v.context_tool_dock.isVisible())
+        self.assertTrue(v.context_tool_dock.custom_color_btn.isVisible())
 
-        for swatch in visible_swatches:
+        for swatch in v.context_tool_dock.color_swatch_btns:
             swatch.click()
             self.assertTrue(swatch.isChecked())
 
-        # 3 tamanhos circulares padrão na Caneta (1.6, 2.6, 4.2 px)
+        # 3 tamanhos padrão na Caneta (1.6, 2.6, 4.2 px) via popover da barra direita
         for key, expected_w in (("thin", 1.6), ("medium", 2.6), ("thick", 4.2)):
-            v.width_btns[key].click()
+            v.context_thickness_popover.buttons[key].click()
             self.assertEqual(v.canvas.tool, TOOL_PEN)
             self.assertFalse(v.canvas.is_highlighter)
             self.assertAlmostEqual(v.canvas.pen_width, expected_w, places=2)
-            self.assertTrue(v.width_btns[key].isChecked())
+            self.assertTrue(v.context_thickness_popover.buttons[key].isChecked())
             for other in ("thin", "medium", "thick"):
                 if other != key:
-                    self.assertFalse(v.width_btns[other].isChecked())
+                    self.assertFalse(v.context_thickness_popover.buttons[other].isChecked())
 
         # Equivalentes proporcionais quando o Marca-texto está ativo (10, 16, 24 px)
         v.width_btns["highlighter"].click()
         self.assertTrue(v.canvas.is_highlighter)
         for key, expected_w in (("thin", 10.0), ("medium", 16.0), ("thick", 24.0)):
-            v.width_btns[key].click()
+            v.context_thickness_popover.buttons[key].click()
             self.assertEqual(v.canvas.tool, TOOL_PEN)
             self.assertTrue(v.canvas.is_highlighter)
             self.assertTrue(v.width_btns["highlighter"].isChecked())
             self.assertAlmostEqual(v.canvas.pen_width, expected_w, places=2)
-            self.assertTrue(v.width_btns[key].isChecked())
+            self.assertTrue(v.context_thickness_popover.buttons[key].isChecked())
 
     def test_undo_redo_for_added_and_erased_strokes(self) -> None:
         v = self.view
@@ -1054,7 +1055,7 @@ class DrawingViewTests(unittest.TestCase):
         self.assertEqual(states[-1], (0, False))
         self.assertFalse(v.is_dirty)
 
-        v.color_btns["orange"].click()
+        v.select_color_slot(3)  # orange
         v.width_btns["highlighter"].click()
         self._draw(120)
         self.assertTrue(v.is_dirty)
@@ -1522,12 +1523,12 @@ class DrawingViewTests(unittest.TestCase):
         v.load_file(path)
 
         # Desenha dois traços (caneta + marca-texto) e salva
-        v.width_btns["medium"].click()
+        v.set_width_preset("medium")
         self._draw(180)
         v.width_btns["highlighter"].click()
         self._draw(190)
         v.pen_btn.click()
-        v.width_btns["medium"].click()
+        v.set_width_preset("medium")
         self.assertTrue(v.flush())
         self.assertFalse(v.is_dirty)
         self.assertEqual(v.canvas.stroke_count, 2)
@@ -1747,7 +1748,7 @@ class DrawingViewTests(unittest.TestCase):
         self.assertFalse(v.select_btn.isChecked())
 
         # Trocar cor na paleta enquanto Laser está ativo mantém Laser selecionado
-        v.color_btns["red"].click()
+        v.select_color_slot(4)  # red
         self.assertEqual(v.canvas.tool, TOOL_LASER)
         self.assertEqual(v.canvas.color, "red")
         self.assertTrue(v.laser_btn.isChecked())
@@ -1803,11 +1804,11 @@ class DrawingViewTests(unittest.TestCase):
         self.assertFalse(v.color_popover.isWindow())
         self.assertFalse(bool(v.color_popover.windowFlags() & Qt.WindowType.Popup))
 
-        # Botão discreto de arco-íris existe e abre o painel logo abaixo da toolbar
-        self.assertFalse(v.color_picker_btn.icon().isNull())
+        # Botão '+' na barra contextual direita abre o painel de cor customizada
+        self.assertFalse(v.context_tool_dock.custom_color_btn.icon().isNull())
         v.pen_btn.click()
         self.assertTrue(v.pen_popover.isVisible())
-        v.color_picker_btn.click()
+        v.context_tool_dock.custom_color_btn.click()
         self._app.processEvents()
         self.assertFalse(v.pen_popover.isVisible())
         self.assertTrue(v.color_popover.isVisible())
@@ -1825,19 +1826,17 @@ class DrawingViewTests(unittest.TestCase):
         QTest.mouseRelease(sv, Qt.MouseButton.LeftButton, pos=QPoint(w - 6, h // 4))
         self.assertNotEqual(self.settings.value(COLOR_PALETTE_KEY, "", str), "")  # gravado ao soltar
 
-        # Duplo clique no slot 2 (verde padrão) seleciona o slot e permite editar via HEX
+        # Abrir seletor para o slot 2 (verde padrão) seleciona o slot e permite editar via HEX
         v.hide_color_popover()
-        slot_btn = v.color_slot_buttons[2]
-        QTest.mouseDClick(slot_btn, Qt.MouseButton.LeftButton)
+        v.open_color_popover(2)
         self._app.processEvents()
         self.assertTrue(v.color_popover.isVisible())
-        self.assertTrue(slot_btn.isChecked())
+        self.assertEqual(v._active_color_slot, 2)
 
         v.color_popover.hex_input.setText("#0e7c86")
         v.color_popover.hex_input.textEdited.emit("#0e7c86")
         self.assertEqual(v.color_slots[2], "#0e7c86")
         self.assertEqual(v.canvas.color, "#0e7c86")
-        self.assertIn("#0E7C86", slot_btn.toolTip())
 
         # Iniciar um traço diretamente no canvas fecha o painel automaticamente, persiste a cor e desenha sem travar
         self._draw(160)
@@ -1847,16 +1846,16 @@ class DrawingViewTests(unittest.TestCase):
         saved_doc = loads_document(storage.read_note(path))
         self.assertEqual(saved_doc.strokes[0].color, "#0e7c86")
 
-        # Trocar com 1 clique para outro slot e voltar para o slot customizado
-        v.color_slot_buttons[1].click()
+        # Trocar para outro slot e voltar para o slot customizado
+        v.select_color_slot(1)
         self.assertEqual(v.canvas.color, "blue")
-        v.color_slot_buttons[2].click()
+        v.select_color_slot(2)
         self.assertEqual(v.canvas.color, "#0e7c86")
 
         # Compatibilidade com a Ponteira Laser: personalizar cor mantém o Laser ativo e aplica a cor
         v.laser_btn.click()
         self.assertEqual(v.canvas.tool, TOOL_LASER)
-        v.open_color_popover(3, anchor=v.color_slot_buttons[3])
+        v.open_color_popover(3)
         v.color_popover.set_color("#2d7d63", emit=True)
         self.assertEqual(v.canvas.tool, TOOL_LASER)
         self.assertEqual(v.canvas.color, "#2d7d63")
@@ -1864,10 +1863,10 @@ class DrawingViewTests(unittest.TestCase):
         v.hide_color_popover()
 
         # Personalizar slot 0 e verificar restauração via botão "Padrão" no slot 3
-        v.open_color_popover(0, anchor=v.color_slot_buttons[0])
+        v.open_color_popover(0)
         v.color_popover.set_color("#6f52a3", emit=True)
         self.assertEqual(v.color_slots[0], "#6f52a3")
-        v.open_color_popover(3, anchor=v.color_slot_buttons[3])
+        v.open_color_popover(3)
         v.color_popover.reset_btn.click()
         self.assertEqual(v.color_slots[3], "orange")
         v.hide_color_popover()
@@ -1882,12 +1881,12 @@ class DrawingViewTests(unittest.TestCase):
         try:
             for name in (theme.LIGHT, theme.DARK):
                 v_reloaded.apply_theme(theme.palette(name))
-                self.assertFalse(v_reloaded.color_picker_btn.icon().isNull())
+                self.assertFalse(v_reloaded.context_tool_dock.custom_color_btn.icon().isNull())
             self.assertEqual(v_reloaded.color_slots[0], "#6f52a3")
             self.assertEqual(v_reloaded.color_slots[2], "#0e7c86")
             self.assertEqual(v_reloaded.color_slots[3], "orange")
             self.assertEqual(v_reloaded.canvas.color, "#6f52a3")
-            v_reloaded.color_slot_buttons[2].click()
+            v_reloaded.select_color_slot(2)
             self.assertEqual(v_reloaded.canvas.color, "#0e7c86")
         finally:
             v_reloaded.close()

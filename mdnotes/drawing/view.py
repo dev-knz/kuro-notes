@@ -133,12 +133,9 @@ from .minimap import InfiniteMinimap
 from .popovers import (
     PageStylePopover,
     _chalk_dropdown_icon,
-    _color_wheel_icon,
-    _ColorSlotButton,
     _page_nav_icon,
     _pen_dropdown_icon,
     _right_padded_icon,
-    _size_dot_icon,
     _swatch_icon,
     _widget_contains_global,
 )
@@ -569,10 +566,10 @@ class DrawingView(QWidget):
             parent=self._tools_group_frame,
         )
         self.pen_btn.setIconSize(QSize(30, 20))
-        self.pen_btn.setFixedSize(42, 34)
+        self.pen_btn.setFixedSize(44, 34)
         self.pen_btn.installEventFilter(self)
 
-        # Espessuras: fina, média e marca-texto (botão de marca-texto no grupo de ferramentas)
+        # Marca-texto no grupo de ferramentas (espessuras fina/média/grossa ficam na barra contextual direita)
         self.width_btns: dict[str, QToolButton] = {}
         self._width_group = QButtonGroup(self)
         self._width_group.setExclusive(True)
@@ -589,7 +586,7 @@ class DrawingView(QWidget):
             parent=self._tools_group_frame,
         )
         self.chalk_btn.setIconSize(QSize(30, 20))
-        self.chalk_btn.setFixedSize(42, 34)
+        self.chalk_btn.setFixedSize(44, 34)
         self.chalk_btn.installEventFilter(self)
 
         self.eraser_btn = self._tool_button(
@@ -646,56 +643,8 @@ class DrawingView(QWidget):
         row.addWidget(self._tools_group_frame)
         row.addWidget(self._separator())
 
-        # Grupo 2: 5 swatches de cor rápida + seletor HSV + 3 tamanhos circulares + Imagem + Undo/Redo
+        # Grupo 2: Imagem + Undo/Redo (cores e espessuras ficam exclusivamente na barra contextual direita)
         self._style_group_frame, style_row = self._toolbar_group()
-        self.color_btns: dict[str, QToolButton] = {}
-        self.color_slot_buttons: list[_ColorSlotButton] = []
-        self._color_group = QButtonGroup(self)
-        self._color_group.setExclusive(True)
-        for idx, slot_key in enumerate(DEFAULT_PALETTE_SLOTS):
-            btn = self._tool_button("", checkable=True, cls=_ColorSlotButton, parent=self._style_group_frame)
-            assert isinstance(btn, _ColorSlotButton)
-            btn.setObjectName("DrawColorSwatchBtn")
-            btn.setFixedSize(24, 24)
-            btn.setIconSize(QSize(14, 14))
-            self._color_group.addButton(btn, idx)
-            btn.clicked.connect(lambda _=False, i=idx: self.select_color_slot(i))
-            btn.doubleClicked.connect(lambda i=idx, b=btn: self.open_color_popover(i, anchor=b))
-            if idx not in TOOLBAR_COLOR_SLOT_INDICES:
-                btn.hide()
-            self.color_btns[slot_key] = btn
-            self.color_slot_buttons.append(btn)
-
-        for idx in TOOLBAR_COLOR_SLOT_INDICES:
-            style_row.addWidget(self.color_slot_buttons[idx])
-
-        self.color_picker_btn = self._tool_button(
-            "Cor personalizada (seletor HSV)",
-            checkable=False,
-            parent=self._style_group_frame,
-        )
-        self.color_picker_btn.clicked.connect(self._on_color_picker_button_clicked)
-        style_row.addWidget(self.color_picker_btn)
-        style_row.addWidget(self._separator(self._style_group_frame, height=16))
-
-        self._size_group = QButtonGroup(self)
-        self._size_group.setExclusive(True)
-        for key, label in (
-            ("thin", "Fina (1,6 px)"),
-            ("medium", "Média (2,6 px)"),
-            ("thick", "Grossa (4,2 px)"),
-        ):
-            btn = self._tool_button(f"Espessura: {label}", parent=self._style_group_frame)
-            btn.setObjectName("DrawSizeBtn")
-            btn.setFixedSize(26, 26)
-            btn.setIconSize(QSize(20, 20))
-            self._size_group.addButton(btn)
-            btn.clicked.connect(lambda _=False, k=key: self.set_width_preset(k))
-            self.width_btns[key] = btn
-            style_row.addWidget(btn)
-
-        style_row.addWidget(self._separator(self._style_group_frame, height=16))
-
         self.image_btn = self._tool_button(
             "Inserir imagem  (ou Ctrl+V para colar)",
             checkable=False,
@@ -1498,7 +1447,10 @@ class DrawingView(QWidget):
         if anchor is None and self._color_popover_mode == "paper":
             anchor = self.bg_btn
         if anchor is None or not anchor.isVisible():
-            anchor = self.color_picker_btn
+            if hasattr(self, "context_tool_dock") and self.context_tool_dock.isVisible():
+                anchor = self.context_tool_dock.custom_color_btn
+            else:
+                anchor = self.pen_btn
         if (
             anchor is not None
             and hasattr(self, "context_tool_dock")
@@ -1681,7 +1633,9 @@ class DrawingView(QWidget):
         )
         self.color_popover.set_color(resolved, emit=False)
 
-        self._color_popover_anchor = anchor if anchor is not None else self.color_slot_buttons[idx]
+        if anchor is None and hasattr(self, "context_tool_dock"):
+            anchor = self.context_tool_dock.custom_color_btn
+        self._color_popover_anchor = anchor
         self._reposition_color_popover()
         self.color_popover.show()
         self.color_popover.raise_()
@@ -1719,19 +1673,27 @@ class DrawingView(QWidget):
         if self.color_popover.isVisible() and self._color_popover_mode == "slot":
             self.hide_color_popover()
             return
-        self.open_color_popover(self._active_color_slot, anchor=self.color_picker_btn)
+        anchor = (
+            self.context_tool_dock.custom_color_btn
+            if hasattr(self, "context_tool_dock")
+            else None
+        )
+        self.open_color_popover(self._active_color_slot, anchor=anchor)
 
     def _is_inside_palette_trigger(self, global_pos: QPoint) -> bool:
-        if _widget_contains_global(self.color_picker_btn, global_pos):
-            return True
         if self._color_popover_mode == "paper" and _widget_contains_global(self.bg_btn, global_pos):
             return True
         if hasattr(self, "context_tool_dock"):
-            if _widget_contains_global(self.context_tool_dock.active_color_btn, global_pos):
+            dock = self.context_tool_dock
+            if hasattr(dock, "active_color_btn") and _widget_contains_global(
+                dock.active_color_btn, global_pos
+            ):
                 return True
-            if _widget_contains_global(self.context_tool_dock.custom_color_btn, global_pos):
+            if _widget_contains_global(dock.custom_color_btn, global_pos):
                 return True
-        return any(_widget_contains_global(btn, global_pos) for btn in self.color_slot_buttons)
+            if any(_widget_contains_global(btn, global_pos) for btn in dock.color_swatch_btns):
+                return True
+        return False
 
     def eventFilter(self, obj, event) -> bool:
         etype = event.type()
@@ -2090,13 +2052,10 @@ class DrawingView(QWidget):
             self.insert_space_btn,
             self.select_btn,
             self.laser_btn,
-            self.color_picker_btn,
             self.image_btn,
             self.add_page_btn,
             self.bg_btn,
         ):
-            btn.setEnabled(editable)
-        for btn in self.color_slot_buttons:
             btn.setEnabled(editable)
         for btn in self.width_btns.values():
             btn.setEnabled(editable)
@@ -2126,54 +2085,10 @@ class DrawingView(QWidget):
         self.laser_btn.setChecked(self.canvas.tool == TOOL_LASER)
         self._tool_group.setExclusive(True)
 
-        matched_slot: int | None = None
-        if (
-            0 <= self._active_color_slot < len(self._color_slots)
-            and self._color_slots[self._active_color_slot] == self.canvas.color
-        ):
-            matched_slot = self._active_color_slot
-        else:
-            for idx, val in enumerate(self._color_slots):
-                if val == self.canvas.color:
-                    matched_slot = idx
-                    break
-            if matched_slot is None:
-                cur_resolved = self.resolve_palette_color(self.canvas.color).lower()
-                for idx in TOOLBAR_COLOR_SLOT_INDICES:
-                    if idx < len(self._color_slots) and self.resolve_palette_color(self._color_slots[idx]).lower() == cur_resolved:
-                        matched_slot = idx
-                        break
-
-        self._color_group.setExclusive(False)
-        for idx, btn in enumerate(self.color_slot_buttons):
-            btn.setChecked(idx == matched_slot)
-        self._color_group.setExclusive(True)
-
         self._width_group.setExclusive(False)
         self.width_btns["highlighter"].setChecked(is_hl)
         self._width_group.setExclusive(True)
 
-        size_key: str | None = None
-        if is_hl:
-            for k, w in HIGHLIGHTER_SIZE_PRESETS.items():
-                if abs(self.canvas.pen_width - w) < 0.15:
-                    size_key = k
-                    break
-        elif is_chalk:
-            for k, w in CHALK_SIZE_PRESETS.items():
-                if abs(self.canvas.pen_width - w) < 0.15:
-                    size_key = k
-                    break
-        elif is_pen:
-            for k, w in PEN_SIZE_PRESETS.items():
-                if abs(self.canvas.pen_width - w) < 0.15:
-                    size_key = k
-                    break
-
-        self._size_group.setExclusive(False)
-        for k in ("thin", "medium", "thick"):
-            self.width_btns[k].setChecked(k == size_key)
-        self._size_group.setExclusive(True)
         self._refresh_tool_icons()
         self._sync_pen_preset_dock_state()
         self._apply_read_only_toolbar_state()
@@ -2403,17 +2318,12 @@ class DrawingView(QWidget):
         slot_val = self._color_slots[slot_index]
         resolved = self.resolve_palette_color(slot_val)
         icon = _swatch_icon(resolved, self._swatch_border_hex())
-        btn = self.color_slot_buttons[slot_index]
-        btn.setIcon(icon)
-        key_num = slot_index + 1
         color_key = f"draw.color.name.{slot_val}"
         if slot_val in COLOR_LABELS:
             color_label = i18n.tr(color_key)
-            btn.setToolTip(i18n.tr("draw.color.slot", label=color_label, num=key_num))
             sel_tip = i18n.tr("draw.color.apply_selection", label=color_label)
         else:
             hex_upper = slot_val.upper()
-            btn.setToolTip(i18n.tr("draw.color.slot_custom", hex=hex_upper, num=key_num))
             sel_tip = i18n.tr("draw.color.apply_selection", label=hex_upper)
         if hasattr(self, "selection_color_btns") and 0 <= slot_index < len(self.selection_color_btns):
             sel_btn = self.selection_color_btns[slot_index]
@@ -3134,7 +3044,7 @@ class DrawingView(QWidget):
             self.next_page_btn.setEnabled(current < total)
         if hasattr(self, "pdf_nav_drawer"):
             self.pdf_nav_drawer.set_current_page(max(0, current - 1))
-        if hasattr(self, "color_slot_buttons"):
+        if hasattr(self, "context_tool_dock"):
             self._refresh_all_color_slot_buttons()
         self._sync_page_popover_state()
         self._reposition_toolbar()
@@ -4011,10 +3921,6 @@ class DrawingView(QWidget):
         self.selection_flashcard_btn.setIcon(icons.icon("flashcards", strong, size=14))
         self.selection_delete_btn.setIcon(icons.icon("trash", strong, size=14))
         self._refresh_all_color_slot_buttons()
-        self.color_picker_btn.setIcon(_color_wheel_icon(p.border))
-        self.width_btns["thin"].setIcon(_size_dot_icon(strong, 2.0, p.border))
-        self.width_btns["medium"].setIcon(_size_dot_icon(strong, 3.3, p.border))
-        self.width_btns["thick"].setIcon(_size_dot_icon(strong, 4.8, p.border))
         self.pen_preset_dock.apply_theme(p)
         self._sync_pen_preset_dock_state()
         self.context_tool_dock.apply_theme(p)
@@ -4076,11 +3982,6 @@ class DrawingView(QWidget):
         self.select_btn.setToolTip(i18n.tr("draw.tool.select"))
         self.hand_btn.setToolTip(i18n.tr("draw.tool.hand"))
         self.laser_btn.setToolTip(i18n.tr("draw.tool.laser"))
-
-        self.color_picker_btn.setToolTip(i18n.tr("draw.color.picker"))
-        self.width_btns["thin"].setToolTip(i18n.tr("draw.width.thin"))
-        self.width_btns["medium"].setToolTip(i18n.tr("draw.width.medium"))
-        self.width_btns["thick"].setToolTip(i18n.tr("draw.width.thick"))
 
         self.image_btn.setToolTip(i18n.tr("draw.action.insert_image"))
         self.undo_btn.setToolTip(i18n.tr("draw.action.undo"))

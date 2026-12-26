@@ -151,7 +151,7 @@ def _tool_dropdown_icon(icon_name: str, tool_color: str, chevron_color: str) -> 
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    tool_pm = icons.icon(icon_name, tool_color, size=20).pixmap(QSize(20, 20))
+    tool_pm = icons.icon(icon_name, tool_color, size=20).pixmap(QSize(20, 20), 2.0)
     painter.drawPixmap(0, 0, tool_pm)
     chev_pen = QPen(
         QColor(chevron_color),
