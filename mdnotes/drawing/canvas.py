@@ -716,6 +716,7 @@ class DrawingCanvas(QGraphicsView):
                 if (page.type == PAGE_TYPE_PDF or page.grid_spacing is None)
                 else normalize_grid_spacing(page.grid_spacing)
             ),
+            tapes=list(page.tapes),
         )
         pi = self._make_page_item(meta)
         self._scene.addItem(pi)
@@ -1065,6 +1066,7 @@ class DrawingCanvas(QGraphicsView):
             grid_spacing=None if pi.is_pdf else pi.page.grid_spacing,
             strokes=page_strokes,
             images=page_images,
+            tapes=list(pi.page.tapes),
         )
 
     def export_pages(self) -> list[DrawingPage]:
@@ -1105,6 +1107,7 @@ class DrawingCanvas(QGraphicsView):
                 grid_spacing=None if pi.is_pdf else pi.page.grid_spacing,
                 strokes=[],
                 images=page_images,
+                tapes=list(pi.page.tapes),
             )
             out.append((meta, stroke_dicts))
         return out
@@ -1695,6 +1698,7 @@ class DrawingCanvas(QGraphicsView):
                     background_color=self._background_color,
                     strokes=list(doc.strokes),
                     images=list(doc.images),
+                    tapes=list(doc.tapes),
                 )
             ]
             self._mode = (
@@ -1723,6 +1727,7 @@ class DrawingCanvas(QGraphicsView):
                         if (page.type == PAGE_TYPE_PDF or page.grid_spacing is None)
                         else normalize_grid_spacing(page.grid_spacing)
                     ),
+                    tapes=list(page.tapes),
                 )
                 pi = self._make_page_item(meta)
                 self._scene.addItem(pi)

@@ -438,6 +438,103 @@ class DrawingImage:
             raise DrawingFormatError(f"Imagem inválida: {exc}") from exc
 
 
+DEFAULT_TAPE_WIDTH = 22.0
+MIN_TAPE_WIDTH = 8.0
+MAX_TAPE_WIDTH = 120.0
+DEFAULT_TAPE_COLOR = "#d9ccb4"
+TAPE_STYLE_STRIPED = "striped"
+TAPE_STYLE_SOLID = "solid"
+TAPE_STYLES = (TAPE_STYLE_STRIPED, TAPE_STYLE_SOLID)
+
+
+def new_tape_id() -> str:
+    return f"t_{uuid.uuid4().hex[:10]}"
+
+
+def normalize_tape_color(value: object, fallback: str = DEFAULT_TAPE_COLOR) -> str:
+    """Valida cor hexadecimal `#rrggbb` para fita de oclusão, com fallback seguro."""
+    if isinstance(value, str):
+        raw = value.strip().lower()
+        if len(raw) == 7 and raw.startswith("#") and all(c in "0123456789abcdef" for c in raw[1:]):
+            return raw
+    return fallback
+
+
+def normalize_tape_width(value: object, fallback: float = DEFAULT_TAPE_WIDTH) -> float:
+    """Valida e limita a largura da fita de oclusão."""
+    try:
+        w = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(w):
+        return fallback
+    return round(max(MIN_TAPE_WIDTH, min(MAX_TAPE_WIDTH, w)), 2)
+
+
+@dataclass
+class OcclusionTape:
+    """Fita de oclusão estilo Goodnotes para cobrir/revelar conteúdo em PDFs e cadernos."""
+
+    id: str
+    p0: tuple[float, float]
+    p1: tuple[float, float]
+    width: float = DEFAULT_TAPE_WIDTH
+    color: str = DEFAULT_TAPE_COLOR
+    revealed: bool = False
+    style: str = TAPE_STYLE_STRIPED
+
+    def to_dict(self) -> dict:
+        out: dict = {
+            "id": self.id,
+            "p0": [round(float(self.p0[0]), 2), round(float(self.p0[1]), 2)],
+            "p1": [round(float(self.p1[0]), 2), round(float(self.p1[1]), 2)],
+            "width": normalize_tape_width(self.width),
+            "color": normalize_tape_color(self.color),
+            "revealed": bool(self.revealed),
+        }
+        if self.style in TAPE_STYLES and self.style != TAPE_STYLE_STRIPED:
+            out["style"] = self.style
+        return out
+
+    @classmethod
+    def from_dict(cls, data: object) -> "OcclusionTape":
+        if not isinstance(data, dict):
+            raise DrawingFormatError("Fita de oclusão inválida.")
+        try:
+            tid = str(data.get("id") or new_tape_id()).strip() or new_tape_id()
+            raw_p0 = data["p0"]
+            raw_p1 = data["p1"]
+            if (
+                not isinstance(raw_p0, (list, tuple))
+                or not isinstance(raw_p1, (list, tuple))
+                or len(raw_p0) < 2
+                or len(raw_p1) < 2
+            ):
+                raise ValueError("extremidades p0/p1 inválidas")
+            x0, y0 = float(raw_p0[0]), float(raw_p0[1])
+            x1, y1 = float(raw_p1[0]), float(raw_p1[1])
+            if not all(math.isfinite(v) for v in (x0, y0, x1, y1)):
+                raise ValueError("coordenadas não finitas")
+            width = normalize_tape_width(data.get("width", DEFAULT_TAPE_WIDTH))
+            color = normalize_tape_color(data.get("color", DEFAULT_TAPE_COLOR))
+            revealed = bool(data.get("revealed", False))
+            raw_style = str(data.get("style", TAPE_STYLE_STRIPED))
+            style = raw_style if raw_style in TAPE_STYLES else TAPE_STYLE_STRIPED
+            return cls(
+                id=tid,
+                p0=(round(x0, 2), round(y0, 2)),
+                p1=(round(x1, 2), round(y1, 2)),
+                width=width,
+                color=color,
+                revealed=revealed,
+                style=style,
+            )
+        except DrawingFormatError:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DrawingFormatError(f"Fita de oclusão inválida: {exc}") from exc
+
+
 def new_page_id() -> str:
     return f"p_{uuid.uuid4().hex[:10]}"
 
@@ -445,6 +542,7 @@ def new_page_id() -> str:
 def _page_required_height(
     strokes: list[Stroke],
     images: list[DrawingImage],
+    tapes: list[OcclusionTape] | None = None,
     base_height: float = DEFAULT_BLANK_PAGE_HEIGHT,
 ) -> float:
     max_y = 0.0
@@ -454,6 +552,10 @@ def _page_required_height(
                 max_y = y
     for img in images:
         bottom = img.y + img.height
+        if bottom > max_y:
+            max_y = bottom
+    for tp in tapes or ():
+        bottom = max(tp.p0[1], tp.p1[1]) + tp.width * 0.5
         if bottom > max_y:
             max_y = bottom
     return max(base_height, round(max_y + 120.0, 2)) if max_y > base_height - 40.0 else base_height
@@ -474,6 +576,7 @@ class DrawingPage:
     grid_spacing: int | None = None         # opcional por página (somente blank); None herda o espaçamento do caderno
     strokes: list[Stroke] = field(default_factory=list)
     images: list[DrawingImage] = field(default_factory=list)
+    tapes: list[OcclusionTape] = field(default_factory=list)
 
     def to_dict(
         self,
@@ -500,6 +603,8 @@ class DrawingPage:
             out["grid_spacing"] = normalize_grid_spacing(self.grid_spacing)
         if self.images:
             out["images"] = [img.to_dict(base_dir=base_dir) for img in self.images]
+        if self.tapes:
+            out["tapes"] = [t.to_dict() for t in self.tapes]
         return out
 
     @classmethod
@@ -544,6 +649,9 @@ class DrawingPage:
             raw_images = data.get("images", data.get("imagens", []))
             if not isinstance(raw_images, list):
                 raise ValueError("lista de imagens da página inválida")
+            raw_tapes = data.get("tapes", [])
+            if not isinstance(raw_tapes, list):
+                raise ValueError("lista de fitas da página inválida")
 
             return cls(
                 page_id=page_id,
@@ -557,6 +665,7 @@ class DrawingPage:
                 grid_spacing=grid_spacing,
                 strokes=[Stroke.from_dict(item) for item in raw_strokes],
                 images=[DrawingImage.from_dict(item) for item in raw_images],
+                tapes=[OcclusionTape.from_dict(item) for item in raw_tapes],
             )
         except DrawingFormatError:
             raise
@@ -575,6 +684,7 @@ class Drawing:
     grid_spacing: int = DEFAULT_GRID_SPACING
     # Nº de páginas do e-book reflowable (.epub/.fb2) quando o caderno foi criado; None nos demais
     source_page_count: int | None = None
+    tapes: list[OcclusionTape] = field(default_factory=list)
 
 
 def normalize_source_page_count(value: object) -> int | None:
@@ -595,6 +705,7 @@ def dumps_document(
     page_stroke_dicts: list[tuple[dict, ...]] | tuple[tuple[dict, ...], ...] | None = None,
     grid_spacing: int = DEFAULT_GRID_SPACING,
     source_page_count: int | None = None,
+    tapes: list[OcclusionTape] | None = None,
 ) -> str:
     bg = background if background in BACKGROUNDS else DEFAULT_BACKGROUND
     bg_color = normalize_background_color(background_color)
@@ -605,15 +716,17 @@ def dumps_document(
     else:
         st_list = list(strokes or [])
         im_list = list(images or [])
+        tp_list = list(tapes or [])
         page_list = [
             DrawingPage(
                 page_id="page-1",
                 type=PAGE_TYPE_BLANK,
                 width=PAGE_WIDTH,
-                height=_page_required_height(st_list, im_list),
+                height=_page_required_height(st_list, im_list, tp_list),
                 background_color=bg_color,
                 strokes=st_list,
                 images=im_list,
+                tapes=tp_list,
             )
         ]
 
@@ -673,6 +786,7 @@ def loads_document(text: str) -> Drawing:
             doc_mode = MODE_PAGED
         all_strokes = [s for p in pages for s in p.strokes]
         all_images = [img for p in pages for img in p.images]
+        all_tapes = [t for p in pages for t in p.tapes]
         return Drawing(
             strokes=all_strokes,
             background=background,
@@ -682,6 +796,7 @@ def loads_document(text: str) -> Drawing:
             mode=doc_mode,
             grid_spacing=grid_spacing,
             source_page_count=normalize_source_page_count(doc.get("source_page_count")),
+            tapes=all_tapes,
         )
 
     # Migração automática do formato legado v1 (página única com "tracos" e "imagens")
@@ -709,6 +824,7 @@ def loads_document(text: str) -> Drawing:
         pages=[migrated],
         background_color=background_color,
         grid_spacing=grid_spacing,
+        tapes=[],
     )
 
 
