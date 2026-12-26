@@ -235,6 +235,24 @@ class EditorView(QWebEngineView):
                 "delTable": i18n.tr("editor.table.del_table"),
                 "delTableTooltip": i18n.tr("editor.table.del_table_tooltip"),
             },
+            "slash": {
+                item_id: {
+                    "label": i18n.tr(f"editor.slash.{item_id}.label"),
+                    "desc": i18n.tr(f"editor.slash.{item_id}.desc"),
+                }
+                for item_id in (
+                    "h1",
+                    "h2",
+                    "h3",
+                    "bullet",
+                    "ordered",
+                    "task",
+                    "quote",
+                    "code",
+                    "table",
+                    "hr",
+                )
+            },
         }
 
     def retranslate_ui(self) -> None:

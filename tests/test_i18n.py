@@ -107,6 +107,53 @@ class I18nModuleTests(unittest.TestCase):
         finally:
             i18n.set_language(prev_lang)
 
+    def test_editor_slash_command_menu_i18n_and_filtering(self) -> None:
+        from mdnotes.editor import EditorView
+
+        slash_ids = (
+            "h1",
+            "h2",
+            "h3",
+            "bullet",
+            "ordered",
+            "task",
+            "quote",
+            "code",
+            "table",
+            "hr",
+        )
+        pt_leaks = ("Título", "Lista", "Citação", "Bloco", "Tabela", "Divisor", "Cabeçalho")
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            en_slash = EditorView.editor_i18n_payload()["slash"]
+            self.assertEqual(set(en_slash.keys()), set(slash_ids))
+            self.assertEqual(en_slash["h1"]["label"], "Heading 1")
+            self.assertEqual(en_slash["bullet"]["label"], "Bulleted list")
+            self.assertEqual(en_slash["task"]["label"], "Task list")
+            self.assertEqual(en_slash["quote"]["label"], "Quote")
+            self.assertEqual(en_slash["code"]["label"], "Code block")
+            self.assertEqual(en_slash["table"]["label"], "Table")
+            self.assertEqual(en_slash["hr"]["label"], "Divider")
+            for item in en_slash.values():
+                for leak in pt_leaks:
+                    self.assertNotIn(leak, item["label"])
+                    self.assertNotIn(leak, item["desc"])
+
+            i18n.set_language(i18n.LANG_PT_BR)
+            pt_slash = EditorView.editor_i18n_payload()["slash"]
+            self.assertEqual(set(pt_slash.keys()), set(slash_ids))
+            self.assertEqual(pt_slash["h1"]["label"], "Título 1")
+            self.assertEqual(pt_slash["bullet"]["label"], "Lista com marcadores")
+            self.assertEqual(pt_slash["task"]["label"], "Lista de tarefas")
+            self.assertEqual(pt_slash["quote"]["label"], "Citação")
+            self.assertEqual(pt_slash["code"]["label"], "Bloco de código")
+            self.assertEqual(pt_slash["table"]["label"], "Tabela")
+            self.assertEqual(pt_slash["hr"]["label"], "Divisor")
+        finally:
+            i18n.set_language(prev_lang)
+
 
 class I18nSettingsIntegrationTests(unittest.TestCase):
     @classmethod

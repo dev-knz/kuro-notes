@@ -311,49 +311,49 @@ const SLASH_ITEMS = [
   {
     id: 'h1',
     icon: 'H1',
-    label: 'Título 1',
-    desc: 'Cabeçalho principal da seção',
-    keywords: 'h1 titulo 1 heading cabecalho grande',
+    label: 'Heading 1',
+    desc: 'Main section heading',
+    keywords: 'h1 heading 1 title titulo cabecalho large grande',
     run: () => callCommand(wrapInHeadingCommand.key, 1),
   },
   {
     id: 'h2',
     icon: 'H2',
-    label: 'Título 2',
-    desc: 'Subtítulo de tamanho médio',
-    keywords: 'h2 titulo 2 subtitulo medio',
+    label: 'Heading 2',
+    desc: 'Medium section heading',
+    keywords: 'h2 heading 2 title titulo subtitulo medium medio',
     run: () => callCommand(wrapInHeadingCommand.key, 2),
   },
   {
     id: 'h3',
     icon: 'H3',
-    label: 'Título 3',
-    desc: 'Subtítulo compacto',
-    keywords: 'h3 titulo 3 pequeno',
+    label: 'Heading 3',
+    desc: 'Compact subheading',
+    keywords: 'h3 heading 3 title titulo subtitulo small pequeno',
     run: () => callCommand(wrapInHeadingCommand.key, 3),
   },
   {
     id: 'bullet',
     icon: '•',
-    label: 'Lista com marcadores',
-    desc: 'Lista simples com pontos',
-    keywords: 'ul lista marcadores bullet pontos',
+    label: 'Bulleted list',
+    desc: 'Simple bulleted list',
+    keywords: 'ul bullet list lista marcadores pontos',
     run: () => callCommand(wrapInBulletListCommand.key),
   },
   {
     id: 'ordered',
     icon: '1.',
-    label: 'Lista numerada',
-    desc: 'Lista ordenada com números',
-    keywords: 'ol lista numerada ordered numeros',
+    label: 'Numbered list',
+    desc: 'Ordered list with numbers',
+    keywords: 'ol ordered numbered list lista numerada numeros',
     run: () => callCommand(wrapInOrderedListCommand.key),
   },
   {
     id: 'task',
     icon: '☑',
-    label: 'Lista de tarefas',
-    desc: 'Itens com caixinha clicável',
-    keywords: 'todo task tarefa checklist caixa',
+    label: 'Task list',
+    desc: 'Items with clickable checkboxes',
+    keywords: 'todo task checklist checkbox tarefa lista caixa',
     run: (view) => {
       callCommand(wrapInBulletListCommand.key);
       const { state } = view;
@@ -373,33 +373,33 @@ const SLASH_ITEMS = [
   {
     id: 'quote',
     icon: '❝',
-    label: 'Citação',
-    desc: 'Destacar uma frase ou bloco',
-    keywords: 'quote citacao bloco destaque',
+    label: 'Quote',
+    desc: 'Highlight a phrase or block',
+    keywords: 'quote blockquote citacao bloco destaque',
     run: () => callCommand(wrapInBlockquoteCommand.key),
   },
   {
     id: 'code',
     icon: '<>',
-    label: 'Bloco de código',
-    desc: 'Código com realce de sintaxe',
-    keywords: 'code codigo bloco pre python js',
+    label: 'Code block',
+    desc: 'Code with syntax highlighting',
+    keywords: 'code codigo block bloco pre python js',
     run: () => callCommand(createCodeBlockCommand.key),
   },
   {
     id: 'table',
     icon: '⊞',
-    label: 'Tabela',
-    desc: 'Inserir grade 3×3',
-    keywords: 'table tabela grade planilha',
+    label: 'Table',
+    desc: 'Insert a 3×3 grid',
+    keywords: 'table tabela grid grade spreadsheet planilha',
     run: () => callCommand(insertTableCommand.key, { row: 3, col: 3 }),
   },
   {
     id: 'hr',
     icon: '―',
-    label: 'Divisor',
-    desc: 'Separador horizontal entre blocos',
-    keywords: 'hr divisor linha separador',
+    label: 'Divider',
+    desc: 'Horizontal separator between blocks',
+    keywords: 'hr divider divisor line linha separator separador',
     run: () => callCommand(insertHrCommand.key),
   },
 ];
@@ -498,7 +498,8 @@ function checkSlashState(view) {
     (it) =>
       !query ||
       it.label.toLowerCase().includes(query) ||
-      it.keywords.includes(query),
+      it.desc.toLowerCase().includes(query) ||
+      it.keywords.toLowerCase().includes(query),
   );
   if (filtered.length === 0) {
     hideSlashMenu();
@@ -2056,9 +2057,9 @@ window.editorAPI = {
     if (strings.lang) {
       document.documentElement.lang = String(strings.lang);
     }
-    if (typeof strings.placeholder === 'string') {
-      editorEl.style.setProperty('--editor-placeholder', JSON.stringify(strings.placeholder));
-      editorEl.dataset.placeholder = strings.placeholder;
+    if (typeof strings.placeholder === 'string' && root) {
+      root.style.setProperty('--editor-placeholder', JSON.stringify(strings.placeholder));
+      root.dataset.placeholder = strings.placeholder;
     }
     if (typeof strings.sourcePlaceholder === 'string' && sourceEditor) {
       sourceEditor.placeholder = strings.sourcePlaceholder;
@@ -2127,6 +2128,21 @@ window.editorAPI = {
       setBtn('del-col', tt.delCol, tt.delColTooltip);
       setBtn('del-table', tt.delTable, tt.delTableTooltip);
     }
+    if (strings.slash && typeof strings.slash === 'object') {
+      SLASH_ITEMS.forEach((item) => {
+        const localized = strings.slash[item.id];
+        if (!localized || typeof localized !== 'object') return;
+        if (typeof localized.label === 'string') item.label = localized.label;
+        if (typeof localized.desc === 'string') item.desc = localized.desc;
+      });
+      if (slashState.open && slashState.view) {
+        renderSlashMenu(slashState.view.coordsAtPos(slashState.from));
+      }
+    }
+  },
+
+  getSlashItems() {
+    return SLASH_ITEMS.map(({ id, label, desc, keywords }) => ({ id, label, desc, keywords }));
   },
 };
 
