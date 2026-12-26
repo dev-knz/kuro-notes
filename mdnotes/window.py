@@ -39,7 +39,12 @@ from PySide6.QtWidgets import (
 
 from . import __app_name__, i18n, icons, storage, theme
 from .calendar_view import CalendarView
-from .command_bar import CommandBar, QuickSwitcherPopup, build_open_docs_menu
+from .command_bar import (
+    CommandBar,
+    PaletteCommand,
+    QuickSwitcherPopup,
+    build_open_docs_menu,
+)
 from .drawing.view import VIEW_STATE_PREFIX, DrawingView
 from .drawing_model import DrawingFormatError, resolve_portable_path
 from .editor import EditorView
@@ -619,6 +624,7 @@ class MainWindow(QMainWindow):
         sc(QKeySequence.StandardKey.Find, self.open_find_bar)
         sc("Ctrl+Shift+F", self._on_create_flashcard_shortcut)
         sc("Ctrl+P", self.focus_sidebar_search)
+        sc("Ctrl+Shift+P", self.open_command_palette)
         sc("Ctrl+1", lambda: self.set_active_tab(TAB_NOTES))
         sc("Ctrl+2", lambda: self.set_active_tab(TAB_CALENDAR))
         sc("Ctrl+3", lambda: self.set_active_tab(TAB_FLASHCARDS))
@@ -1683,12 +1689,154 @@ class MainWindow(QMainWindow):
     def focus_sidebar_search(self) -> None:
         self.open_quick_switcher()
 
-    def open_quick_switcher(self) -> None:
+    def open_command_palette(self) -> None:
+        self.open_quick_switcher(initial_query=">")
+
+    def _build_palette_commands(self) -> list[PaletteCommand]:
+        cmds: list[PaletteCommand] = [
+            PaletteCommand(
+                command_id="theme.toggle",
+                title=i18n.tr("cmd.theme_toggle"),
+                callback=self.toggle_theme,
+                keywords=("theme", "tema", "dark", "light", "escuro", "claro", "appearance"),
+                shortcut="Ctrl+Shift+L",
+                icon_name="sun" if theme.is_dark_theme(theme.palette(self.theme_name)) else "moon",
+            ),
+            PaletteCommand(
+                command_id="theme.light",
+                title=i18n.tr("cmd.theme_light"),
+                callback=lambda: self.set_theme(theme.LIGHT),
+                keywords=("theme", "tema", "light", "claro", "cream"),
+                icon_name="sun",
+            ),
+            PaletteCommand(
+                command_id="theme.dark",
+                title=i18n.tr("cmd.theme_dark"),
+                callback=lambda: self.set_theme(theme.DARK),
+                keywords=("theme", "tema", "dark", "escuro", "night"),
+                icon_name="moon",
+            ),
+            PaletteCommand(
+                command_id="theme.blue",
+                title=i18n.tr("cmd.theme_blue"),
+                callback=lambda: self.set_theme(theme.BLUE),
+                keywords=("theme", "tema", "blue", "slate", "azul", "ardosia", "ardósia"),
+                icon_name="moon",
+            ),
+            PaletteCommand(
+                command_id="settings.open",
+                title=i18n.tr("cmd.open_settings"),
+                callback=self.open_settings,
+                keywords=("settings", "preferences", "config", "configuracoes", "configurações"),
+                shortcut="Ctrl+,",
+                icon_name="settings",
+            ),
+            PaletteCommand(
+                command_id="language.en",
+                title=i18n.tr("cmd.lang_en"),
+                callback=lambda: self.set_language(i18n.LANG_EN),
+                keywords=("language", "idioma", "english", "ingles", "inglês", "en"),
+                icon_name="terminal",
+            ),
+            PaletteCommand(
+                command_id="language.pt_br",
+                title=i18n.tr("cmd.lang_pt_br"),
+                callback=lambda: self.set_language(i18n.LANG_PT_BR),
+                keywords=("language", "idioma", "portuguese", "portugues", "português", "pt"),
+                icon_name="terminal",
+            ),
+            PaletteCommand(
+                command_id="file.new_note",
+                title=i18n.tr("cmd.new_note"),
+                callback=self.new_note,
+                keywords=("new", "note", "nova", "nota", "markdown", "create"),
+                shortcut="Ctrl+N",
+                icon_name="file",
+            ),
+            PaletteCommand(
+                command_id="file.new_drawing",
+                title=i18n.tr("cmd.new_drawing"),
+                callback=self.new_drawing,
+                keywords=("new", "drawing", "novo", "desenho", "caderno", "taedraw"),
+                shortcut="Ctrl+Shift+D",
+                icon_name="pen",
+            ),
+            PaletteCommand(
+                command_id="file.new_infinite",
+                title=i18n.tr("cmd.new_infinite"),
+                callback=self.new_infinite_drawing,
+                keywords=("new", "infinite", "canvas", "quadro", "infinito", "whiteboard"),
+                icon_name="infinity",
+            ),
+            PaletteCommand(
+                command_id="view.toggle_sidebar",
+                title=i18n.tr("cmd.toggle_sidebar"),
+                callback=self.toggle_sidebar,
+                keywords=("sidebar", "left", "barra", "lateral", "esquerda", "toggle"),
+                shortcut="Ctrl+Shift+B",
+                icon_name="sidebar",
+            ),
+            PaletteCommand(
+                command_id="view.toggle_right_sidebar",
+                title=i18n.tr("cmd.toggle_right_sidebar"),
+                callback=self.toggle_right_sidebar,
+                keywords=("sidebar", "right", "pomodoro", "tasks", "tarefas", "calculadora", "direita"),
+                shortcut="Ctrl+Shift+R",
+                icon_name="sidebar_right",
+            ),
+            PaletteCommand(
+                command_id="view.toggle_focus_mode",
+                title=i18n.tr("cmd.toggle_focus_mode"),
+                callback=self.toggle_focus_mode,
+                keywords=("focus", "foco", "fullscreen", "zen", "tela cheia"),
+                shortcut="F11",
+                icon_name="maximize",
+            ),
+            PaletteCommand(
+                command_id="nav.notes",
+                title=i18n.tr("cmd.tab_notes"),
+                callback=lambda: self.set_active_tab(TAB_NOTES),
+                keywords=("notes", "notas", "tab", "aba"),
+                shortcut="Ctrl+1",
+                icon_name="file",
+            ),
+            PaletteCommand(
+                command_id="nav.calendar",
+                title=i18n.tr("cmd.tab_calendar"),
+                callback=lambda: self.set_active_tab(TAB_CALENDAR),
+                keywords=("calendar", "calendario", "calendário", "agenda", "tab"),
+                shortcut="Ctrl+2",
+                icon_name="calendar",
+            ),
+            PaletteCommand(
+                command_id="nav.flashcards",
+                title=i18n.tr("cmd.tab_flashcards"),
+                callback=lambda: self.set_active_tab(TAB_FLASHCARDS),
+                keywords=("flashcards", "cards", "revisao", "revisão", "tab"),
+                shortcut="Ctrl+3",
+                icon_name="flashcards",
+            ),
+        ]
+        if self.active_pane.current is not None:
+            cmds.append(
+                PaletteCommand(
+                    command_id="export.pdf",
+                    title=i18n.tr("cmd.export_pdf"),
+                    callback=self.export_pdf,
+                    keywords=("export", "exportar", "pdf", "download", "baixar"),
+                    icon_name="download",
+                )
+            )
+        return cmds
+
+    def open_quick_switcher(self, *, initial_query: str = "") -> None:
         p = theme.palette(self.theme_name)
         self.quick_switcher.open_for_workspace(
             self.folder,
             open_docs=self._active_open_docs(),
             palette=p,
+            commands=self._build_palette_commands(),
+            initial_query=initial_query,
         )
         win_top_left = self.mapToGlobal(QPoint(0, 0))
         x = win_top_left.x() + (self.width() - self.quick_switcher.width()) // 2

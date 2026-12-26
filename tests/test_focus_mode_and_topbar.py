@@ -465,6 +465,115 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         self.assertNotEqual(md_label, draw_label)
         self.assertNotIn(".md", unique_label)
 
+    def test_quick_switcher_command_palette_mode_and_ctrl_shift_p(self) -> None:
+        from mdnotes.command_bar import _COMMAND_ROLE, _HEADER_ROLE, _PATH_ROLE
+
+        workspace = self.root / "ws_palette"
+        workspace.mkdir()
+        note_path = storage.create_note(workspace, "dark_notes")
+
+        win = self._make_window(workspace)
+        win.set_theme(theme.LIGHT)
+        self.app.processEvents()
+
+        # 1. Atalho Ctrl+Shift+P registrado e abre popup já preenchido com '>'
+        shortcuts = [
+            sc.key().toString()
+            for sc in win.findChildren(QShortcut)
+            if sc.key() == QKeySequence("Ctrl+Shift+P")
+        ]
+        self.assertTrue(shortcuts)
+
+        win.open_command_palette()
+        self.app.processEvents()
+        self.assertTrue(win.quick_switcher.isVisible())
+        self.assertEqual(win.quick_switcher.search_input.text(), ">")
+        self.assertTrue(win.quick_switcher.footer_hint_label.isHidden())
+        self.assertGreaterEqual(win.quick_switcher.results_list.count(), 10)
+        # Todos os itens em modo '>' são comandos (nenhum arquivo misturado)
+        for i in range(win.quick_switcher.results_list.count()):
+            it = win.quick_switcher.results_list.item(i)
+            self.assertIsNotNone(it.data(_COMMAND_ROLE))
+            self.assertIsNone(it.data(_PATH_ROLE))
+
+        # 2. Filtra '> dark' e executa troca de tema para DARK
+        win.quick_switcher.search_input.setText("> dark")
+        self.app.processEvents()
+        self.assertGreaterEqual(win.quick_switcher.results_list.count(), 1)
+        dark_item = next(
+            win.quick_switcher.results_list.item(i)
+            for i in range(win.quick_switcher.results_list.count())
+            if win.quick_switcher.results_list.item(i).data(_COMMAND_ROLE).command_id == "theme.dark"
+        )
+        win.quick_switcher._activate_item(dark_item)
+        self.app.processEvents()
+        self.assertEqual(win.theme_name, theme.DARK)
+
+        # 3. Filtra '> config' e abre Configurações
+        win.open_command_palette()
+        win.quick_switcher.search_input.setText("> config")
+        self.app.processEvents()
+        self.assertGreaterEqual(win.quick_switcher.results_list.count(), 1)
+        win.quick_switcher._activate_item(win.quick_switcher.results_list.currentItem())
+        self.app.processEvents()
+        self.assertIsNotNone(getattr(win, "_settings_overlay", None))
+        self.assertTrue(win._settings_overlay.isVisible())
+        win._settings_overlay.close()
+        self.app.processEvents()
+
+        # 4. Modo normal (Ctrl+P) com busca vazia exibe dica '> for commands' / '> para comandos'
+        win.open_quick_switcher()
+        self.app.processEvents()
+        self.assertFalse(win.quick_switcher.footer_hint_label.isHidden())
+        self.assertEqual(
+            win.quick_switcher.footer_hint_label.text(),
+            i18n.tr("topbar.quick_switcher_commands_hint"),
+        )
+
+        # 5. Sem '>', buscar 'dark' mostra o arquivo dark_notes + seção Comandos abaixo
+        win.quick_switcher.search_input.setText("dark")
+        self.app.processEvents()
+        items = [
+            win.quick_switcher.results_list.item(i)
+            for i in range(win.quick_switcher.results_list.count())
+        ]
+        file_paths = [Path(it.data(_PATH_ROLE)).resolve() for it in items if it.data(_PATH_ROLE)]
+        has_header = any(bool(it.data(_HEADER_ROLE)) for it in items)
+        has_cmd = any(it.data(_COMMAND_ROLE) is not None for it in items)
+        self.assertIn(note_path.resolve(), file_paths)
+        self.assertTrue(has_header)
+        self.assertTrue(has_cmd)
+        win.quick_switcher.close()
+
+        # 6. Paridade i18n en / pt_BR para todas as chaves de comandos
+        cmd_keys = (
+            "topbar.quick_switcher_commands_header",
+            "topbar.quick_switcher_commands_hint",
+            "topbar.quick_switcher_commands_empty",
+            "cmd.theme_toggle",
+            "cmd.theme_light",
+            "cmd.theme_dark",
+            "cmd.theme_blue",
+            "cmd.open_settings",
+            "cmd.lang_en",
+            "cmd.lang_pt_br",
+            "cmd.new_note",
+            "cmd.new_drawing",
+            "cmd.new_infinite",
+            "cmd.toggle_sidebar",
+            "cmd.toggle_right_sidebar",
+            "cmd.toggle_focus_mode",
+            "cmd.tab_notes",
+            "cmd.tab_calendar",
+            "cmd.tab_flashcards",
+            "cmd.export_pdf",
+        )
+        for key in cmd_keys:
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_EN])
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_PT_BR])
+            self.assertTrue(i18n.TRANSLATIONS[i18n.LANG_EN][key].strip())
+            self.assertTrue(i18n.TRANSLATIONS[i18n.LANG_PT_BR][key].strip())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -646,6 +646,13 @@ QListWidget#QuickSwitcherList::item:selected, QListWidget#QuickSwitcherList::ite
     background: {p.hover};
     color: {p.text_strong};
 }}
+QLabel#QuickSwitcherFooterHint {{
+    background: transparent;
+    color: {'rgba(190, 216, 248, 0.50)' if is_blue else ('rgba(255, 255, 255, 0.36)' if is_dark else 'rgba(28, 28, 26, 0.42)')};
+    font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
+    font-size: 11px;
+    padding: 5px 14px 6px 14px;
+}}
 QListWidget#QuickSwitcherList QScrollBar:vertical {{
     background: transparent;
     width: 4px;

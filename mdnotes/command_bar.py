@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import html
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -20,6 +21,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSizePolicy,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -30,6 +33,21 @@ from . import i18n, icons, storage
 from .theme import Palette
 
 _PATH_ROLE = Qt.ItemDataRole.UserRole
+_COMMAND_ROLE = Qt.ItemDataRole.UserRole + 1
+_SHORTCUT_ROLE = Qt.ItemDataRole.UserRole + 2
+_HEADER_ROLE = Qt.ItemDataRole.UserRole + 3
+
+
+@dataclass(frozen=True)
+class PaletteCommand:
+    """Ação executável pelo teclado no modo Command Palette (`>`) do Quick Switcher."""
+
+    command_id: str
+    title: str
+    callback: Callable[[], None]
+    keywords: tuple[str, ...] = ()
+    shortcut: str = ""
+    icon_name: str = "terminal"
 
 
 class _CommandBarMainButton(QPushButton):
@@ -286,10 +304,67 @@ def build_open_docs_menu(
     return menu
 
 
+class _QuickSwitcherItemDelegate(QStyledItemDelegate):
+    """Renderiza itens do Quick Switcher com atalhos alinhados à direita em Iosevka e cabeçalhos de seção."""
+
+    def __init__(self, popup: "QuickSwitcherPopup") -> None:
+        super().__init__(popup)
+        self._popup = popup
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        if index.data(_HEADER_ROLE):
+            painter.save()
+            font = QFont()
+            font.setFamilies(["Iosevka Nerd Font", "Iosevka", "JetBrains Mono", "monospace"])
+            font.setPixelSize(10)
+            font.setWeight(QFont.Weight.DemiBold)
+            painter.setFont(font)
+            p = self._popup._palette
+            color = QColor(p.muted if p else "#787772")
+            color.setAlpha(185)
+            painter.setPen(color)
+            text_rect = option.rect.adjusted(10, 4, -10, -2)
+            painter.drawText(
+                text_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                str(index.data(Qt.ItemDataRole.DisplayRole) or "").upper(),
+            )
+            painter.restore()
+            return
+
+        super().paint(painter, option, index)
+
+        shortcut = index.data(_SHORTCUT_ROLE)
+        if shortcut:
+            painter.save()
+            font = QFont()
+            font.setFamilies(["Iosevka Nerd Font", "Iosevka", "JetBrains Mono", "monospace"])
+            font.setPixelSize(11)
+            painter.setFont(font)
+            p = self._popup._palette
+            color = QColor(p.muted if p else "#787772")
+            color.setAlpha(180)
+            painter.setPen(color)
+            hint_rect = option.rect.adjusted(10, 0, -12, 0)
+            painter.drawText(
+                hint_rect,
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                str(shortcut),
+            )
+            painter.restore()
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
+        base = super().sizeHint(option, index)
+        if index.data(_HEADER_ROLE):
+            return QSize(base.width(), 24)
+        return base
+
+
 class QuickSwitcherPopup(QDialog):
-    """Overlay central leve estilo Raycast (Ctrl+P / clique na CommandBar)."""
+    """Overlay central leve estilo Raycast (Ctrl+P para arquivos, `>` / Ctrl+Shift+P para comandos)."""
 
     documentSelected = Signal(Path)
+    commandExecuted = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -297,11 +372,12 @@ class QuickSwitcherPopup(QDialog):
         self.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedWidth(484)
-        self.setMaximumHeight(410)
+        self.setMaximumHeight(426)
 
         self._workspace: Path | None = None
         self._open_docs: list[Path] = []
         self._all_docs: list[Path] = []
+        self._commands: list[PaletteCommand] = []
         self._palette: Palette | None = None
 
         self.card = QFrame(self)
@@ -337,6 +413,7 @@ class QuickSwitcherPopup(QDialog):
         self.results_list = QListWidget(self.card)
         self.results_list.setObjectName("QuickSwitcherList")
         self.results_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.results_list.setItemDelegate(_QuickSwitcherItemDelegate(self))
         self.results_list.itemActivated.connect(self._activate_item)
         self.results_list.itemClicked.connect(self._activate_item)
 
@@ -351,12 +428,25 @@ class QuickSwitcherPopup(QDialog):
         list_wrap.addWidget(self.empty_label)
         list_wrap.addWidget(self.results_list, 1)
 
+        self.footer_divider = QFrame(self.card)
+        self.footer_divider.setObjectName("QuickSwitcherDivider")
+        self.footer_divider.setFrameShape(QFrame.Shape.NoFrame)
+        self.footer_divider.setFixedHeight(1)
+
+        self.footer_hint_label = QLabel("", self.card)
+        self.footer_hint_label.setObjectName("QuickSwitcherFooterHint")
+        self.footer_hint_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+
         card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(0, 0, 0, 0)
         card_layout.setSpacing(0)
         card_layout.addLayout(search_row)
         card_layout.addWidget(self.divider)
         card_layout.addLayout(list_wrap, 1)
+        card_layout.addWidget(self.footer_divider)
+        card_layout.addWidget(self.footer_hint_label)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(12, 8, 12, 16)
@@ -371,26 +461,29 @@ class QuickSwitcherPopup(QDialog):
         *,
         open_docs: list[Path] | None = None,
         palette: Palette | None = None,
+        commands: list[PaletteCommand] | None = None,
+        initial_query: str = "",
     ) -> None:
         self._workspace = workspace
         self._open_docs = list(open_docs or [])
+        self._commands = list(commands or [])
         self._palette = palette
-        icon_color = palette.muted if palette else "#686762"
-        self._search_icon.setPixmap(icons.icon("search", icon_color, size=15).pixmap(QSize(15, 15)))
         if workspace is not None and workspace.is_dir():
             self._all_docs = storage.list_notes(workspace, recursive=True, sort_by="recent")
         else:
             self._all_docs = list(self._open_docs)
         self.retranslate_ui()
         self.search_input.blockSignals(True)
-        self.search_input.clear()
+        self.search_input.setText(initial_query)
+        self.search_input.setCursorPosition(len(initial_query))
         self.search_input.blockSignals(False)
-        self._refresh_results("")
+        self._refresh_results(initial_query)
         self.search_input.setFocus()
 
     def retranslate_ui(self) -> None:
         self.search_input.setPlaceholderText(i18n.tr("topbar.quick_switcher_placeholder"))
         self.empty_label.setText(i18n.tr("topbar.quick_switcher_empty"))
+        self.footer_hint_label.setText(i18n.tr("topbar.quick_switcher_commands_hint"))
 
     @staticmethod
     def _dedup_paths(paths: list[Path]) -> list[Path]:
@@ -406,66 +499,155 @@ class QuickSwitcherPopup(QDialog):
                 unique.append(p)
         return unique
 
+    def _filter_commands(self, query: str) -> list[PaletteCommand]:
+        if not self._commands:
+            return []
+        tokens = [t for t in query.casefold().split() if t]
+        if not tokens:
+            return list(self._commands)
+        matched: list[PaletteCommand] = []
+        for cmd in self._commands:
+            haystack = " ".join(
+                (cmd.title, *cmd.keywords, cmd.shortcut, cmd.command_id)
+            ).casefold()
+            if all(tok in haystack for tok in tokens):
+                matched.append(cmd)
+        return matched
+
+    def _add_command_item(self, cmd: PaletteCommand, icon_color: str) -> None:
+        icon_name = cmd.icon_name or "terminal"
+        item = QListWidgetItem(icons.icon(icon_name, icon_color, size=14), cmd.title)
+        item.setData(_COMMAND_ROLE, cmd)
+        if cmd.shortcut:
+            item.setData(_SHORTCUT_ROLE, cmd.shortcut)
+        item.setToolTip(f"{cmd.title} ({cmd.shortcut})" if cmd.shortcut else cmd.title)
+        self.results_list.addItem(item)
+
+    def _add_section_header(self, title: str) -> None:
+        header = QListWidgetItem(title)
+        header.setData(_HEADER_ROLE, True)
+        header.setFlags(Qt.ItemFlag.NoItemFlags)
+        self.results_list.addItem(header)
+
+    def _first_selectable_row(self) -> int:
+        for row in range(self.results_list.count()):
+            item = self.results_list.item(row)
+            if item is not None and not item.data(_HEADER_ROLE):
+                return row
+        return -1
+
+    def _step_selection(self, delta: int) -> None:
+        count = self.results_list.count()
+        if count <= 0:
+            return
+        row = self.results_list.currentRow()
+        for _ in range(count):
+            nxt = row + delta
+            if nxt < 0 or nxt >= count:
+                return
+            row = nxt
+            item = self.results_list.item(row)
+            if item is not None and not item.data(_HEADER_ROLE):
+                self.results_list.setCurrentRow(row)
+                return
+
     def _refresh_results(self, query: str) -> None:
-        q = (query or "").strip()
-        if q and self._workspace is not None and self._workspace.is_dir():
-            raw_matches = sorted(
-                storage.search_notes(self._workspace, q),
-                key=lambda p: p.stem.lower(),
+        raw_q = query or ""
+        q = raw_q.strip()
+        icon_color = self._palette.muted if self._palette else "#686762"
+        is_command_mode = q.startswith(">")
+
+        self._search_icon.setPixmap(
+            icons.icon("terminal" if is_command_mode else "search", icon_color, size=15).pixmap(
+                QSize(15, 15)
             )
-        elif q:
-            q_low = q.lower()
-            raw_matches = [p for p in self._all_docs if q_low in p.stem.lower()]
-        else:
-            raw_matches = list(self._open_docs) + list(self._all_docs)
-
-        matches = self._dedup_paths(raw_matches)[:30]
-
-        # Detecta colisões de mesmo (stem, pasta) entre extensões diferentes (ex.: .md vs .taedraw)
-        entries: list[tuple[Path, str]] = []
-        key_counts: dict[tuple[str, str], int] = {}
-        for doc_path in matches:
-            rel_dir = ""
-            if self._workspace is not None:
-                try:
-                    rel = doc_path.resolve().relative_to(self._workspace.resolve())
-                    if len(rel.parts) > 1:
-                        rel_dir = " / ".join(rel.parts[:-1])
-                except ValueError:
-                    pass
-            key = (doc_path.stem.lower(), rel_dir.lower())
-            key_counts[key] = key_counts.get(key, 0) + 1
-            entries.append((doc_path, rel_dir))
+        )
 
         self.results_list.clear()
-        icon_color = self._palette.muted if self._palette else "#686762"
-        for doc_path, rel_dir in entries:
-            key = (doc_path.stem.lower(), rel_dir.lower())
-            is_ambiguous = key_counts.get(key, 0) > 1
-            parts = [doc_path.stem]
-            if rel_dir:
-                parts.append(rel_dir)
-            if is_ambiguous and doc_path.suffix:
-                parts.append(doc_path.suffix.lower())
-            label = "   ·   ".join(parts)
-            icon_name = (
-                "file_pdf"
-                if storage.is_pdf(doc_path)
-                else ("pen" if storage.is_drawing(doc_path) else "file")
-            )
-            item = QListWidgetItem(icons.icon(icon_name, icon_color, size=14), label)
-            item.setData(_PATH_ROLE, str(doc_path))
-            item.setToolTip(str(doc_path))
-            self.results_list.addItem(item)
 
-        has_items = self.results_list.count() > 0
+        if is_command_mode:
+            cmd_query = q[1:].strip()
+            for cmd in self._filter_commands(cmd_query):
+                self._add_command_item(cmd, icon_color)
+            self.empty_label.setText(i18n.tr("topbar.quick_switcher_commands_empty"))
+            self.footer_divider.hide()
+            self.footer_hint_label.hide()
+        else:
+            if q and self._workspace is not None and self._workspace.is_dir():
+                raw_matches = sorted(
+                    storage.search_notes(self._workspace, q),
+                    key=lambda p: p.stem.lower(),
+                )
+            elif q:
+                q_low = q.lower()
+                raw_matches = [p for p in self._all_docs if q_low in p.stem.lower()]
+            else:
+                raw_matches = list(self._open_docs) + list(self._all_docs)
+
+            matches = self._dedup_paths(raw_matches)[:30]
+
+            # Detecta colisões de mesmo (stem, pasta) entre extensões diferentes (ex.: .md vs .taedraw)
+            entries: list[tuple[Path, str]] = []
+            key_counts: dict[tuple[str, str], int] = {}
+            for doc_path in matches:
+                rel_dir = ""
+                if self._workspace is not None:
+                    try:
+                        rel = doc_path.resolve().relative_to(self._workspace.resolve())
+                        if len(rel.parts) > 1:
+                            rel_dir = " / ".join(rel.parts[:-1])
+                    except ValueError:
+                        pass
+                key = (doc_path.stem.lower(), rel_dir.lower())
+                key_counts[key] = key_counts.get(key, 0) + 1
+                entries.append((doc_path, rel_dir))
+
+            for doc_path, rel_dir in entries:
+                key = (doc_path.stem.lower(), rel_dir.lower())
+                is_ambiguous = key_counts.get(key, 0) > 1
+                parts = [doc_path.stem]
+                if rel_dir:
+                    parts.append(rel_dir)
+                if is_ambiguous and doc_path.suffix:
+                    parts.append(doc_path.suffix.lower())
+                label = "   ·   ".join(parts)
+                icon_name = (
+                    "file_pdf"
+                    if storage.is_pdf(doc_path)
+                    else ("pen" if storage.is_drawing(doc_path) else "file")
+                )
+                item = QListWidgetItem(icons.icon(icon_name, icon_color, size=14), label)
+                item.setData(_PATH_ROLE, str(doc_path))
+                item.setToolTip(str(doc_path))
+                self.results_list.addItem(item)
+
+            if q:
+                cmd_matches = self._filter_commands(q)[:6]
+                if cmd_matches:
+                    self._add_section_header(i18n.tr("topbar.quick_switcher_commands_header"))
+                    for cmd in cmd_matches:
+                        self._add_command_item(cmd, icon_color)
+
+            self.empty_label.setText(i18n.tr("topbar.quick_switcher_empty"))
+            show_footer = (not q) and bool(self._commands)
+            self.footer_divider.setVisible(show_footer)
+            self.footer_hint_label.setVisible(show_footer)
+
+        first_row = self._first_selectable_row()
+        has_items = first_row >= 0
         self.results_list.setVisible(has_items)
         self.empty_label.setVisible(not has_items)
         if has_items:
-            self.results_list.setCurrentRow(0)
+            self.results_list.setCurrentRow(first_row)
 
     def _activate_item(self, item: QListWidgetItem | None) -> None:
-        if item is None:
+        if item is None or item.data(_HEADER_ROLE):
+            return
+        cmd = item.data(_COMMAND_ROLE)
+        if isinstance(cmd, PaletteCommand):
+            self.accept()
+            cmd.callback()
+            self.commandExecuted.emit(cmd.command_id)
             return
         raw = item.data(_PATH_ROLE)
         if raw:
@@ -481,12 +663,10 @@ class QuickSwitcherPopup(QDialog):
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 self._activate_item(self.results_list.currentItem())
                 return True
-            if key == Qt.Key.Key_Down and self.results_list.count() > 0:
-                nxt = min(self.results_list.count() - 1, self.results_list.currentRow() + 1)
-                self.results_list.setCurrentRow(nxt)
+            if key == Qt.Key.Key_Down:
+                self._step_selection(1)
                 return True
-            if key == Qt.Key.Key_Up and self.results_list.count() > 0:
-                prv = max(0, self.results_list.currentRow() - 1)
-                self.results_list.setCurrentRow(prv)
+            if key == Qt.Key.Key_Up:
+                self._step_selection(-1)
                 return True
         return super().eventFilter(obj, event)
