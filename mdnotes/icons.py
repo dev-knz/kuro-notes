@@ -138,6 +138,25 @@ _PATHS: dict[str, str] = {
         '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>'
         '<path d="M22 21H7"/><path d="m5 11 9 9"/>'
     ),
+    "shapes": (
+        '<circle cx="9.2" cy="9.2" r="6.2"/>'
+        '<rect x="10.2" y="10.2" width="11.2" height="11.2" rx="1.6"/>'
+    ),
+    "shape_arrow_ortho": (
+        '<circle cx="4.6" cy="5.8" r="2.1"/>'
+        '<path d="M6.7 5.8h5.3v12.4h7.4"/>'
+        '<path d="m16.4 15.2 3.2 3-3.2 3"/>'
+    ),
+    "shape_arrow_curve": (
+        '<circle cx="4.6" cy="18.2" r="2.1"/>'
+        '<path d="M6.7 18.2c5.5 0 4.5-12.4 12.7-12.4"/>'
+        '<path d="m16.4 2.8 3.2 3-3.2 3"/>'
+    ),
+    "shape_rect": '<rect x="3" y="4.5" width="18" height="15" rx="0.8"/>',
+    "shape_ellipse": '<circle cx="12" cy="12" r="8.8"/>',
+    "shape_triangle": '<path d="M12 3.4 21 19.8H3Z"/>',
+    "shape_diamond": '<path d="M12 2.8 21.2 12 12 21.2 2.8 12Z"/>',
+    "shape_rounded_rect": '<rect x="3" y="4.5" width="18" height="15" rx="4.5"/>',
     "undo": '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
     "redo": '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>',
     "grid": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',

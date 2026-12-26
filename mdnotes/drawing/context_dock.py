@@ -26,11 +26,49 @@ from PySide6.QtWidgets import (
 
 from .. import i18n, icons
 from ..theme import BLUE, DARK, Palette
+from .shapes import (
+    SHAPE_ARROW_CURVE,
+    SHAPE_ARROW_ORTHO,
+    SHAPE_AUTO,
+    SHAPE_DIAMOND,
+    SHAPE_ELLIPSE,
+    SHAPE_RECT,
+    SHAPE_ROUNDED_RECT,
+    SHAPE_TRIANGLE,
+)
 
 CONTEXT_DOCK_WIDTH = 46
 CONTEXT_DOCK_RIGHT_MARGIN = 14
 ERASER_SIZE_ORDER: tuple[str, ...] = ("small", "medium", "large")
 WIDTH_PRESET_ORDER: tuple[str, ...] = ("thin", "medium", "thick")
+SHAPE_CONNECTOR_ORDER: tuple[str, ...] = (SHAPE_AUTO, SHAPE_ARROW_ORTHO, SHAPE_ARROW_CURVE)
+SHAPE_PRIMITIVE_ORDER: tuple[str, ...] = (
+    SHAPE_RECT,
+    SHAPE_ELLIPSE,
+    SHAPE_TRIANGLE,
+    SHAPE_DIAMOND,
+    SHAPE_ROUNDED_RECT,
+)
+SHAPE_ICON_NAMES: dict[str, str] = {
+    SHAPE_AUTO: "shapes",
+    SHAPE_ARROW_ORTHO: "shape_arrow_ortho",
+    SHAPE_ARROW_CURVE: "shape_arrow_curve",
+    SHAPE_RECT: "shape_rect",
+    SHAPE_ELLIPSE: "shape_ellipse",
+    SHAPE_TRIANGLE: "shape_triangle",
+    SHAPE_DIAMOND: "shape_diamond",
+    SHAPE_ROUNDED_RECT: "shape_rounded_rect",
+}
+SHAPE_I18N_KEYS: dict[str, str] = {
+    SHAPE_AUTO: "draw.shape.auto",
+    SHAPE_ARROW_ORTHO: "draw.shape.arrow_ortho",
+    SHAPE_ARROW_CURVE: "draw.shape.arrow_curve",
+    SHAPE_RECT: "draw.shape.rect",
+    SHAPE_ELLIPSE: "draw.shape.ellipse",
+    SHAPE_TRIANGLE: "draw.shape.triangle",
+    SHAPE_DIAMOND: "draw.shape.diamond",
+    SHAPE_ROUNDED_RECT: "draw.shape.rounded_rect",
+}
 
 
 def _thickness_lines_icon(active_color: str, muted_color: str, active_idx: int) -> QIcon:
@@ -423,6 +461,9 @@ class ContextualToolDock(QFrame):
     eraserOptionsClicked = Signal()
     eraserSizeSelected = Signal(str)
 
+    shapeKindSelected = Signal(str)
+    shapeColorClicked = Signal()
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("DrawingContextDock")
@@ -435,7 +476,7 @@ class ContextualToolDock(QFrame):
         self.setGraphicsEffect(shadow)
 
         self._palette: Palette | None = None
-        self._mode: str = "hidden"  # "writing" | "eraser" | "hidden"
+        self._mode: str = "hidden"  # "writing" | "eraser" | "shapes" | "hidden"
         self._active_writing_tool: str = "pen"  # "pen" | "highlighter" | "chalk"
         self._active_width_preset: str = "medium"
         self._quick_slot_indices: tuple[int, ...] = (0, 1, 4, 2, 5)
@@ -449,6 +490,8 @@ class ContextualToolDock(QFrame):
         self._active_color_slot: int = 0
         self._eraser_size: str = "medium"
         self._eraser_highlighter_only: bool = False
+        self._active_shape_kind: str = SHAPE_AUTO
+        self._shape_color_hex: str = "#1c1c1a"
 
         root = QVBoxLayout(self)
         root.setContentsMargins(5, 8, 5, 8)
@@ -524,13 +567,62 @@ class ContextualToolDock(QFrame):
             self.eraser_size_btns[key] = btn
             e_col.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
 
+        # ---- Modo Formas (Auto + 2 conectores | 5 formas | espessura + 1 cor ativa) ----
+        self._shapes_widget = QWidget(self)
+        self._shapes_widget.setObjectName("ContextDockModeBody")
+        s_col = QVBoxLayout(self._shapes_widget)
+        s_col.setContentsMargins(0, 0, 0, 0)
+        s_col.setSpacing(3)
+        s_col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        self.shape_btns: dict[str, QToolButton] = {}
+        self._shape_group = QButtonGroup(self)
+        self._shape_group.setExclusive(True)
+
+        for kind in SHAPE_CONNECTOR_ORDER:
+            btn = self._make_btn(checkable=True, size=28, icon_size=18)
+            btn.clicked.connect(lambda _=False, k=kind: self.shapeKindSelected.emit(k))
+            self._shape_group.addButton(btn)
+            self.shape_btns[kind] = btn
+            s_col.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        s_col.addWidget(self._divider(self._shapes_widget), 0, Qt.AlignmentFlag.AlignHCenter)
+
+        for kind in SHAPE_PRIMITIVE_ORDER:
+            btn = self._make_btn(checkable=True, size=28, icon_size=18)
+            btn.clicked.connect(lambda _=False, k=kind: self.shapeKindSelected.emit(k))
+            self._shape_group.addButton(btn)
+            self.shape_btns[kind] = btn
+            s_col.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        s_col.addWidget(self._divider(self._shapes_widget), 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.shape_thickness_btn = self._make_btn(checkable=False, size=28, icon_size=20)
+        self.shape_thickness_btn.clicked.connect(self.thicknessClicked.emit)
+        s_col.addWidget(self.shape_thickness_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.shape_color_btn = self._make_btn(checkable=True, size=28, icon_size=20)
+        self.shape_color_btn.setObjectName("ContextDockColorBtn")
+        self.shape_color_btn.setChecked(True)
+        self.shape_color_btn.clicked.connect(self._on_shape_color_clicked)
+        s_col.addWidget(self.shape_color_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
         root.addWidget(self._writing_widget)
         root.addWidget(self._eraser_widget)
+        root.addWidget(self._shapes_widget)
 
         self._writing_widget.hide()
         self._eraser_widget.hide()
+        self._shapes_widget.hide()
         self.retranslate_ui()
         self.hide()
+
+    def _on_shape_color_clicked(self) -> None:
+        # Mantém o anel sutil sempre ativo na bolinha de cor única do modo Formas
+        self.shape_color_btn.blockSignals(True)
+        self.shape_color_btn.setChecked(True)
+        self.shape_color_btn.blockSignals(False)
+        self.shapeColorClicked.emit()
 
     def _make_btn(self, *, checkable: bool, size: int, icon_size: int) -> QToolButton:
         btn = QToolButton(self)
@@ -555,10 +647,11 @@ class ContextualToolDock(QFrame):
         return self._mode
 
     def set_mode(self, mode: str) -> None:
-        norm = mode if mode in ("writing", "eraser") else "hidden"
+        norm = mode if mode in ("writing", "eraser", "shapes") else "hidden"
         self._mode = norm
         self._writing_widget.setVisible(norm == "writing")
         self._eraser_widget.setVisible(norm == "eraser")
+        self._shapes_widget.setVisible(norm == "shapes")
         if norm == "hidden":
             self.hide()
         else:
@@ -611,6 +704,25 @@ class ContextualToolDock(QFrame):
         self._update_eraser_mode_tooltip()
         self._refresh_icons()
 
+    def sync_shapes_state(
+        self,
+        *,
+        shape_kind: str,
+        width_preset: str | None,
+        active_color_hex: str,
+    ) -> None:
+        self._active_shape_kind = shape_kind if shape_kind in self.shape_btns else SHAPE_AUTO
+        self._active_width_preset = width_preset or "medium"
+        self._shape_color_hex = active_color_hex
+        for kind, btn in self.shape_btns.items():
+            btn.blockSignals(True)
+            btn.setChecked(kind == self._active_shape_kind)
+            btn.blockSignals(False)
+        self.shape_color_btn.blockSignals(True)
+        self.shape_color_btn.setChecked(True)
+        self.shape_color_btn.blockSignals(False)
+        self._refresh_icons()
+
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
         eff = self.graphicsEffect()
@@ -637,6 +749,10 @@ class ContextualToolDock(QFrame):
         self.eraser_size_btns["small"].setToolTip(i18n.tr("draw.eraser.size_small"))
         self.eraser_size_btns["medium"].setToolTip(i18n.tr("draw.eraser.size_medium"))
         self.eraser_size_btns["large"].setToolTip(i18n.tr("draw.eraser.size_large"))
+        for kind, btn in self.shape_btns.items():
+            btn.setToolTip(i18n.tr(SHAPE_I18N_KEYS[kind]))
+        self.shape_thickness_btn.setToolTip(i18n.tr("draw.context.thickness_tooltip"))
+        self.shape_color_btn.setToolTip(i18n.tr("draw.shape.color_tooltip"))
 
     def _refresh_icons(self) -> None:
         p = self._palette
@@ -680,7 +796,9 @@ class ContextualToolDock(QFrame):
             if self._active_width_preset in WIDTH_PRESET_ORDER
             else 1
         )
-        self.thickness_btn.setIcon(_thickness_lines_icon(strong, muted, w_idx))
+        thickness_ic = _thickness_lines_icon(strong, muted, w_idx)
+        self.thickness_btn.setIcon(thickness_ic)
+        self.shape_thickness_btn.setIcon(thickness_ic)
 
         for pos, btn in enumerate(self.color_swatch_btns):
             col_hex = (
@@ -688,6 +806,17 @@ class ContextualToolDock(QFrame):
             )
             btn.setIcon(_swatch_dot_icon(col_hex, border))
         self.custom_color_btn.setIcon(_dashed_plus_icon(muted))
+
+        for kind, btn in self.shape_btns.items():
+            btn.setIcon(
+                icons.icon(
+                    SHAPE_ICON_NAMES[kind],
+                    accent if kind == self._active_shape_kind else strong,
+                    size=18,
+                    stroke=1.8,
+                )
+            )
+        self.shape_color_btn.setIcon(_swatch_dot_icon(self._shape_color_hex, border))
 
         self.eraser_mode_btn.setIcon(_eraser_mode_dropdown_icon(strong, muted))
         self.eraser_options_btn.setIcon(_eraser_toggles_icon(strong))

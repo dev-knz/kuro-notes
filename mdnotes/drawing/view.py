@@ -102,6 +102,7 @@ from .canvas import (
     TOOL_LASSO,
     TOOL_PEN,
     TOOL_SELECT,
+    TOOL_SHAPE,
     CanvasSceneSnapshot,
     DrawingCanvas,
 )
@@ -593,6 +594,10 @@ class DrawingView(QWidget):
             "Borracha de traço  (E) — apaga o traço inteiro",
             parent=self._tools_group_frame,
         )
+        self.shape_btn = self._tool_button(
+            i18n.tr("draw.tool.shapes"),
+            parent=self._tools_group_frame,
+        )
         self.lasso_btn = self._tool_button(
             "Laço  (L) — selecionar, mover, redimensionar ou editar traços",
             parent=self._tools_group_frame,
@@ -618,6 +623,7 @@ class DrawingView(QWidget):
         self._tool_group.addButton(self.pen_btn)
         self._tool_group.addButton(self.chalk_btn)
         self._tool_group.addButton(self.eraser_btn)
+        self._tool_group.addButton(self.shape_btn)
         self._tool_group.addButton(self.lasso_btn)
         self._tool_group.addButton(self.insert_space_btn)
         self._tool_group.addButton(self.select_btn)
@@ -626,6 +632,7 @@ class DrawingView(QWidget):
         self.pen_btn.clicked.connect(self._on_pen_button_clicked)
         self.chalk_btn.clicked.connect(self._on_chalk_button_clicked)
         self.eraser_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_ERASER))
+        self.shape_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_SHAPE))
         self.lasso_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_LASSO))
         self.insert_space_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_INSERT_SPACE))
         self.select_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_SELECT))
@@ -635,6 +642,7 @@ class DrawingView(QWidget):
         tools_row.addWidget(self.width_btns["highlighter"])
         tools_row.addWidget(self.chalk_btn)
         tools_row.addWidget(self.eraser_btn)
+        tools_row.addWidget(self.shape_btn)
         tools_row.addWidget(self.lasso_btn)
         tools_row.addWidget(self.insert_space_btn)
         tools_row.addWidget(self.select_btn)
@@ -846,6 +854,11 @@ class DrawingView(QWidget):
         self.context_tool_dock.eraserOptionsClicked.connect(self.toggle_eraser_options_popover)
         self.context_tool_dock.eraserSizeSelected.connect(self.set_eraser_size_preset)
 
+        self.context_tool_dock.shapeKindSelected.connect(self.set_shape_kind)
+        self.context_tool_dock.shapeColorClicked.connect(
+            lambda: self._on_context_color_picker_clicked(self.context_tool_dock.shape_color_btn)
+        )
+
         self.context_thickness_popover.widthPresetSelected.connect(self.set_width_preset)
         self.eraser_mode_popover.highlighterOnlyChanged.connect(self.set_eraser_highlighter_only)
         self.eraser_options_popover.highlighterOnlyToggled.connect(self.set_eraser_highlighter_only)
@@ -909,6 +922,10 @@ class DrawingView(QWidget):
         pop.move(x, y)
         pop.raise_()
 
+    def _active_thickness_anchor(self) -> QWidget:
+        dock = self.context_tool_dock
+        return dock.shape_thickness_btn if dock.mode == "shapes" else dock.thickness_btn
+
     def toggle_context_thickness_popover(self) -> None:
         if self._read_only:
             return
@@ -923,7 +940,7 @@ class DrawingView(QWidget):
         self.eraser_mode_popover.hide()
         self.eraser_options_popover.hide()
         self._position_context_popover(
-            self.context_thickness_popover, self.context_tool_dock.thickness_btn
+            self.context_thickness_popover, self._active_thickness_anchor()
         )
         self.context_thickness_popover.show()
         self.context_thickness_popover.raise_()
@@ -988,6 +1005,15 @@ class DrawingView(QWidget):
         self.canvas.set_eraser_highlighter_only(enabled)
         self._sync_context_tool_dock()
 
+    def set_shape_kind(self, kind: str) -> None:
+        if self._read_only:
+            return
+        self.canvas.set_shape_kind(kind)
+        if self.canvas.tool != TOOL_SHAPE:
+            self.set_tool(TOOL_SHAPE)
+            return
+        self._sync_context_tool_dock()
+
     def _on_eraser_scribble_toggled(self, enabled: bool) -> None:
         if self._read_only:
             return
@@ -1009,7 +1035,9 @@ class DrawingView(QWidget):
         self._sync_context_tool_dock()
 
     def _current_width_preset_key(self) -> str | None:
-        is_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
+        is_pen = (self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter) or (
+            self.canvas.tool == TOOL_SHAPE
+        )
         is_hl = self.canvas.tool == TOOL_PEN and self.canvas.is_highlighter
         is_chalk = self.canvas.tool == TOOL_CHALK
         presets = (
@@ -1088,6 +1116,21 @@ class DrawingView(QWidget):
             )
             self.context_tool_dock.set_mode("eraser")
             self._position_context_dock()
+        elif tool == TOOL_SHAPE:
+            if self.eraser_mode_popover.isVisible():
+                self.eraser_mode_popover.hide()
+            if self.eraser_options_popover.isVisible():
+                self.eraser_options_popover.hide()
+            width_key = self._current_width_preset_key()
+            active_hex = self.resolve_palette_color(self.canvas.color)
+            self.context_tool_dock.sync_shapes_state(
+                shape_kind=self.canvas.shape_kind,
+                width_preset=width_key,
+                active_color_hex=active_hex,
+            )
+            self.context_thickness_popover.set_active_preset(width_key)
+            self.context_tool_dock.set_mode("shapes")
+            self._position_context_dock()
         else:
             self.hide_context_popovers()
             self.context_tool_dock.set_mode("hidden")
@@ -1120,7 +1163,9 @@ class DrawingView(QWidget):
             dock.show()
         dock.raise_()
         if self.context_thickness_popover.isVisible():
-            self._position_context_popover(self.context_thickness_popover, dock.thickness_btn)
+            self._position_context_popover(
+                self.context_thickness_popover, self._active_thickness_anchor()
+            )
         if self.eraser_mode_popover.isVisible():
             self._position_context_popover(self.eraser_mode_popover, dock.eraser_mode_btn)
         if self.eraser_options_popover.isVisible():
@@ -1329,6 +1374,7 @@ class DrawingView(QWidget):
         Qt.Key.Key_B: TOOL_PEN,
         Qt.Key.Key_C: TOOL_CHALK,
         Qt.Key.Key_E: TOOL_ERASER,
+        Qt.Key.Key_S: TOOL_SHAPE,
         Qt.Key.Key_L: TOOL_LASSO,
         Qt.Key.Key_K: TOOL_LASER,
         Qt.Key.Key_H: TOOL_HAND,
@@ -1709,6 +1755,8 @@ class DrawingView(QWidget):
                 return True
             if _widget_contains_global(dock.custom_color_btn, global_pos):
                 return True
+            if _widget_contains_global(dock.shape_color_btn, global_pos):
+                return True
             if any(_widget_contains_global(btn, global_pos) for btn in dock.color_swatch_btns):
                 return True
         return False
@@ -1804,7 +1852,7 @@ class DrawingView(QWidget):
         if hasattr(self, "context_tool_dock"):
             dock = self.context_tool_dock
             for pop_attr, trigger_btn in (
-                ("context_thickness_popover", dock.thickness_btn),
+                ("context_thickness_popover", self._active_thickness_anchor()),
                 ("eraser_mode_popover", dock.eraser_mode_btn),
                 ("eraser_options_popover", dock.eraser_options_btn),
             ):
@@ -2066,6 +2114,7 @@ class DrawingView(QWidget):
             self.pen_btn,
             self.chalk_btn,
             self.eraser_btn,
+            self.shape_btn,
             self.lasso_btn,
             self.insert_space_btn,
             self.select_btn,
@@ -2096,6 +2145,7 @@ class DrawingView(QWidget):
         self.pen_btn.setChecked(is_pen)
         self.chalk_btn.setChecked(is_chalk)
         self.eraser_btn.setChecked(self.canvas.tool == TOOL_ERASER)
+        self.shape_btn.setChecked(self.canvas.tool == TOOL_SHAPE)
         self.lasso_btn.setChecked(self.canvas.tool == TOOL_LASSO)
         self.insert_space_btn.setChecked(self.canvas.tool == TOOL_INSERT_SPACE)
         self.select_btn.setChecked(self.canvas.tool == TOOL_SELECT)
@@ -2129,6 +2179,9 @@ class DrawingView(QWidget):
         )
         self.eraser_btn.setIcon(
             icons.icon("eraser", accent if self.eraser_btn.isChecked() else strong, size=20)
+        )
+        self.shape_btn.setIcon(
+            icons.icon("shapes", accent if self.shape_btn.isChecked() else strong, size=20)
         )
         self.lasso_btn.setIcon(
             icons.icon("lasso", accent if self.lasso_btn.isChecked() else strong, size=20)
@@ -2523,7 +2576,7 @@ class DrawingView(QWidget):
             self.hide_pen_popover()
         if tool != TOOL_CHALK:
             self.hide_chalk_popover()
-        if tool not in (TOOL_PEN, TOOL_CHALK, TOOL_LASER):
+        if tool not in (TOOL_PEN, TOOL_CHALK, TOOL_SHAPE, TOOL_LASER):
             self.hide_color_popover()
         if tool == TOOL_PEN and self.canvas.is_highlighter:
             self.canvas.set_pen(self.canvas.pen_settings.espessura, False)
@@ -2537,7 +2590,7 @@ class DrawingView(QWidget):
         self._active_color_slot = slot_index
         color = self._color_slots[slot_index]
         self.canvas.set_color(color)
-        if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK):
+        if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK, TOOL_SHAPE):
             if self.canvas.tool != TOOL_PEN and self.canvas.is_highlighter:
                 self.canvas.set_pen(self.canvas.pen_settings.espessura, False)
             self.canvas.set_tool(TOOL_PEN)
@@ -2559,7 +2612,7 @@ class DrawingView(QWidget):
             self._palette_dirty = True
         if slot_index == self._active_color_slot:
             self.canvas.set_color(normalized)
-            if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK):
+            if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK, TOOL_SHAPE):
                 self.canvas.set_tool(TOOL_PEN)
             self.pen_popover.set_color(normalized)
             self.chalk_popover.set_color(normalized)
@@ -2575,7 +2628,7 @@ class DrawingView(QWidget):
                     self._active_color_slot = idx
                     break
         self.canvas.set_color(token)
-        if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK):
+        if self.canvas.tool not in (TOOL_LASER, TOOL_CHALK, TOOL_SHAPE):
             self.canvas.set_tool(TOOL_PEN)
         self.pen_popover.set_color(token)
         self.chalk_popover.set_color(token)
@@ -2615,7 +2668,8 @@ class DrawingView(QWidget):
                 self.canvas.set_pen(PEN_SIZE_PRESETS[key], False)
                 self.pen_popover.set_pen_settings(self.canvas.pen_settings, emit=False)
                 self._save_pen_settings(self.canvas.pen_settings)
-            self.canvas.set_tool(TOOL_PEN)
+            if self.canvas.tool != TOOL_SHAPE:
+                self.canvas.set_tool(TOOL_PEN)
             self._sync_toolbar_state()
 
     def set_background(self, background: str) -> None:
@@ -4004,6 +4058,7 @@ class DrawingView(QWidget):
         self.width_btns["highlighter"].setToolTip(i18n.tr("draw.tool.highlighter"))
         self.chalk_btn.setToolTip(i18n.tr("drawing.tool.chalk"))
         self.eraser_btn.setToolTip(i18n.tr("draw.tool.eraser"))
+        self.shape_btn.setToolTip(i18n.tr("draw.tool.shapes"))
         self.lasso_btn.setToolTip(i18n.tr("draw.tool.lasso"))
         self.insert_space_btn.setToolTip(i18n.tr("draw.tool.insert_space"))
         self.select_btn.setToolTip(i18n.tr("draw.tool.select"))
