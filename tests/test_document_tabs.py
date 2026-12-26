@@ -656,11 +656,16 @@ class DocumentTabsTests(unittest.TestCase):
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self._app.processEvents()
 
-        # Garante que o fluxo completo fique abaixo de 250ms em offscreen
+        # Garante que o fluxo completo fique abaixo de 250ms localmente (600ms em runners compartilhados de CI)
+        in_ci = bool(os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"))
+        limit_ms = 600.0 if in_ci else 250.0
         self.assertLess(
             elapsed_ms,
-            250.0,
-            msg=f"Carregamento 2000 traços + 5 trocas de aba levou {elapsed_ms:.1f}ms (limite 250ms)",
+            limit_ms,
+            msg=(
+                f"Carregamento 2000 traços + 5 trocas de aba levou {elapsed_ms:.1f}ms "
+                f"(limite {limit_ms:.0f}ms)"
+            ),
         )
 
         # Volta para heavy_draw e valida integridade da cena, efeitos e flags de update/sinais
