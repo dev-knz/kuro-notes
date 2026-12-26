@@ -37,6 +37,10 @@ from .theme import BLUE, DARK, Palette
 
 PATH_ROLE = Qt.ItemDataRole.UserRole
 IS_DIR_ROLE = Qt.ItemDataRole.UserRole + 1
+ICON_NAME_ROLE = Qt.ItemDataRole.UserRole + 2
+ROOT_FILES_START_ROLE = Qt.ItemDataRole.UserRole + 3
+ACTIVE_FOLDER_ROLE = Qt.ItemDataRole.UserRole + 4
+_ROOT_FILES_GAP_PX = 9
 
 
 class _RenameDelegate(QStyledItemDelegate):
@@ -46,6 +50,12 @@ class _RenameDelegate(QStyledItemDelegate):
         super().__init__(sidebar)
         self._sidebar = sidebar
 
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        base = super().sizeHint(option, index)
+        if index.data(ROOT_FILES_START_ROLE):
+            return QSize(base.width(), base.height() + _ROOT_FILES_GAP_PX)
+        return base
+
     def paint(
         self,
         painter: QPainter,
@@ -54,6 +64,8 @@ class _RenameDelegate(QStyledItemDelegate):
     ) -> None:
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
+        if index.data(ROOT_FILES_START_ROLE):
+            opt.rect = opt.rect.adjusted(0, _ROOT_FILES_GAP_PX, 0, 0)
         is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
         is_hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         # A pílula contínua já foi pintada em _NoteTreeWidget.drawRow();
@@ -98,12 +110,13 @@ class _RenameDelegate(QStyledItemDelegate):
 
 
 class _NoteTreeWidget(QTreeWidget):
-    """QTreeWidget com Drag & Drop seguro, pílula contínua de seleção/hover e guias discretas."""
+    """QTreeWidget com Drag & Drop seguro, pílula contínua de seleção/hover e guias contínuas."""
 
     def __init__(self, sidebar: "Sidebar") -> None:
         super().__init__(sidebar)
         self._sidebar = sidebar
-        self._guide_color = QColor(28, 28, 26, 36)
+        self._guide_color = QColor(28, 28, 26, 30)
+        self._active_guide_color = QColor(28, 28, 26, 96)
         self._chevron_color = QColor("#8F8E8A")
         self._chevron_active_color = QColor("#1C1C1A")
         self._hover_bg = QColor("#ECEAE2")
@@ -122,8 +135,11 @@ class _NoteTreeWidget(QTreeWidget):
         hover_bg: str | QColor | None = None,
         selected_bg: str | QColor | None = None,
         chevron_active_color: str | QColor | None = None,
+        active_guide_color: str | QColor | None = None,
     ) -> None:
         self._guide_color = QColor(guide_color)
+        if active_guide_color is not None:
+            self._active_guide_color = QColor(active_guide_color)
         self._chevron_color = QColor(chevron_color)
         if hover_bg is not None:
             self._hover_bg = QColor(hover_bg)
@@ -159,16 +175,28 @@ class _NoteTreeWidget(QTreeWidget):
         option: QStyleOptionViewItem,
         index: QModelIndex,
     ) -> None:
+        is_root_start = bool(index.data(ROOT_FILES_START_ROLE))
+        vw = self.viewport().width()
+        top_offset = _ROOT_FILES_GAP_PX if is_root_start else 0
+
+        if is_root_start and vw > 24:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            painter.setPen(QPen(self._guide_color, 1.0))
+            sep_y = option.rect.top() + (_ROOT_FILES_GAP_PX // 2)
+            painter.drawLine(10, sep_y, vw - 10, sep_y)
+            painter.restore()
+
         is_selected = self._is_row_selected(index)
         is_hovered = self._is_row_hovered(index)
         if is_selected or is_hovered:
-            vw = self.viewport().width()
-            if vw > 16 and option.rect.height() > 2:
+            pill_h = option.rect.height() - top_offset - 2
+            if vw > 16 and pill_h > 2:
                 pill_rect = QRectF(
                     7.0,
-                    float(option.rect.top()) + 1.0,
+                    float(option.rect.top() + top_offset) + 1.0,
                     float(vw - 14),
-                    float(option.rect.height()) - 2.0,
+                    float(pill_h),
                 )
                 path = QPainterPath()
                 path.addRoundedRect(pill_rect, 6.0, 6.0)
@@ -185,19 +213,26 @@ class _NoteTreeWidget(QTreeWidget):
         indent = max(1, self.indentation())
         is_highlighted = self._is_row_selected(index) or self._is_row_hovered(index)
 
-        depth = 0
+        ancestors: list[QModelIndex] = []
         parent = index.parent()
         while parent.isValid():
-            depth += 1
+            ancestors.append(parent)
             parent = parent.parent()
+        ancestors.reverse()
+        depth = len(ancestors)
 
         painter.save()
-        # Linhas verticais sutis (1px, baixa opacidade) apenas fora da pílula ativa/hover
-        if depth > 0 and not is_highlighted:
+        # Linhas verticais contínuas (estilo VS Code), inclusive sobre pílula selecionada/hover;
+        # o ramo da pasta pai que contém o documento ativo recebe contraste mais firme.
+        if depth > 0:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-            guide_pen = QPen(self._guide_color, 1.0)
-            painter.setPen(guide_pen)
-            for level in range(depth):
+            for level, anc_idx in enumerate(ancestors):
+                raw_anc = anc_idx.data(PATH_ROLE)
+                is_active_branch = bool(
+                    raw_anc and self._sidebar._is_direct_active_folder(Path(raw_anc))
+                )
+                guide_col = self._active_guide_color if is_active_branch else self._guide_color
+                painter.setPen(QPen(guide_col, 1.0))
                 gx = rect.left() + level * indent + indent // 2
                 painter.drawLine(gx, rect.top(), gx, rect.bottom())
 
@@ -206,7 +241,12 @@ class _NoteTreeWidget(QTreeWidget):
         has_children = self.model().hasChildren(index) if self.model() is not None else False
         if is_dir or has_children:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            chevron_color = self._chevron_active_color if is_highlighted else self._chevron_color
+            is_active_dir = bool(index.data(ACTIVE_FOLDER_ROLE))
+            chevron_color = (
+                self._chevron_active_color
+                if (is_highlighted or is_active_dir)
+                else self._chevron_color
+            )
             chevron_pen = QPen(
                 chevron_color,
                 1.35,
@@ -388,9 +428,9 @@ class Sidebar(QFrame):
         self.tree.setObjectName("NoteTree")
         self.tree.setHeaderHidden(True)
         self.tree.setColumnCount(1)
-        self.tree.setIndentation(16)
+        self.tree.setIndentation(20)
         self.tree.setIconSize(QSize(15, 15))
-        self.tree.setUniformRowHeights(True)
+        self.tree.setUniformRowHeights(False)
         self.tree.setAnimated(True)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked)
@@ -632,8 +672,6 @@ class Sidebar(QFrame):
     ) -> int:
         count = 0
         skipped = skip_notes or set()
-        folder_icon = self._mono_tree_icon("folder")
-        folder_fg = QColor(self._palette.text_strong) if self._palette else None
 
         # 1. Subpastas
         subfolders = (
@@ -641,15 +679,10 @@ class Sidebar(QFrame):
             if subdirs_by_dir is not None
             else storage.list_subfolders(directory)
         )
+        added_folders = 0
         for sub in subfolders:
             dir_item = QTreeWidgetItem()
             dir_item.setText(0, sub.name)
-            dir_item.setIcon(0, folder_icon)
-            dir_font = dir_item.font(0)
-            dir_font.setWeight(QFont.Weight.Medium)
-            dir_item.setFont(0, dir_font)
-            if folder_fg is not None:
-                dir_item.setForeground(0, folder_fg)
             dir_item.setData(0, PATH_ROLE, str(sub))
             dir_item.setData(0, IS_DIR_ROLE, True)
             dir_item.setToolTip(0, sub.relative_to(self._root_folder).as_posix())
@@ -684,6 +717,8 @@ class Sidebar(QFrame):
             dir_item.setExpanded(should_expand)
             if should_expand:
                 self._expanded_dirs.add(sub)
+            self._sync_folder_item(dir_item)
+            added_folders += 1
             count += 1 + sub_count
 
         # 2. Notas diretas desta pasta (exceto as já fixadas no topo)
@@ -696,6 +731,12 @@ class Sidebar(QFrame):
                 sort_by=self._sort_by,
                 pinned=self._pinned,
             )
+        mark_root_sep = (
+            self._root_folder is not None
+            and directory == self._root_folder
+            and added_folders > 0
+        )
+        first_root_file_marked = False
         for path in direct_notes:
             if path in skipped:
                 continue
@@ -703,6 +744,9 @@ class Sidebar(QFrame):
                 continue
             is_pinned = path in self._pinned
             item = self._create_note_item(path, is_pinned=is_pinned)
+            if mark_root_sep and not first_root_file_marked:
+                item.setData(0, ROOT_FILES_START_ROLE, True)
+                first_root_file_marked = True
             parent_item.addChild(item)
             if self._current_note is not None and path == self._current_note:
                 self.tree.setCurrentItem(item)
@@ -728,6 +772,8 @@ class Sidebar(QFrame):
             self.tree.clearSelection()
             self.tree.setCurrentItem(None)
         self.tree.blockSignals(False)
+        self._refresh_active_folder_styles(self.tree.invisibleRootItem())
+        self.tree.viewport().update()
         self._update_item_actions()
 
     def start_rename(self, path: Path) -> None:
@@ -813,13 +859,16 @@ class Sidebar(QFrame):
             self.theme_btn.setAccessibleName(i18n.tr("sidebar.theme_dark"))
         self.theme_btn.setText("")
         if p.name == DARK:
-            guide_color = QColor(255, 255, 255, 32)
+            guide_color = QColor(255, 255, 255, 26)
+            active_guide_color = QColor(255, 255, 255, 92)
             selected_bg = "#2C313C"
         elif p.name == BLUE:
-            guide_color = QColor(255, 255, 255, 38)
+            guide_color = QColor(190, 216, 248, 34)
+            active_guide_color = QColor(190, 216, 248, 118)
             selected_bg = p.selected
         else:
-            guide_color = QColor(28, 28, 26, 36)
+            guide_color = QColor(28, 28, 26, 30)
+            active_guide_color = QColor(28, 28, 26, 96)
             selected_bg = "#E6E2D8"
         self.tree.set_theme_colors(
             guide_color,
@@ -827,6 +876,7 @@ class Sidebar(QFrame):
             hover_bg=p.hover,
             selected_bg=selected_bg,
             chevron_active_color=p.text_strong,
+            active_guide_color=active_guide_color,
         )
         self._refresh_tree_icons(self.tree.invisibleRootItem())
 
@@ -844,6 +894,47 @@ class Sidebar(QFrame):
     # Internos                                                           #
     # ------------------------------------------------------------------ #
 
+    def _is_active_folder(self, folder_path: Path) -> bool:
+        if self._current_note is None:
+            return False
+        cur = self._resolved_path(self._current_note)
+        fld = self._resolved_path(folder_path)
+        return cur != fld and cur.is_relative_to(fld)
+
+    def _is_direct_active_folder(self, folder_path: Path) -> bool:
+        if self._current_note is None:
+            return False
+        return self._resolved_path(self._current_note).parent == self._resolved_path(folder_path)
+
+    def _sync_folder_item(self, item: QTreeWidgetItem) -> None:
+        raw = item.data(0, PATH_ROLE)
+        folder_path = Path(raw) if raw else None
+        is_active = bool(folder_path is not None and self._is_active_folder(folder_path))
+        icon_name = "folder_open" if item.isExpanded() else "folder"
+        item.setData(0, ICON_NAME_ROLE, icon_name)
+        item.setData(0, ACTIVE_FOLDER_ROLE, is_active)
+
+        if is_active and self._palette is not None:
+            item.setIcon(0, icons.icon(icon_name, self._palette.text_strong, size=15))
+        else:
+            item.setIcon(0, self._mono_tree_icon(icon_name))
+
+        dir_font = item.font(0)
+        dir_font.setWeight(QFont.Weight.DemiBold if is_active else QFont.Weight.Medium)
+        item.setFont(0, dir_font)
+        if self._palette is not None:
+            item.setForeground(
+                0,
+                QColor(self._palette.text_strong if is_active else self._palette.text),
+            )
+
+    def _refresh_active_folder_styles(self, parent: QTreeWidgetItem) -> None:
+        for i in range(parent.childCount()):
+            child = parent.child(i)
+            if bool(child.data(0, IS_DIR_ROLE)):
+                self._sync_folder_item(child)
+                self._refresh_active_folder_styles(child)
+
     def _update_sort_icon(self) -> None:
         color = self._palette.muted if self._palette else "#8f8e8a"
         if self._sort_by == "recent":
@@ -860,22 +951,18 @@ class Sidebar(QFrame):
         self._rebuild_tree()
 
     def _refresh_tree_icons(self, parent: QTreeWidgetItem) -> None:
-        folder_icon = self._mono_tree_icon("folder")
         pin_icon = self._mono_tree_icon("pin")
         file_icon = self._mono_tree_icon("file")
         draw_icon = self._mono_tree_icon("pen")
         inf_icon = self._mono_tree_icon("infinity")
         pdf_icon = self._mono_tree_icon("file_pdf")
         book_icon = self._mono_tree_icon("file_book")
-        folder_fg = QColor(self._palette.text_strong) if self._palette else None
         for i in range(parent.childCount()):
             child = parent.child(i)
             path = Path(child.data(0, PATH_ROLE))
             is_dir = bool(child.data(0, IS_DIR_ROLE))
             if is_dir:
-                child.setIcon(0, folder_icon)
-                if folder_fg is not None:
-                    child.setForeground(0, folder_fg)
+                self._sync_folder_item(child)
                 self._refresh_tree_icons(child)
             else:
                 if path in self._pinned:
@@ -893,11 +980,15 @@ class Sidebar(QFrame):
         raw = item.data(0, PATH_ROLE)
         if raw:
             self._expanded_dirs.add(Path(raw))
+        if bool(item.data(0, IS_DIR_ROLE)):
+            self._sync_folder_item(item)
 
     def _on_item_collapsed(self, item: QTreeWidgetItem) -> None:
         raw = item.data(0, PATH_ROLE)
         if raw:
             self._expanded_dirs.discard(Path(raw))
+        if bool(item.data(0, IS_DIR_ROLE)):
+            self._sync_folder_item(item)
 
     def _update_new_folder_tooltip(self) -> None:
         target = self.target_directory()

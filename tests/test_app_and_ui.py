@@ -1816,6 +1816,99 @@ class AppAndUiTests(unittest.TestCase):
         finally:
             i18n.set_language(prev_lang)
 
+    def test_sidebar_folder_open_icons_active_guides_and_root_separation(self) -> None:
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QFont, QImage, QPainter
+
+        from mdnotes.sidebar import (
+            ACTIVE_FOLDER_ROLE,
+            ICON_NAME_ROLE,
+            ROOT_FILES_START_ROLE,
+        )
+
+        ws = self.root / "sidebar_hierarchy_ws"
+        ws.mkdir()
+        folder_a = ws / "FolderA"
+        folder_b = ws / "FolderB"
+        folder_a.mkdir()
+        folder_b.mkdir()
+        child_a = folder_a / "inside_a.md"
+        child_b = folder_b / "inside_b.md"
+        root_file_1 = ws / "loose_1.md"
+        root_file_2 = ws / "loose_2.md"
+        for p in (child_a, child_b, root_file_1, root_file_2):
+            p.write_text("# note\n", encoding="utf-8")
+
+        sidebar = self._track(Sidebar())
+        sidebar.resize(260, 500)
+        sidebar.show()
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            p = theme.palette(theme_name)
+            sidebar.apply_theme(p, theme.is_dark_theme(p))
+            # Guia ativa sempre com opacidade/contraste maior que a guia inativa
+            self.assertGreater(
+                sidebar.tree._active_guide_color.alpha(),
+                sidebar.tree._guide_color.alpha(),
+            )
+
+        sidebar.apply_theme(theme.palette(theme.LIGHT), False)
+        sidebar.set_folder(ws)
+        sidebar.set_notes(storage.list_notes(ws, sort_by="name"), None)
+        self._app.processEvents()
+
+        # Indentação mais generosa (18-20px)
+        self.assertGreaterEqual(sidebar.tree.indentation(), 18)
+        self.assertLessEqual(sidebar.tree.indentation(), 20)
+
+        item_a = sidebar.tree.topLevelItem(0)
+        item_b = sidebar.tree.topLevelItem(1)
+        item_root1 = sidebar.tree.topLevelItem(2)
+        item_root2 = sidebar.tree.topLevelItem(3)
+
+        # Pastas recolhidas usam 'folder'; ao expandir alternam para 'folder_open'
+        self.assertEqual(item_a.data(0, ICON_NAME_ROLE), "folder")
+        item_a.setExpanded(True)
+        self._app.processEvents()
+        self.assertEqual(item_a.data(0, ICON_NAME_ROLE), "folder_open")
+        item_a.setExpanded(False)
+        self._app.processEvents()
+        self.assertEqual(item_a.data(0, ICON_NAME_ROLE), "folder")
+
+        # Separação entre pastas da raiz e primeiro arquivo solto da raiz
+        self.assertTrue(bool(item_root1.data(0, ROOT_FILES_START_ROLE)))
+        self.assertFalse(bool(item_root2.data(0, ROOT_FILES_START_ROLE)))
+        idx_r1 = sidebar.tree.indexFromItem(item_root1)
+        idx_r2 = sidebar.tree.indexFromItem(item_root2)
+        self.assertGreater(
+            sidebar.tree.visualRect(idx_r1).height(),
+            sidebar.tree.visualRect(idx_r2).height(),
+        )
+
+        # Selecionar filho de FolderA destaca FolderA como pasta ativa e expande com folder_open
+        sidebar.select(child_a)
+        self._app.processEvents()
+        self.assertTrue(item_a.isExpanded())
+        self.assertEqual(item_a.data(0, ICON_NAME_ROLE), "folder_open")
+        self.assertTrue(bool(item_a.data(0, ACTIVE_FOLDER_ROLE)))
+        self.assertFalse(bool(item_b.data(0, ACTIVE_FOLDER_ROLE)))
+        self.assertEqual(item_a.font(0).weight(), QFont.Weight.DemiBold)
+        self.assertEqual(item_b.font(0).weight(), QFont.Weight.Medium)
+        self.assertTrue(sidebar._is_direct_active_folder(folder_a.resolve()))
+        self.assertFalse(sidebar._is_direct_active_folder(folder_b.resolve()))
+
+        # Guia vertical contínua pintada mesmo na linha selecionada do filho
+        child_item = item_a.child(0)
+        child_idx = sidebar.tree.indexFromItem(child_item)
+        self.assertTrue(sidebar.tree._is_row_selected(child_idx))
+        indent = sidebar.tree.indentation()
+        img = QImage(indent * 2, 28, QImage.Format.Format_ARGB32)
+        img.fill(0)
+        painter = QPainter(img)
+        sidebar.tree.drawBranches(painter, QRect(0, 0, indent, 28), child_idx)
+        painter.end()
+        gx = indent // 2
+        self.assertGreater(img.pixelColor(gx, 14).alpha(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
