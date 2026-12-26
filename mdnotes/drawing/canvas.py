@@ -75,7 +75,7 @@ from ..drawing_model import (
 )
 from ..pdf_engine import PdfDocumentCache
 from ..shape_recognition import RecognizedShape, is_scribble_erase, recognize_shape
-from ..theme import DARK, Palette
+from ..theme import BLUE, DARK, Palette
 from .chalk_popover import default_chalk_settings
 from .chalk_sound import ChalkSoundEngine
 from .items import (
@@ -126,8 +126,9 @@ SCENE_MARGIN_TOP = 24.0          # margem superior confortável acima da primeir
 DOCK_LEFT_PADDING_PX = 64.0      # padding horizontal esquerdo quando o PenPresetDock está expandido
 SCENE_MIN_HEIGHT = 1800.0
 SCENE_EXTRA_BELOW = 400.0
-CANVAS_DESK_LIGHT = "#1C1F24"    # grafite escuro suave ("mesa") nos temas claro e azul
+CANVAS_DESK_LIGHT = "#EAE6DE"    # pedra/bege suave ("mesa") no tema claro
 CANVAS_DESK_DARK = "#13151A"     # ardósia profunda ("mesa") no tema escuro
+CANVAS_DESK_BLUE = "#1C1F24"     # grafite escuro suave ("mesa") no tema azul-ardósia
 FIT_WIDTH_WIDESCREEN_RATIO = 0.80  # ~80% da largura útil em telas widescreen
 FIT_WIDTH_MAX_SCALE = 2.2          # teto confortável para telas 1440p/4K
 WHEEL_ZOOM_STEP = 1.065            # passo suave (~6,5%) por notch padrão do scroll (120)
@@ -1365,9 +1366,15 @@ class DrawingCanvas(QGraphicsView):
 
     def set_theme(self, p: Palette) -> None:
         dark = p.name == DARK
+        blue = p.name == BLUE
         self._dark = dark
         self._paper = PAPER_DARK_DEFAULT if dark else PAPER_LIGHT_DEFAULT
-        self._gutter = CANVAS_DESK_DARK if dark else CANVAS_DESK_LIGHT
+        if dark:
+            self._gutter = CANVAS_DESK_DARK
+        elif blue:
+            self._gutter = CANVAS_DESK_BLUE
+        else:
+            self._gutter = CANVAS_DESK_LIGHT
         self._grid = "#313744" if dark else "#d6d5d0"
         self._accent = p.accent
         self._input_bg = p.input_bg

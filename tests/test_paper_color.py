@@ -259,7 +259,7 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(canvas._gutter, "#1C1F24")
+        self.assertEqual(canvas._gutter, "#EAE6DE")
         self.assertNotEqual(canvas._gutter.lower(), canvas._pages[0].effective_paper_color().lower())
         self.assertAlmostEqual(canvas._scene.sceneRect().top(), -24.0, places=1)
         self.assertIsNone(canvas._pages[0].graphicsEffect())
@@ -270,6 +270,16 @@ class PaperColorPopoverAndPersistenceTests(unittest.TestCase):
         self.assertNotEqual(canvas._gutter.lower(), PAPER_DARK_DEFAULT.lower())
         self.assertIsNone(canvas._pages[0].graphicsEffect())
         self.assertTrue(canvas._pages[0].has_page_shadow)
+
+        canvas.set_theme(theme.palette(theme.BLUE))
+        self.assertEqual(canvas._gutter, "#1C1F24")
+        self.assertNotEqual(canvas._gutter.lower(), canvas._pages[0].effective_paper_color().lower())
+        self.assertTrue(canvas._pages[0].has_page_shadow)
+
+        # QSS do viewport acompanha os 3 temas
+        self.assertIn("background: #EAE6DE;", theme.stylesheet(theme.palette(theme.LIGHT)))
+        self.assertIn("background: #13151A;", theme.stylesheet(theme.palette(theme.DARK)))
+        self.assertIn("background: #1C1F24;", theme.stylesheet(theme.palette(theme.BLUE)))
 
         # No modo infinito a sombra projetada da folha é desabilitada
         canvas.load_document(

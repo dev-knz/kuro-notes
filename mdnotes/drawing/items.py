@@ -849,8 +849,8 @@ class PageItem(QGraphicsItem):
         rect = QRectF(0.0, 0.0, self.page.width, self.page.height)
         if self._has_page_shadow:
             # Sombra vetorial leve (sem QGraphicsDropShadowEffect/rasterização offscreen)
-            outer_shadow = QColor(0, 0, 0, 34) if self._dark else QColor(25, 24, 20, 18)
-            inner_shadow = QColor(0, 0, 0, 52) if self._dark else QColor(25, 24, 20, 28)
+            outer_shadow = QColor(0, 0, 0, 30) if self._dark else QColor(28, 25, 20, 10)
+            inner_shadow = QColor(0, 0, 0, 48) if self._dark else QColor(28, 25, 20, 18)
             painter.fillRect(QRectF(2.0, 3.0, self.page.width + 1.0, self.page.height + 1.0), outer_shadow)
             painter.fillRect(QRectF(1.0, 2.0, self.page.width, self.page.height), inner_shadow)
 
@@ -890,8 +890,8 @@ class PageItem(QGraphicsItem):
                 else:
                     painter.fillRect(exposed, QColor(paper_hex))
 
-        border_color = PAGE_BORDER_DARK if self._dark else PAGE_BORDER_LIGHT
-        border_pen = QPen(QColor(border_color), 1.0)
+        border_color = QColor(255, 255, 255, 22) if self._dark else QColor(28, 25, 20, 26)
+        border_pen = QPen(border_color, 1.0)
         border_pen.setCosmetic(True)
         painter.setPen(border_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)

@@ -1920,7 +1920,7 @@ QWidget#DrawingView {{
 }}
 QGraphicsView#DrawCanvas {{
     border: none;
-    background: {'#1C1F24' if (is_blue or not is_dark) else '#13151A'};
+    background: {'#1C1F24' if is_blue else ('#13151A' if is_dark else '#EAE6DE')};
 }}
 QFrame#DrawToolbar {{
     background: {chrome_bg};
