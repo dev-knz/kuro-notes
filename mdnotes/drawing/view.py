@@ -832,18 +832,15 @@ class DrawingView(QWidget):
         self.eraser_options_popover = EraserOptionsPopover(self)
 
         self.context_tool_dock.penClicked.connect(self._on_context_pen_clicked)
-        self.context_tool_dock.chalkClicked.connect(self._on_context_chalk_clicked)
         self.context_tool_dock.highlighterClicked.connect(
             lambda: self.set_width_preset("highlighter")
         )
+        self.context_tool_dock.chalkClicked.connect(self._on_context_chalk_clicked)
         self.context_tool_dock.thicknessClicked.connect(self.toggle_context_thickness_popover)
-        self.context_tool_dock.activeColorClicked.connect(
-            lambda: self._on_context_color_picker_clicked(self.context_tool_dock.active_color_btn)
-        )
         self.context_tool_dock.customColorClicked.connect(
             lambda: self._on_context_color_picker_clicked(self.context_tool_dock.custom_color_btn)
         )
-        self.context_tool_dock.colorSlotSelected.connect(self.select_color_slot)
+        self.context_tool_dock.colorSlotSelected.connect(self._on_context_color_slot_clicked)
 
         self.context_tool_dock.eraserModeClicked.connect(self.toggle_eraser_mode_popover)
         self.context_tool_dock.eraserOptionsClicked.connect(self.toggle_eraser_options_popover)
@@ -868,6 +865,17 @@ class DrawingView(QWidget):
             self.toggle_chalk_popover()
             return
         self.set_tool(TOOL_CHALK)
+
+    def _on_context_color_slot_clicked(self, slot_idx: int) -> None:
+        if slot_idx == self._active_color_slot:
+            anchor = self.context_tool_dock.custom_color_btn
+            for pos, idx in enumerate(self.context_tool_dock._quick_slot_indices):
+                if idx == slot_idx and pos < len(self.context_tool_dock.color_swatch_btns):
+                    anchor = self.context_tool_dock.color_swatch_btns[pos]
+                    break
+            self._on_context_color_picker_clicked(anchor)
+            return
+        self.select_color_slot(slot_idx)
 
     def _on_context_color_picker_clicked(self, anchor: QWidget) -> None:
         if (
@@ -1036,20 +1044,30 @@ class DrawingView(QWidget):
                 else ("chalk" if tool == TOOL_CHALK else "pen")
             )
             width_key = self._current_width_preset_key()
-            quick_indices = tuple(TOOLBAR_COLOR_SLOT_INDICES[:4])
-            quick_colors = [
-                self.resolve_palette_color(self._color_slots[i])
-                for i in quick_indices
-                if i < len(self._color_slots)
-            ]
-            active_hex = self.resolve_palette_color(self.canvas.color)
+            quick_indices = tuple(TOOLBAR_COLOR_SLOT_INDICES)
+            quick_colors: list[str] = []
+            quick_tooltips: list[str] = []
+            for i in quick_indices:
+                if i < len(self._color_slots):
+                    slot_val = self._color_slots[i]
+                    quick_colors.append(self.resolve_palette_color(slot_val))
+                    key_num = i + 1
+                    if slot_val in COLOR_LABELS:
+                        color_label = i18n.tr(f"draw.color.name.{slot_val}")
+                        quick_tooltips.append(
+                            i18n.tr("draw.color.slot", label=color_label, num=key_num)
+                        )
+                    else:
+                        quick_tooltips.append(
+                            i18n.tr("draw.color.slot_custom", hex=slot_val.upper(), num=key_num)
+                        )
             self.context_tool_dock.sync_writing_state(
                 active_tool=active_tool,
                 width_preset=width_key,
-                active_color_hex=active_hex,
                 quick_colors=quick_colors,
                 quick_slot_indices=quick_indices,
                 active_slot_index=self._active_color_slot,
+                quick_tooltips=quick_tooltips,
             )
             self.context_thickness_popover.set_active_preset(width_key)
             self.context_tool_dock.set_mode("writing")

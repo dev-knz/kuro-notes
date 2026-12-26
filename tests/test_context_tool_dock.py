@@ -244,6 +244,49 @@ class TestContextToolDock(unittest.TestCase):
         finally:
             view.close()
 
+    def test_writing_order_matches_top_toolbar_all_presets_present_and_no_redundant_chevron(
+        self,
+    ) -> None:
+        from mdnotes.drawing.view import TOOLBAR_COLOR_SLOT_INDICES
+
+        view = self._make_view()
+        try:
+            dock = view.context_tool_dock
+            view.set_tool(TOOL_PEN)
+            self._app.processEvents()
+
+            # Ordem idêntica entre topo (horizontal) e barra direita (vertical): Caneta -> Marca-texto -> Giz
+            top_hl = view.width_btns["highlighter"]
+            self.assertLess(view.pen_btn.x(), top_hl.x())
+            self.assertLess(top_hl.x(), view.chalk_btn.x())
+            self.assertLess(dock.pen_btn.y(), dock.highlighter_btn.y())
+            self.assertLess(dock.highlighter_btn.y(), dock.chalk_btn.y())
+
+            # Botão circular redundante '⌄' removido
+            self.assertFalse(hasattr(dock, "active_color_btn"))
+
+            # Todos os 5 presets de cor do topo presentes na barra direita + botão '+'
+            self.assertEqual(len(dock.color_swatch_btns), len(TOOLBAR_COLOR_SLOT_INDICES))
+            self.assertEqual(dock._quick_slot_indices, TOOLBAR_COLOR_SLOT_INDICES)
+            self.assertTrue(dock.custom_color_btn.isVisible())
+
+            # Testa sincronização de todos os 5 slots, incluindo amarelo no 5º preset
+            fifth_slot = TOOLBAR_COLOR_SLOT_INDICES[-1]
+            view.set_slot_color(fifth_slot, "#facc15", persist=False)
+            self._app.processEvents()
+            dock.color_swatch_btns[-1].click()
+            self._app.processEvents()
+            self.assertEqual(view._active_color_slot, fifth_slot)
+            self.assertEqual(view.canvas.color, "#facc15")
+            self.assertTrue(dock.color_swatch_btns[-1].isChecked())
+
+            # Clicar novamente na bolinha ativa abre o seletor de cor completa
+            dock.color_swatch_btns[-1].click()
+            self._app.processEvents()
+            self.assertTrue(view.color_popover.isVisible())
+        finally:
+            view.close()
+
     def test_right_edge_positioning_avoids_scrollbar_and_tracks_right_sidebar_and_split_view(
         self,
     ) -> None:

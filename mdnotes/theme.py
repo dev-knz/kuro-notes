@@ -2027,7 +2027,7 @@ QToolButton#ContextDockBtn:checked {{
 QToolButton#ContextDockColorBtn {{
     background: transparent;
     border: 1.5px solid transparent;
-    border-radius: 15px;
+    border-radius: 14px;
     padding: 0px;
 }}
 QToolButton#ContextDockColorBtn:hover {{

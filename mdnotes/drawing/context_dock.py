@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
 )
 
 from .. import i18n, icons
-from ..drawing_model import is_dark_color
 from ..theme import BLUE, DARK, Palette
 
 CONTEXT_DOCK_WIDTH = 46
@@ -53,49 +52,6 @@ def _thickness_lines_icon(active_color: str, muted_color: str, active_idx: int) 
         pen = QPen(col, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawLine(QPointF(4.0, y), QPointF(18.0, y))
-    painter.end()
-    return QIcon(pm)
-
-
-def _active_color_chevron_icon(
-    fill_hex: str,
-    ring_color: str,
-    border_hex: str,
-) -> QIcon:
-    """Bolinha da cor ativa com anel sutil de destaque e chevron `▾` central contrastado."""
-    pm = QPixmap(56, 56)
-    pm.setDevicePixelRatio(2.0)
-    pm.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pm)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-    # Anel sutil externo
-    ring_col = QColor(ring_color)
-    ring_col.setAlpha(155)
-    painter.setPen(QPen(ring_col, 1.5))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawEllipse(QRectF(2.0, 2.0, 24.0, 24.0))
-
-    # Bolinha preenchida com a cor ativa
-    fill_col = QColor(fill_hex)
-    border_col = QColor(border_hex)
-    border_col.setAlpha(110)
-    painter.setPen(QPen(border_col, 0.8))
-    painter.setBrush(fill_col)
-    painter.drawEllipse(QRectF(5.0, 5.0, 18.0, 18.0))
-
-    # Chevron ▾ contrastado dentro da bolinha
-    chev_color = QColor("#FFFFFF") if is_dark_color(fill_hex) else QColor("#1C1C1A")
-    chev_pen = QPen(
-        chev_color,
-        1.6,
-        Qt.PenStyle.SolidLine,
-        Qt.PenCapStyle.RoundCap,
-        Qt.PenJoinStyle.RoundJoin,
-    )
-    painter.setPen(chev_pen)
-    painter.drawLine(QPointF(11.0, 12.8), QPointF(14.0, 15.8))
-    painter.drawLine(QPointF(14.0, 15.8), QPointF(17.0, 12.8))
     painter.end()
     return QIcon(pm)
 
@@ -457,10 +413,9 @@ class ContextualToolDock(QFrame):
     """Pílula vertical flutuante contextual (modo Escrita ou modo Borracha) ancorada à direita."""
 
     penClicked = Signal()
-    chalkClicked = Signal()
     highlighterClicked = Signal()
+    chalkClicked = Signal()
     thicknessClicked = Signal()
-    activeColorClicked = Signal()
     colorSlotSelected = Signal(int)
     customColorClicked = Signal()
 
@@ -481,11 +436,16 @@ class ContextualToolDock(QFrame):
 
         self._palette: Palette | None = None
         self._mode: str = "hidden"  # "writing" | "eraser" | "hidden"
-        self._active_writing_tool: str = "pen"  # "pen" | "chalk" | "highlighter"
+        self._active_writing_tool: str = "pen"  # "pen" | "highlighter" | "chalk"
         self._active_width_preset: str = "medium"
-        self._active_color_hex: str = "#1c1c1a"
-        self._quick_slot_indices: tuple[int, ...] = (0, 1, 2, 3)
-        self._quick_slot_colors: list[str] = ["#1c1c1a", "#2563eb", "#dc2626", "#16a34a"]
+        self._quick_slot_indices: tuple[int, ...] = (0, 1, 4, 2, 5)
+        self._quick_slot_colors: list[str] = [
+            "#1c1c1a",
+            "#2563eb",
+            "#dc2626",
+            "#16a34a",
+            "#7c3aed",
+        ]
         self._active_color_slot: int = 0
         self._eraser_size: str = "medium"
         self._eraser_highlighter_only: bool = False
@@ -494,7 +454,7 @@ class ContextualToolDock(QFrame):
         root.setContentsMargins(5, 8, 5, 8)
         root.setSpacing(0)
 
-        # ---- Modo Escrita (Lápis / Giz / Marca-texto + Espessura + Cores) ----
+        # ---- Modo Escrita (Caneta / Marca-texto / Giz + Espessura + 5 Cores + '+') ----
         self._writing_widget = QWidget(self)
         self._writing_widget.setObjectName("ContextDockModeBody")
         w_col = QVBoxLayout(self._writing_widget)
@@ -504,27 +464,23 @@ class ContextualToolDock(QFrame):
 
         self.pen_btn = self._make_btn(checkable=True, size=34, icon_size=20)
         self.pen_btn.clicked.connect(self.penClicked.emit)
-        self.chalk_btn = self._make_btn(checkable=True, size=34, icon_size=20)
-        self.chalk_btn.clicked.connect(self.chalkClicked.emit)
         self.highlighter_btn = self._make_btn(checkable=True, size=34, icon_size=20)
         self.highlighter_btn.clicked.connect(self.highlighterClicked.emit)
+        self.chalk_btn = self._make_btn(checkable=True, size=34, icon_size=20)
+        self.chalk_btn.clicked.connect(self.chalkClicked.emit)
 
         w_col.addWidget(self.pen_btn, 0, Qt.AlignmentFlag.AlignHCenter)
-        w_col.addWidget(self.chalk_btn, 0, Qt.AlignmentFlag.AlignHCenter)
         w_col.addWidget(self.highlighter_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        w_col.addWidget(self.chalk_btn, 0, Qt.AlignmentFlag.AlignHCenter)
         w_col.addWidget(self._divider(self._writing_widget), 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.thickness_btn = self._make_btn(checkable=False, size=34, icon_size=22)
         self.thickness_btn.clicked.connect(self.thicknessClicked.emit)
         w_col.addWidget(self.thickness_btn, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        self.active_color_btn = self._make_btn(checkable=False, size=34, icon_size=28)
-        self.active_color_btn.clicked.connect(self.activeColorClicked.emit)
-        w_col.addWidget(self.active_color_btn, 0, Qt.AlignmentFlag.AlignHCenter)
-
         self.color_swatch_btns: list[QToolButton] = []
-        for slot_pos in range(4):
-            btn = self._make_btn(checkable=True, size=30, icon_size=22)
+        for slot_pos in range(5):
+            btn = self._make_btn(checkable=True, size=28, icon_size=20)
             btn.setObjectName("ContextDockColorBtn")
             btn.clicked.connect(
                 lambda _=False, pos=slot_pos: self.colorSlotSelected.emit(
@@ -534,7 +490,7 @@ class ContextualToolDock(QFrame):
             self.color_swatch_btns.append(btn)
             w_col.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        self.custom_color_btn = self._make_btn(checkable=False, size=32, icon_size=24)
+        self.custom_color_btn = self._make_btn(checkable=False, size=30, icon_size=22)
         self.custom_color_btn.clicked.connect(self.customColorClicked.emit)
         w_col.addWidget(self.custom_color_btn, 0, Qt.AlignmentFlag.AlignHCenter)
 
@@ -615,22 +571,21 @@ class ContextualToolDock(QFrame):
         *,
         active_tool: str,
         width_preset: str | None,
-        active_color_hex: str,
         quick_colors: list[str],
         quick_slot_indices: tuple[int, ...],
         active_slot_index: int,
+        quick_tooltips: list[str] | None = None,
     ) -> None:
         self._active_writing_tool = active_tool
         self._active_width_preset = width_preset or "medium"
-        self._active_color_hex = active_color_hex
         self._quick_slot_indices = quick_slot_indices
-        self._quick_slot_colors = list(quick_colors[:4])
+        self._quick_slot_colors = list(quick_colors[: len(self.color_swatch_btns)])
         self._active_color_slot = active_slot_index
 
         for btn, checked in (
             (self.pen_btn, active_tool == "pen"),
-            (self.chalk_btn, active_tool == "chalk"),
             (self.highlighter_btn, active_tool == "highlighter"),
+            (self.chalk_btn, active_tool == "chalk"),
         ):
             btn.blockSignals(True)
             btn.setChecked(checked)
@@ -641,6 +596,8 @@ class ContextualToolDock(QFrame):
             btn.blockSignals(True)
             btn.setChecked(slot_idx == active_slot_index)
             btn.blockSignals(False)
+            if quick_tooltips is not None and pos < len(quick_tooltips):
+                btn.setToolTip(quick_tooltips[pos])
 
         self._refresh_icons()
 
@@ -671,10 +628,9 @@ class ContextualToolDock(QFrame):
 
     def retranslate_ui(self) -> None:
         self.pen_btn.setToolTip(i18n.tr("draw.tool.pen"))
-        self.chalk_btn.setToolTip(i18n.tr("drawing.tool.chalk"))
         self.highlighter_btn.setToolTip(i18n.tr("draw.tool.highlighter"))
+        self.chalk_btn.setToolTip(i18n.tr("drawing.tool.chalk"))
         self.thickness_btn.setToolTip(i18n.tr("draw.context.thickness_tooltip"))
-        self.active_color_btn.setToolTip(i18n.tr("draw.context.active_color_tooltip"))
         self.custom_color_btn.setToolTip(i18n.tr("draw.context.custom_color_tooltip"))
         self._update_eraser_mode_tooltip()
         self.eraser_options_btn.setToolTip(i18n.tr("draw.eraser.options_tooltip"))
@@ -693,15 +649,15 @@ class ContextualToolDock(QFrame):
         self.pen_btn.setIcon(
             icons.icon("pen", accent if self._active_writing_tool == "pen" else strong, size=20)
         )
-        self.chalk_btn.setIcon(
-            icons.icon("chalk", accent if self._active_writing_tool == "chalk" else strong, size=20)
-        )
         self.highlighter_btn.setIcon(
             icons.icon(
                 "highlighter",
                 accent if self._active_writing_tool == "highlighter" else strong,
                 size=20,
             )
+        )
+        self.chalk_btn.setIcon(
+            icons.icon("chalk", accent if self._active_writing_tool == "chalk" else strong, size=20)
         )
 
         w_idx = (
@@ -711,9 +667,6 @@ class ContextualToolDock(QFrame):
         )
         self.thickness_btn.setIcon(_thickness_lines_icon(strong, muted, w_idx))
 
-        self.active_color_btn.setIcon(
-            _active_color_chevron_icon(self._active_color_hex, muted, border)
-        )
         for pos, btn in enumerate(self.color_swatch_btns):
             col_hex = (
                 self._quick_slot_colors[pos] if pos < len(self._quick_slot_colors) else strong
