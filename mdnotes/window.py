@@ -3049,23 +3049,56 @@ class MainWindow(QMainWindow):
     def _after_rename_editing(self) -> None:
         self._focus_active_surface()
 
-    def delete_note(self, path: Path) -> None:
+    def _build_delete_dialog(self, path: Path) -> tuple[QMessageBox, QPushButton]:
         is_dir = path.is_dir()
         label = path.name if is_dir else path.stem
-        is_pdf_file = not is_dir and storage.is_paged_document(path)
-        is_draw = not is_dir and storage.is_drawing(path)
-        is_masc = is_draw or is_pdf_file
-        kind = "pasta" if is_dir else (("PDF" if storage.is_pdf(path) else "e-book") if is_pdf_file else ("desenho" if is_draw else "nota"))
-        article = "O" if is_masc else "A"
-        moved = "movido" if is_masc else "movida"
+        if is_dir:
+            title_key = "dialog.delete.title_folder"
+            info_key = "dialog.delete.info_folder"
+        elif storage.is_paged_document(path):
+            has_companion = storage.pdf_annotation_path(path).exists()
+            if storage.is_pdf(path):
+                title_key = "dialog.delete.title_pdf"
+                info_key = (
+                    "dialog.delete.info_pdf_with_notes"
+                    if has_companion
+                    else "dialog.delete.info_pdf"
+                )
+            else:
+                title_key = "dialog.delete.title_ebook"
+                info_key = (
+                    "dialog.delete.info_ebook_with_notes"
+                    if has_companion
+                    else "dialog.delete.info_ebook"
+                )
+        elif storage.is_infinite_drawing(path):
+            title_key = "dialog.delete.title_infinite"
+            info_key = "dialog.delete.info_infinite"
+        elif storage.is_drawing(path):
+            title_key = "dialog.delete.title_drawing"
+            info_key = "dialog.delete.info_drawing"
+        elif path.suffix.lower() == ".md":
+            title_key = "dialog.delete.title_note"
+            info_key = "dialog.delete.info_note"
+        else:
+            title_key = "dialog.delete.title_item"
+            info_key = "dialog.delete.info_item"
+
         box = QMessageBox(self)
-        box.setWindowTitle(f"Excluir {kind}")
+        box.setWindowTitle(i18n.tr(title_key))
         box.setIcon(QMessageBox.Icon.NoIcon)
-        box.setText(f"Excluir “{label}”?")
-        box.setInformativeText(f"{article} {kind} será {moved} para a lixeira.")
-        delete_btn = box.addButton("Excluir", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        box.setText(i18n.tr("dialog.delete.question", name=label))
+        box.setInformativeText(i18n.tr(info_key))
+        delete_btn = box.addButton(
+            i18n.tr("dialog.delete.confirm"), QMessageBox.ButtonRole.DestructiveRole
+        )
+        box.addButton(i18n.tr("dialog.cancel"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(delete_btn)
+        return box, delete_btn
+
+    def delete_note(self, path: Path) -> None:
+        is_dir = path.is_dir()
+        box, delete_btn = self._build_delete_dialog(path)
         box.exec()
         if box.clickedButton() is not delete_btn:
             return
@@ -3086,7 +3119,11 @@ class MainWindow(QMainWindow):
             try:
                 storage.delete_note(path)
             except OSError as exc:
-                QMessageBox.warning(self, "Excluir", f"Não foi possível excluir:\n{exc}")
+                QMessageBox.warning(
+                    self,
+                    i18n.tr("dialog.delete.error_title"),
+                    i18n.tr("dialog.delete.error_body", error=exc),
+                )
                 return
 
             if path in self.pinned:
