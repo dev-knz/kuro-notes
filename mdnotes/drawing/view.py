@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -121,6 +121,13 @@ from .commands import (
     _StrokeChangeCommand,
     _StrokeColorCommand,
     _StrokeGeometryCommand,
+)
+from .context_dock import (
+    CONTEXT_DOCK_RIGHT_MARGIN,
+    ContextThicknessPopover,
+    ContextualToolDock,
+    EraserModePopover,
+    EraserOptionsPopover,
 )
 from .minimap import InfiniteMinimap
 from .popovers import (
@@ -415,10 +422,12 @@ class DrawingView(QWidget):
         self.canvas.verticalScrollBar().valueChanged.connect(self._refresh_minimap)
         self.canvas.horizontalScrollBar().valueChanged.connect(self._refresh_minimap)
         self.canvas.currentPageChanged.connect(self._on_current_page_changed)
+        self.canvas.verticalScrollBar().rangeChanged.connect(self._position_context_dock)
         self.canvas.interactionStarted.connect(self.hide_pen_popover)
         self.canvas.interactionStarted.connect(self.hide_chalk_popover)
         self.canvas.interactionStarted.connect(self.hide_color_popover)
         self.canvas.interactionStarted.connect(self.hide_page_popover)
+        self.canvas.interactionStarted.connect(self.hide_context_popovers)
         self.canvas.createFlashcardRequested.connect(self.createFlashcardRequested)
         self.canvas.createFlashcardImageRequested.connect(self.createFlashcardImageRequested)
         self._undo.indexChanged.connect(self._on_stack_changed)
@@ -472,6 +481,7 @@ class DrawingView(QWidget):
         self.pdf_search_bar.closed.connect(self.close_pdf_search)
 
         self._build_pen_preset_dock()
+        self._build_context_tool_dock()
         self._build_selection_bar()
         self._build_minimap()
         self._build_pen_popover()
@@ -866,6 +876,289 @@ class DrawingView(QWidget):
             self.pen_preset_dock.raise_()
         self._sync_canvas_left_padding()
 
+    def _build_context_tool_dock(self) -> None:
+        self.context_tool_dock = ContextualToolDock(self)
+        self.context_thickness_popover = ContextThicknessPopover(self)
+        self.eraser_mode_popover = EraserModePopover(self)
+        self.eraser_options_popover = EraserOptionsPopover(self)
+
+        self.context_tool_dock.penClicked.connect(self._on_context_pen_clicked)
+        self.context_tool_dock.chalkClicked.connect(self._on_context_chalk_clicked)
+        self.context_tool_dock.highlighterClicked.connect(
+            lambda: self.set_width_preset("highlighter")
+        )
+        self.context_tool_dock.thicknessClicked.connect(self.toggle_context_thickness_popover)
+        self.context_tool_dock.activeColorClicked.connect(
+            lambda: self._on_context_color_picker_clicked(self.context_tool_dock.active_color_btn)
+        )
+        self.context_tool_dock.customColorClicked.connect(
+            lambda: self._on_context_color_picker_clicked(self.context_tool_dock.custom_color_btn)
+        )
+        self.context_tool_dock.colorSlotSelected.connect(self.select_color_slot)
+
+        self.context_tool_dock.eraserModeClicked.connect(self.toggle_eraser_mode_popover)
+        self.context_tool_dock.eraserOptionsClicked.connect(self.toggle_eraser_options_popover)
+        self.context_tool_dock.eraserSizeSelected.connect(self.set_eraser_size_preset)
+
+        self.context_thickness_popover.widthPresetSelected.connect(self.set_width_preset)
+        self.eraser_mode_popover.highlighterOnlyChanged.connect(self.set_eraser_highlighter_only)
+        self.eraser_options_popover.highlighterOnlyToggled.connect(self.set_eraser_highlighter_only)
+        self.eraser_options_popover.scribbleEraseToggled.connect(self._on_eraser_scribble_toggled)
+        self.eraser_options_popover.sideButtonEraserToggled.connect(
+            self._on_eraser_side_button_toggled
+        )
+
+    def _on_context_pen_clicked(self) -> None:
+        if self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter:
+            self.toggle_pen_popover()
+            return
+        self.set_tool(TOOL_PEN)
+
+    def _on_context_chalk_clicked(self) -> None:
+        if self.canvas.tool == TOOL_CHALK:
+            self.toggle_chalk_popover()
+            return
+        self.set_tool(TOOL_CHALK)
+
+    def _on_context_color_picker_clicked(self, anchor: QWidget) -> None:
+        if (
+            self.color_popover.isVisible()
+            and self._color_popover_mode == "slot"
+            and self._color_popover_anchor is anchor
+        ):
+            self.hide_color_popover()
+            return
+        self.open_color_popover(self._active_color_slot, anchor=anchor)
+
+    def hide_context_popovers(self) -> None:
+        for attr in (
+            "context_thickness_popover",
+            "eraser_mode_popover",
+            "eraser_options_popover",
+        ):
+            pop = getattr(self, attr, None)
+            if pop is not None and pop.isVisible():
+                pop.hide()
+        self._sync_app_event_filter()
+
+    def _position_context_popover(self, pop: QWidget, anchor: QWidget) -> None:
+        pop.adjustSize()
+        dock = self.context_tool_dock
+        anchor_mid = anchor.mapTo(self, QPoint(0, anchor.height() // 2))
+        x = max(8, dock.x() - pop.width() - 8)
+        min_y = self._toolbar.y() + self._toolbar.height() + 8
+        max_y = max(min_y, self.height() - pop.height() - 8)
+        y = max(min_y, min(anchor_mid.y() - pop.height() // 2, max_y))
+        pop.move(x, y)
+        pop.raise_()
+
+    def toggle_context_thickness_popover(self) -> None:
+        if self._read_only:
+            return
+        if self.context_thickness_popover.isVisible():
+            self.context_thickness_popover.hide()
+            self._sync_app_event_filter()
+            return
+        self.hide_pen_popover()
+        self.hide_chalk_popover()
+        self.hide_color_popover()
+        self.hide_page_popover()
+        self.eraser_mode_popover.hide()
+        self.eraser_options_popover.hide()
+        self._position_context_popover(
+            self.context_thickness_popover, self.context_tool_dock.thickness_btn
+        )
+        self.context_thickness_popover.show()
+        self.context_thickness_popover.raise_()
+        self._sync_app_event_filter()
+
+    def toggle_eraser_mode_popover(self) -> None:
+        if self._read_only:
+            return
+        if self.eraser_mode_popover.isVisible():
+            self.eraser_mode_popover.hide()
+            self._sync_app_event_filter()
+            return
+        self.hide_pen_popover()
+        self.hide_chalk_popover()
+        self.hide_color_popover()
+        self.hide_page_popover()
+        self.context_thickness_popover.hide()
+        self.eraser_options_popover.hide()
+        self.eraser_mode_popover.set_highlighter_only(self.canvas.eraser_highlighter_only)
+        self._position_context_popover(
+            self.eraser_mode_popover, self.context_tool_dock.eraser_mode_btn
+        )
+        self.eraser_mode_popover.show()
+        self.eraser_mode_popover.raise_()
+        self._sync_app_event_filter()
+
+    def toggle_eraser_options_popover(self) -> None:
+        if self._read_only:
+            return
+        if self.eraser_options_popover.isVisible():
+            self.eraser_options_popover.hide()
+            self._sync_app_event_filter()
+            return
+        self.hide_pen_popover()
+        self.hide_chalk_popover()
+        self.hide_color_popover()
+        self.hide_page_popover()
+        self.context_thickness_popover.hide()
+        self.eraser_mode_popover.hide()
+        ps = self.canvas.pen_settings
+        self.eraser_options_popover.sync_state(
+            highlighter_only=self.canvas.eraser_highlighter_only,
+            scribble_erase=ps.riscar_apagar,
+            side_button_eraser=ps.botao_borracha,
+        )
+        self._position_context_popover(
+            self.eraser_options_popover, self.context_tool_dock.eraser_options_btn
+        )
+        self.eraser_options_popover.show()
+        self.eraser_options_popover.raise_()
+        self._sync_app_event_filter()
+
+    def set_eraser_size_preset(self, preset: str) -> None:
+        if self._read_only:
+            return
+        self.canvas.set_eraser_size_preset(preset)
+        self._sync_context_tool_dock()
+
+    def set_eraser_highlighter_only(self, enabled: bool) -> None:
+        if self._read_only:
+            return
+        self.canvas.set_eraser_highlighter_only(enabled)
+        self._sync_context_tool_dock()
+
+    def _on_eraser_scribble_toggled(self, enabled: bool) -> None:
+        if self._read_only:
+            return
+        updated = replace(self.canvas.pen_settings, riscar_apagar=bool(enabled))
+        self.canvas.set_pen_settings(updated)
+        self._save_pen_settings(updated)
+        if hasattr(self, "pen_popover"):
+            self.pen_popover.set_pen_settings(updated, emit=False)
+        self._sync_context_tool_dock()
+
+    def _on_eraser_side_button_toggled(self, enabled: bool) -> None:
+        if self._read_only:
+            return
+        updated = replace(self.canvas.pen_settings, botao_borracha=bool(enabled))
+        self.canvas.set_pen_settings(updated)
+        self._save_pen_settings(updated)
+        if hasattr(self, "pen_popover"):
+            self.pen_popover.set_pen_settings(updated, emit=False)
+        self._sync_context_tool_dock()
+
+    def _current_width_preset_key(self) -> str | None:
+        is_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
+        is_hl = self.canvas.tool == TOOL_PEN and self.canvas.is_highlighter
+        is_chalk = self.canvas.tool == TOOL_CHALK
+        presets = (
+            HIGHLIGHTER_SIZE_PRESETS
+            if is_hl
+            else (CHALK_SIZE_PRESETS if is_chalk else (PEN_SIZE_PRESETS if is_pen else None))
+        )
+        if presets is None:
+            return None
+        for k, w in presets.items():
+            if abs(self.canvas.pen_width - w) < 0.15:
+                return k
+        return None
+
+    def _sync_context_tool_dock(self) -> None:
+        if not hasattr(self, "context_tool_dock"):
+            return
+        if self._read_only:
+            self.hide_context_popovers()
+            self.context_tool_dock.set_mode("hidden")
+            return
+
+        tool = self.canvas.tool
+        if tool in (TOOL_PEN, TOOL_CHALK):
+            if self.eraser_mode_popover.isVisible():
+                self.eraser_mode_popover.hide()
+            if self.eraser_options_popover.isVisible():
+                self.eraser_options_popover.hide()
+            active_tool = (
+                "highlighter"
+                if (tool == TOOL_PEN and self.canvas.is_highlighter)
+                else ("chalk" if tool == TOOL_CHALK else "pen")
+            )
+            width_key = self._current_width_preset_key()
+            quick_indices = tuple(TOOLBAR_COLOR_SLOT_INDICES[:4])
+            quick_colors = [
+                self.resolve_palette_color(self._color_slots[i])
+                for i in quick_indices
+                if i < len(self._color_slots)
+            ]
+            active_hex = self.resolve_palette_color(self.canvas.color)
+            self.context_tool_dock.sync_writing_state(
+                active_tool=active_tool,
+                width_preset=width_key,
+                active_color_hex=active_hex,
+                quick_colors=quick_colors,
+                quick_slot_indices=quick_indices,
+                active_slot_index=self._active_color_slot,
+            )
+            self.context_thickness_popover.set_active_preset(width_key)
+            self.context_tool_dock.set_mode("writing")
+            self._position_context_dock()
+        elif tool == TOOL_ERASER:
+            if self.context_thickness_popover.isVisible():
+                self.context_thickness_popover.hide()
+            self.context_tool_dock.sync_eraser_state(
+                size_preset=self.canvas.eraser_size_preset,
+                highlighter_only=self.canvas.eraser_highlighter_only,
+            )
+            self.eraser_mode_popover.set_highlighter_only(self.canvas.eraser_highlighter_only)
+            ps = self.canvas.pen_settings
+            self.eraser_options_popover.sync_state(
+                highlighter_only=self.canvas.eraser_highlighter_only,
+                scribble_erase=ps.riscar_apagar,
+                side_button_eraser=ps.botao_borracha,
+            )
+            self.context_tool_dock.set_mode("eraser")
+            self._position_context_dock()
+        else:
+            self.hide_context_popovers()
+            self.context_tool_dock.set_mode("hidden")
+
+    def _position_context_dock(self, *_args) -> None:
+        if not hasattr(self, "context_tool_dock"):
+            return
+        dock = self.context_tool_dock
+        if self._read_only or dock.mode == "hidden":
+            dock.hide()
+            return
+        canvas_rect = (
+            self.canvas.geometry()
+            if hasattr(self, "canvas") and self.canvas.width() > 0
+            else self.rect()
+        )
+        sb = self.canvas.verticalScrollBar() if hasattr(self, "canvas") else None
+        sb_w = 0
+        if sb is not None and sb.isVisible():
+            sb_w = sb.width() if sb.width() > 0 else 6
+        dock.adjustSize()
+        right_edge = canvas_rect.x() + canvas_rect.width() - sb_w - CONTEXT_DOCK_RIGHT_MARGIN
+        x = max(canvas_rect.x() + 8, right_edge - dock.width())
+        min_y = canvas_rect.y() + 10
+        max_y = max(min_y, canvas_rect.y() + canvas_rect.height() - dock.height() - 10)
+        centered_y = canvas_rect.y() + (canvas_rect.height() - dock.height()) // 2
+        y = max(min_y, min(centered_y, max_y))
+        dock.move(x, y)
+        if not dock.isVisible():
+            dock.show()
+        dock.raise_()
+        if self.context_thickness_popover.isVisible():
+            self._position_context_popover(self.context_thickness_popover, dock.thickness_btn)
+        if self.eraser_mode_popover.isVisible():
+            self._position_context_popover(self.eraser_mode_popover, dock.eraser_mode_btn)
+        if self.eraser_options_popover.isVisible():
+            self._position_context_popover(self.eraser_options_popover, dock.eraser_options_btn)
+
     def _build_selection_bar(self) -> None:
         """Mini barra flutuante embutida (overlay QFrame, sem Qt.Popup) acima da caixa de seleção."""
         self.selection_bar = QFrame(self)
@@ -1144,6 +1437,7 @@ class DrawingView(QWidget):
         self._update_selection_bar()
         self._reposition_minimap()
         self._position_pen_dock()
+        self._position_context_dock()
 
     def _position_pen_dock(self) -> None:
         if not hasattr(self, "pen_preset_dock"):
@@ -1205,6 +1499,13 @@ class DrawingView(QWidget):
             anchor = self.bg_btn
         if anchor is None or not anchor.isVisible():
             anchor = self.color_picker_btn
+        if (
+            anchor is not None
+            and hasattr(self, "context_tool_dock")
+            and self.context_tool_dock.isAncestorOf(anchor)
+        ):
+            self._position_context_popover(self.color_popover, anchor)
+            return
         anchor_center = anchor.mapTo(self, QPoint(anchor.width() // 2, anchor.height()))
         max_x = max(8, self.width() - self.color_popover.width() - 8)
         x = max(8, min(anchor_center.x() - self.color_popover.width() // 2, max_x))
@@ -1230,6 +1531,12 @@ class DrawingView(QWidget):
             or (hasattr(self, "chalk_popover") and self.chalk_popover.isVisible())
             or (hasattr(self, "color_popover") and self.color_popover.isVisible())
             or (hasattr(self, "page_popover") and self.page_popover.isVisible())
+            or (
+                hasattr(self, "context_thickness_popover")
+                and self.context_thickness_popover.isVisible()
+            )
+            or (hasattr(self, "eraser_mode_popover") and self.eraser_mode_popover.isVisible())
+            or (hasattr(self, "eraser_options_popover") and self.eraser_options_popover.isVisible())
         )
         if need_filter and not self._app_filter_installed:
             app.installEventFilter(self)
@@ -1242,6 +1549,7 @@ class DrawingView(QWidget):
         self.hide_chalk_popover()
         self.hide_color_popover()
         self.hide_page_popover()
+        self.hide_context_popovers()
         self.pen_btn.setProperty("suppressTooltip", True)
         self.pen_popover.set_pen_settings(self.canvas.pen_settings, emit=False)
         self.pen_popover.set_color(self.canvas.color)
@@ -1266,6 +1574,7 @@ class DrawingView(QWidget):
         self.hide_pen_popover()
         self.hide_color_popover()
         self.hide_page_popover()
+        self.hide_context_popovers()
         self.chalk_btn.setProperty("suppressTooltip", True)
         self.chalk_popover.set_chalk_settings(self.canvas.chalk_settings, emit=False)
         self.chalk_popover.set_chalk_sound_enabled(self.canvas.chalk_sound_enabled, emit=False)
@@ -1333,6 +1642,7 @@ class DrawingView(QWidget):
         self.hide_pen_popover()
         self.hide_chalk_popover()
         self.hide_color_popover()
+        self.hide_context_popovers()
         self._sync_page_popover_state()
         self._reposition_page_popover()
         self.page_popover.show()
@@ -1358,6 +1668,7 @@ class DrawingView(QWidget):
         self.hide_pen_popover()
         self.hide_chalk_popover()
         self.hide_page_popover()
+        self.hide_context_popovers()
         self.select_color_slot(idx)
         self._color_popover_mode = "slot"
         self._editing_color_slot = idx
@@ -1380,6 +1691,7 @@ class DrawingView(QWidget):
         """Abre o seletor HSV embutido (QFrame filho) para escolher/colar cor #HEX do papel."""
         self.hide_pen_popover()
         self.hide_page_popover()
+        self.hide_context_popovers()
         self._color_popover_mode = "paper"
 
         current_hex = self.canvas.background_color or (
@@ -1414,6 +1726,11 @@ class DrawingView(QWidget):
             return True
         if self._color_popover_mode == "paper" and _widget_contains_global(self.bg_btn, global_pos):
             return True
+        if hasattr(self, "context_tool_dock"):
+            if _widget_contains_global(self.context_tool_dock.active_color_btn, global_pos):
+                return True
+            if _widget_contains_global(self.context_tool_dock.custom_color_btn, global_pos):
+                return True
         return any(_widget_contains_global(btn, global_pos) for btn in self.color_slot_buttons)
 
     def eventFilter(self, obj, event) -> bool:
@@ -1440,6 +1757,10 @@ class DrawingView(QWidget):
                     return False
                 if _widget_contains_global(self.pen_btn, global_pos):
                     return False
+                if hasattr(self, "context_tool_dock") and _widget_contains_global(
+                    self.context_tool_dock.pen_btn, global_pos
+                ):
+                    return False
                 self.hide_pen_popover()
                 return False
             if etype == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
@@ -1455,6 +1776,10 @@ class DrawingView(QWidget):
                 if _widget_contains_global(chalk_popover, global_pos):
                     return False
                 if _widget_contains_global(self.chalk_btn, global_pos):
+                    return False
+                if hasattr(self, "context_tool_dock") and _widget_contains_global(
+                    self.context_tool_dock.chalk_btn, global_pos
+                ):
                     return False
                 self.hide_chalk_popover()
                 return False
@@ -1496,6 +1821,29 @@ class DrawingView(QWidget):
             if etype == QEvent.Type.WindowDeactivate:
                 self.hide_color_popover()
 
+        if hasattr(self, "context_tool_dock"):
+            dock = self.context_tool_dock
+            for pop_attr, trigger_btn in (
+                ("context_thickness_popover", dock.thickness_btn),
+                ("eraser_mode_popover", dock.eraser_mode_btn),
+                ("eraser_options_popover", dock.eraser_options_btn),
+            ):
+                pop = getattr(self, pop_attr, None)
+                if pop is not None and pop.isVisible():
+                    if etype in (QEvent.Type.MouseButtonPress, QEvent.Type.TabletPress):
+                        global_pos = event.globalPosition().toPoint()
+                        if _widget_contains_global(pop, global_pos):
+                            return False
+                        if _widget_contains_global(trigger_btn, global_pos):
+                            return False
+                        self.hide_context_popovers()
+                        return False
+                    if etype == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                        self.hide_context_popovers()
+                        return True
+                    if etype == QEvent.Type.WindowDeactivate:
+                        self.hide_context_popovers()
+
         return super().eventFilter(obj, event)
 
     def _update_zoom_label(self, _scale: float | None = None) -> None:
@@ -1527,6 +1875,7 @@ class DrawingView(QWidget):
         self._update_zoom_label()
         self._sync_compact_toolbar_layout()
         self._position_pen_dock()
+        self._position_context_dock()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -1544,6 +1893,7 @@ class DrawingView(QWidget):
         self.hide_pen_popover()
         self.hide_color_popover()
         self.hide_page_popover()
+        self.hide_context_popovers()
         self.selection_bar.hide()
         self.canvas.clear_laser()
         super().hideEvent(event)
@@ -1712,8 +2062,11 @@ class DrawingView(QWidget):
             self.hide_chalk_popover()
             self.hide_color_popover()
             self.hide_page_popover()
+            self.hide_context_popovers()
             if hasattr(self, "pen_preset_dock"):
                 self.pen_preset_dock.hide()
+            if hasattr(self, "context_tool_dock"):
+                self.context_tool_dock.set_mode("hidden")
             self.canvas.set_read_only(True)
             self._update_selection_bar()
             self._sync_toolbar_state()
@@ -1724,6 +2077,7 @@ class DrawingView(QWidget):
             self._sync_mode_ui()
             self._sync_pdf_controls()
             self._reposition_pen_preset_dock()
+            self._position_context_dock()
             self._on_current_page_changed(self.canvas.current_page_index, self.canvas.page_count)
 
     def _apply_read_only_toolbar_state(self) -> None:
@@ -1752,6 +2106,8 @@ class DrawingView(QWidget):
             self.remove_page_btn.setEnabled(False)
             if hasattr(self, "pen_preset_dock"):
                 self.pen_preset_dock.hide()
+            if hasattr(self, "context_tool_dock"):
+                self.context_tool_dock.set_mode("hidden")
         self._sync_canvas_left_padding()
 
     def _sync_toolbar_state(self) -> None:
@@ -1821,6 +2177,7 @@ class DrawingView(QWidget):
         self._refresh_tool_icons()
         self._sync_pen_preset_dock_state()
         self._apply_read_only_toolbar_state()
+        self._sync_context_tool_dock()
 
     def _refresh_tool_icons(self) -> None:
         p = self._palette
@@ -2066,6 +2423,7 @@ class DrawingView(QWidget):
     def _refresh_all_color_slot_buttons(self) -> None:
         for idx in range(len(self._color_slots)):
             self._refresh_color_slot_button(idx)
+        self._sync_context_tool_dock()
 
     def _on_popover_color_changed(self, color_hex: str) -> None:
         if self._color_popover_mode == "paper":
@@ -3659,6 +4017,11 @@ class DrawingView(QWidget):
         self.width_btns["thick"].setIcon(_size_dot_icon(strong, 4.8, p.border))
         self.pen_preset_dock.apply_theme(p)
         self._sync_pen_preset_dock_state()
+        self.context_tool_dock.apply_theme(p)
+        self.context_thickness_popover.apply_theme(p)
+        self.eraser_mode_popover.apply_theme(p)
+        self.eraser_options_popover.apply_theme(p)
+        self._sync_context_tool_dock()
         self.pen_popover.apply_theme(p)
         self.chalk_popover.apply_theme(p)
         self.color_popover.apply_theme(p)
@@ -3750,6 +4113,10 @@ class DrawingView(QWidget):
             )
 
         self._refresh_all_color_slot_buttons()
+        self.context_tool_dock.retranslate_ui()
+        self.context_thickness_popover.retranslate_ui()
+        self.eraser_mode_popover.retranslate_ui()
+        self.eraser_options_popover.retranslate_ui()
         self.pen_popover.retranslate_ui()
         self.chalk_popover.retranslate_ui()
         self.page_popover.retranslate_ui()

@@ -1996,6 +1996,71 @@ QFrame#PenPresetDock[collapsed="true"] {{
     border-top-right-radius: 10px;
     border-bottom-right-radius: 10px;
 }}
+QFrame#DrawingContextDock, QFrame#ContextDockPopover {{
+    background: {'#223755' if is_blue else ('#20242D' if is_dark else '#FAF9F6')};
+    border: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
+    border-radius: 14px;
+}}
+QFrame#ContextDockPopover {{
+    border-radius: 11px;
+}}
+QWidget#ContextDockModeBody {{
+    background: transparent;
+}}
+QFrame#ContextDockDivider {{
+    background: {'rgba(190, 216, 248, 0.16)' if is_blue else ('rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(28, 28, 26, 0.09)')};
+    border: none;
+}}
+QToolButton#ContextDockBtn, QToolButton#ContextDockEraserSizeBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 0px;
+}}
+QToolButton#ContextDockBtn:hover, QToolButton#ContextDockEraserSizeBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#ContextDockBtn:checked {{
+    background: {'#385A8A' if is_blue else ('#2C313C' if is_dark else '#FFFFFF')};
+    border: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
+}}
+QToolButton#ContextDockColorBtn {{
+    background: transparent;
+    border: 1.5px solid transparent;
+    border-radius: 15px;
+    padding: 0px;
+}}
+QToolButton#ContextDockColorBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#ContextDockColorBtn:checked {{
+    border: 1.5px solid {p.text_strong};
+}}
+QPushButton#ContextDockPopoverBtn {{
+    background: transparent;
+    color: {p.text};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+}}
+QPushButton#ContextDockPopoverBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+}}
+QPushButton#ContextDockPopoverBtn:checked {{
+    background: {'#385A8A' if is_blue else ('#2C313C' if is_dark else '#FFFFFF')};
+    border: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QLabel#ContextDockOptionLabel {{
+    background: transparent;
+    color: {p.text};
+    font-size: 12px;
+}}
 QToolButton#PenPresetSlotBtn {{
     background: transparent;
     border: 1px solid transparent;
