@@ -1293,6 +1293,54 @@ class DrawingViewTests(unittest.TestCase):
         self.assertFalse(v.prev_page_btn.isEnabled())
         self.assertTrue(v.next_page_btn.isEnabled())
 
+    def test_dropdown_tool_icons_match_base_tool_glyph_scale(self) -> None:
+        from PySide6.QtCore import QSize
+
+        from mdnotes import icons, theme
+
+        def _vertical_span(img: QImage, max_x: int) -> tuple[int, int]:
+            ys = [
+                y
+                for y in range(img.height())
+                for x in range(min(max_x, img.width()))
+                if img.pixelColor(x, y).alpha() > 20
+            ]
+            self.assertTrue(ys)
+            return min(ys), max(ys)
+
+        v = self.view
+        base_h = v.eraser_btn.iconSize().height()
+        self.assertEqual(base_h, 20)
+        for btn in (v.pen_btn, v.chalk_btn):
+            self.assertEqual(btn.iconSize().height(), base_h)
+            self.assertGreater(btn.iconSize().width(), base_h)
+
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            p = theme.palette(theme_name)
+            v.apply_theme(p)
+            for btn, name in ((v.pen_btn, "pen"), (v.chalk_btn, "chalk")):
+                drop_pm = btn.icon().pixmap(btn.iconSize())
+                drop_img = drop_pm.toImage()
+                dpr = drop_pm.devicePixelRatio()
+                standalone_pm = icons.icon(name, p.text_strong, size=base_h).pixmap(
+                    QSize(base_h, base_h)
+                )
+                standalone_img = standalone_pm.toImage()
+
+                # O glifo principal na região esquerda (0..20px lógicos) mantém exatamente a mesma altura útil
+                drop_span = _vertical_span(drop_img, int(round(base_h * dpr)))
+                base_span = _vertical_span(standalone_img, standalone_img.width())
+                self.assertEqual(drop_span, base_span)
+
+                # A setinha ▾ está presente na região direita após a folga horizontal
+                chev_start_x = int(round(22 * dpr))
+                has_chevron = any(
+                    drop_img.pixelColor(x, y).alpha() > 20
+                    for y in range(drop_img.height())
+                    for x in range(chev_start_x, drop_img.width())
+                )
+                self.assertTrue(has_chevron)
+
     def test_pen_popover_toggle_positioning_and_autoclose(self) -> None:
         v = self.view
         pop = v.pen_popover

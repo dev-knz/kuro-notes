@@ -559,7 +559,7 @@ class DrawingView(QWidget):
             parent=self._tools_group_frame,
         )
         self.pen_btn.setIconSize(QSize(30, 20))
-        self.pen_btn.setFixedSize(40, 34)
+        self.pen_btn.setFixedSize(42, 34)
         self.pen_btn.installEventFilter(self)
 
         # Espessuras: fina, média e marca-texto (botão de marca-texto no grupo de ferramentas)
@@ -579,7 +579,7 @@ class DrawingView(QWidget):
             parent=self._tools_group_frame,
         )
         self.chalk_btn.setIconSize(QSize(30, 20))
-        self.chalk_btn.setFixedSize(40, 34)
+        self.chalk_btn.setFixedSize(42, 34)
         self.chalk_btn.installEventFilter(self)
 
         self.eraser_btn = self._tool_button(
