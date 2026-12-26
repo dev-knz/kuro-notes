@@ -43,15 +43,51 @@ class StorageTests(unittest.TestCase):
             storage.validate_name("a" * 205)
 
     def test_create_note_and_subfolder_unique_numbering(self) -> None:
-        n1 = storage.create_note(self.root)
-        n2 = storage.create_note(self.root)
-        self.assertEqual(n1.name, "Sem título.md")
-        self.assertEqual(n2.name, "Sem título 2.md")
+        from mdnotes import i18n
 
-        d1 = storage.create_subfolder(self.root)
-        d2 = storage.create_subfolder(self.root)
-        self.assertEqual(d1.name, "Nova pasta")
-        self.assertEqual(d2.name, "Nova pasta 2")
+        prev_lang = i18n.get_language()
+        try:
+            en_dir = self.root / "en_ws"
+            en_dir.mkdir()
+            i18n.set_language(i18n.LANG_EN)
+            n1 = storage.create_note(en_dir)
+            n2 = storage.create_note(en_dir)
+            self.assertEqual(n1.name, "Untitled.md")
+            self.assertEqual(n2.name, "Untitled 2.md")
+            d1 = storage.create_subfolder(en_dir)
+            d2 = storage.create_subfolder(en_dir)
+            self.assertEqual(d1.name, "New folder")
+            self.assertEqual(d2.name, "New folder 2")
+            dr1 = storage.create_drawing(en_dir)
+            dr2 = storage.create_drawing(en_dir)
+            self.assertEqual(dr1.name, "Untitled drawing.taedraw")
+            self.assertEqual(dr2.name, "Untitled drawing 2.taedraw")
+            inf1 = storage.create_drawing(en_dir, mode="infinite")
+            inf2 = storage.create_drawing(en_dir, mode="infinite")
+            self.assertEqual(inf1.name, "Infinite board.taedraw")
+            self.assertEqual(inf2.name, "Infinite board 2.taedraw")
+
+            pt_dir = self.root / "pt_ws"
+            pt_dir.mkdir()
+            i18n.set_language(i18n.LANG_PT_BR)
+            pn1 = storage.create_note(pt_dir)
+            pn2 = storage.create_note(pt_dir)
+            self.assertEqual(pn1.name, "Sem título.md")
+            self.assertEqual(pn2.name, "Sem título 2.md")
+            pd1 = storage.create_subfolder(pt_dir)
+            pd2 = storage.create_subfolder(pt_dir)
+            self.assertEqual(pd1.name, "Nova pasta")
+            self.assertEqual(pd2.name, "Nova pasta 2")
+            pdr1 = storage.create_drawing(pt_dir)
+            pdr2 = storage.create_drawing(pt_dir)
+            self.assertEqual(pdr1.name, "Desenho sem título.taedraw")
+            self.assertEqual(pdr2.name, "Desenho sem título 2.taedraw")
+            pinf1 = storage.create_drawing(pt_dir, mode="infinite")
+            pinf2 = storage.create_drawing(pt_dir, mode="infinite")
+            self.assertEqual(pinf1.name, "Quadro infinito.taedraw")
+            self.assertEqual(pinf2.name, "Quadro infinito 2.taedraw")
+        finally:
+            i18n.set_language(prev_lang)
 
     def test_write_and_read_note_atomic(self) -> None:
         note = storage.create_note(self.root, " Ideias ")

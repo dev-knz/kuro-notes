@@ -16,6 +16,7 @@ from urllib.parse import unquote
 
 from PySide6.QtCore import QDate, QFile
 
+from . import i18n
 from .drawing_model import (
     PAGE_TYPE_PDF,
     PAPER_CREAM_GOODNOTES,
@@ -41,6 +42,22 @@ DEFAULT_NOTE_NAME = "Sem título"
 DEFAULT_FOLDER_NAME = "Nova pasta"
 DAILY_NOTES_DIR_NAME = "Daily"
 IGNORED_DIRS = {"assets", ".assets", ".git", "__pycache__", "node_modules"}
+
+
+def default_note_name() -> str:
+    return i18n.tr("default.note_name")
+
+
+def default_folder_name() -> str:
+    return i18n.tr("default.folder_name")
+
+
+def default_drawing_name() -> str:
+    return i18n.tr("default.drawing_name")
+
+
+def default_infinite_name() -> str:
+    return i18n.tr("default.infinite_name")
 
 # Caracteres proibidos em nomes de arquivo (cobre Linux, macOS e Windows).
 _INVALID_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
@@ -311,7 +328,7 @@ def unique_path(folder: Path, base: str, suffix: str = NOTE_SUFFIX) -> Path:
 
 def create_note(folder: Path, name: str | None = None) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    base = validate_name(name) if name else DEFAULT_NOTE_NAME
+    base = validate_name(name) if name else default_note_name()
     path = unique_path(folder, base, NOTE_SUFFIX)
     path.write_text("", encoding="utf-8")
     return path
@@ -405,7 +422,7 @@ def create_drawing(
     mode: str = "paged",
 ) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    default_name = "Quadro infinito" if mode == "infinite" else DEFAULT_DRAWING_NAME
+    default_name = default_infinite_name() if mode == "infinite" else default_drawing_name()
     base = validate_name(name) if name else default_name
     path = unique_path(folder, base, DRAW_SUFFIX)
     resolved_bg: str | None = (
@@ -449,7 +466,7 @@ def is_infinite_drawing(path: Path) -> bool:
 
 
 def create_subfolder(parent: Path, name: str | None = None) -> Path:
-    base = validate_name(name, is_dir=True) if name else DEFAULT_FOLDER_NAME
+    base = validate_name(name, is_dir=True) if name else default_folder_name()
     path = unique_path(parent, base, suffix="")
     path.mkdir(parents=True, exist_ok=False)
     return path
