@@ -180,6 +180,26 @@ def _right_padded_icon(icon_name: str, color: str, size: int = 14, right_pad: in
     return QIcon(pm)
 
 
+def _page_nav_icon(icon_name: str, active_color: str, size: int = 14) -> QIcon:
+    """Ícone de navegação de página (< / >) com contraste pleno ativo e ~45% de opacidade quando desabilitado."""
+    base_icon = icons.icon(icon_name, active_color, size=size, stroke=2.0)
+    normal_pm = base_icon.pixmap(QSize(size, size))
+
+    disabled_pm = QPixmap(normal_pm.size())
+    disabled_pm.setDevicePixelRatio(normal_pm.devicePixelRatio())
+    disabled_pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(disabled_pm)
+    painter.setOpacity(0.45)
+    painter.drawPixmap(0, 0, normal_pm)
+    painter.end()
+
+    result = QIcon()
+    result.addPixmap(normal_pm, QIcon.Mode.Normal, QIcon.State.Off)
+    result.addPixmap(normal_pm, QIcon.Mode.Active, QIcon.State.Off)
+    result.addPixmap(disabled_pm, QIcon.Mode.Disabled, QIcon.State.Off)
+    return result
+
+
 def _widget_contains_global(widget: QWidget, global_pos: QPoint) -> bool:
     if not widget.isVisible():
         return False

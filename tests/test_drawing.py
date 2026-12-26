@@ -1244,6 +1244,54 @@ class DrawingViewTests(unittest.TestCase):
         self.assertIn("border: 1.5px solid", sw_block)
         self.assertIn("padding: 2px;", sw_block)
 
+    def test_pagination_chevron_buttons_visible_when_disabled_and_enabled(self) -> None:
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QIcon
+
+        from mdnotes import theme
+
+        v = self.view
+        self.assertEqual(v.prev_page_btn.objectName(), "DrawPageNavBtn")
+        self.assertEqual(v.next_page_btn.objectName(), "DrawPageNavBtn")
+
+        # Em página única (1 / 1), ambos ficam desabilitados mas com pixmap visível (~45% de opacidade)
+        self.assertFalse(v.prev_page_btn.isEnabled())
+        self.assertFalse(v.next_page_btn.isEnabled())
+
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            p = theme.palette(theme_name)
+            v.apply_theme(p)
+            qss = theme.stylesheet(p)
+            idx_nav = qss.index("QToolButton#DrawPageNavBtn {")
+            self.assertIn("padding: 0px;", qss[idx_nav : idx_nav + 140])
+
+            for btn in (v.prev_page_btn, v.next_page_btn):
+                normal_img = btn.icon().pixmap(QSize(14, 14), QIcon.Mode.Normal).toImage()
+                disabled_img = btn.icon().pixmap(QSize(14, 14), QIcon.Mode.Disabled).toImage()
+                max_normal_alpha = max(
+                    normal_img.pixelColor(x, y).alpha()
+                    for x in range(normal_img.width())
+                    for y in range(normal_img.height())
+                )
+                max_disabled_alpha = max(
+                    disabled_img.pixelColor(x, y).alpha()
+                    for x in range(disabled_img.width())
+                    for y in range(disabled_img.height())
+                )
+                self.assertGreaterEqual(max_normal_alpha, 215)
+                self.assertGreaterEqual(max_disabled_alpha, 95)
+                self.assertLessEqual(max_disabled_alpha, 150)
+
+        # Ao adicionar uma 2ª página, os botões alternam para habilitado corretamente
+        v.insert_blank_page_after_current()
+        self._app.processEvents()
+        self.assertTrue(v.prev_page_btn.isEnabled())
+        self.assertFalse(v.next_page_btn.isEnabled())
+        v.go_prev_page()
+        self._app.processEvents()
+        self.assertFalse(v.prev_page_btn.isEnabled())
+        self.assertTrue(v.next_page_btn.isEnabled())
+
     def test_pen_popover_toggle_positioning_and_autoclose(self) -> None:
         v = self.view
         pop = v.pen_popover

@@ -2072,6 +2072,22 @@ QToolButton#DrawZoomBtn:hover {{
 QToolButton#DrawZoomBtn:pressed {{
     background: {p.selected};
 }}
+QToolButton#DrawPageNavBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0px;
+}}
+QToolButton#DrawPageNavBtn:hover {{
+    background: {p.hover};
+}}
+QToolButton#DrawPageNavBtn:pressed {{
+    background: {p.selected};
+}}
+QToolButton#DrawPageNavBtn:disabled {{
+    background: transparent;
+    border-color: transparent;
+}}
 QLabel#DrawPageLabel, QToolButton#DrawPageLabel {{
     color: {p.text};
     font-size: 11.5px;

@@ -128,6 +128,7 @@ from .popovers import (
     _chalk_dropdown_icon,
     _color_wheel_icon,
     _ColorSlotButton,
+    _page_nav_icon,
     _pen_dropdown_icon,
     _right_padded_icon,
     _size_dot_icon,
@@ -737,10 +738,10 @@ class DrawingView(QWidget):
         self.remove_page_btn.clicked.connect(lambda _=False: self.remove_current_page(confirm=True))
 
         self.prev_page_btn = QToolButton(self._doc_group_frame)
-        self.prev_page_btn.setObjectName("DrawZoomBtn")
+        self.prev_page_btn.setObjectName("DrawPageNavBtn")
         self.prev_page_btn.setAutoRaise(True)
-        self.prev_page_btn.setFixedSize(20, 24)
-        self.prev_page_btn.setIconSize(QSize(12, 12))
+        self.prev_page_btn.setFixedSize(22, 24)
+        self.prev_page_btn.setIconSize(QSize(14, 14))
         self.prev_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prev_page_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.prev_page_btn.setToolTip(i18n.tr("draw.action.prev_page"))
@@ -769,10 +770,10 @@ class DrawingView(QWidget):
         self.page_jump_input.hide()
 
         self.next_page_btn = QToolButton(self._doc_group_frame)
-        self.next_page_btn.setObjectName("DrawZoomBtn")
+        self.next_page_btn.setObjectName("DrawPageNavBtn")
         self.next_page_btn.setAutoRaise(True)
-        self.next_page_btn.setFixedSize(20, 24)
-        self.next_page_btn.setIconSize(QSize(12, 12))
+        self.next_page_btn.setFixedSize(22, 24)
+        self.next_page_btn.setIconSize(QSize(14, 14))
         self.next_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.next_page_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.next_page_btn.setToolTip(i18n.tr("draw.action.next_page"))
@@ -3640,8 +3641,8 @@ class DrawingView(QWidget):
         self.nav_drawer_btn.setIcon(icons.icon("thumbnails", strong, size=17))
         self.add_page_btn.setIcon(icons.icon("file_plus", strong, size=18))
         self.remove_page_btn.setIcon(icons.icon("trash", strong, size=16))
-        self.prev_page_btn.setIcon(icons.icon("chevron_left", strong, size=14))
-        self.next_page_btn.setIcon(icons.icon("chevron_right", strong, size=14))
+        self.prev_page_btn.setIcon(_page_nav_icon("chevron_left", strong, size=14))
+        self.next_page_btn.setIcon(_page_nav_icon("chevron_right", strong, size=14))
         self.bg_btn.setIcon(icons.icon("grid", strong, size=20))
         self.invert_pdf_btn.setIcon(icons.icon("contrast", strong, size=20))
         self.pdf_search_btn.setIcon(icons.icon("search", strong, size=20))
