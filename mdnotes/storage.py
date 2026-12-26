@@ -138,10 +138,10 @@ def ensure_pdf_notebook(pdf_path: Path) -> Path:
 
 def _kind_label(path: Path) -> str:
     if path.is_dir():
-        return "uma pasta"
+        return i18n.tr("storage.kind.folder")
     if is_paged_document(path):
-        return "um PDF" if is_pdf(path) else "um e-book"
-    return "um desenho" if is_drawing(path) else "uma nota"
+        return i18n.tr("storage.kind.pdf") if is_pdf(path) else i18n.tr("storage.kind.ebook")
+    return i18n.tr("storage.kind.drawing") if is_drawing(path) else i18n.tr("storage.kind.note")
 
 
 def _mtime(path: Path) -> float:
@@ -305,15 +305,15 @@ def validate_name(name: str, is_dir: bool = False) -> str:
                 name = name[: -len(suffix)].rstrip()
                 break
     if not name:
-        raise NoteError("O nome não pode ficar vazio.")
+        raise NoteError(i18n.tr("storage.err.empty_name"))
     if name in {".", ".."} or name.startswith("."):
-        raise NoteError("O nome não pode começar com ponto.")
+        raise NoteError(i18n.tr("storage.err.leading_dot"))
     if is_dir and name in IGNORED_DIRS:
-        raise NoteError(f'O nome "{name}" é reservado.')
+        raise NoteError(i18n.tr("storage.err.reserved_name", name=name))
     if _INVALID_CHARS.search(name):
-        raise NoteError('O nome não pode conter: \\ / : * ? " < > |')
+        raise NoteError(i18n.tr("storage.err.invalid_chars"))
     if len(name) > 200:
-        raise NoteError("O nome é longo demais.")
+        raise NoteError(i18n.tr("storage.err.too_long"))
     return name
 
 
@@ -520,7 +520,7 @@ def rename_note(path: Path, new_name: str) -> Path:
     same_file = target.exists() and path.exists() and target.samefile(path)
     if target.exists() and not same_file:
         kind = _kind_label(path)
-        raise NoteError(f'Já existe {kind} chamada "{name}".')
+        raise NoteError(i18n.tr("storage.err.duplicate_rename", kind=kind, name=name))
     _SEARCH_CACHE.pop(path, None)
     old_companion = pdf_annotation_path(path) if (not is_dir and is_paged_document(path)) else None
     os.replace(path, target)
@@ -664,9 +664,9 @@ def _migrate_note_assets(note_path: Path, old_dir: Path, new_dir: Path) -> None:
 def move_item(path: Path, target_dir: Path) -> Path:
     """Move uma nota (.md), desenho (.taedraw), PDF (.pdf) ou subpasta para `target_dir`, migrando assets."""
     if not path.exists():
-        raise NoteError("O item de origem não existe mais.")
+        raise NoteError(i18n.tr("storage.err.source_missing"))
     if not target_dir.is_dir():
-        raise NoteError("A pasta de destino não é válida.")
+        raise NoteError(i18n.tr("storage.err.invalid_dest"))
 
     old_dir = path.parent
     if old_dir == target_dir:
@@ -674,13 +674,13 @@ def move_item(path: Path, target_dir: Path) -> Path:
 
     is_dir = path.is_dir()
     if is_dir and (target_dir == path or target_dir.is_relative_to(path)):
-        raise NoteError("Não é possível mover uma pasta para dentro dela mesma.")
+        raise NoteError(i18n.tr("storage.err.move_into_self"))
 
     target = target_dir / path.name
     if target.exists():
         kind = _kind_label(path)
         label = path.name if is_dir else path.stem
-        raise NoteError(f'Já existe {kind} chamada "{label}" na pasta de destino.')
+        raise NoteError(i18n.tr("storage.err.duplicate_move", kind=kind, name=label))
 
     companion = pdf_annotation_path(path) if (not is_dir and is_paged_document(path)) else None
     if not is_dir and path.suffix.lower() in ITEM_SUFFIXES:
@@ -730,7 +730,7 @@ def save_image_bytes(base_dir: Path, raw: bytes, ext: str = "png") -> str:
     if clean_ext == "jpeg":
         clean_ext = "jpg"
     if clean_ext in {"svg", "svg+xml"}:
-        raise NoteError("Arquivos SVG não são permitidos por segurança.")
+        raise NoteError(i18n.tr("storage.err.svg_blocked"))
     assets_dir = base_dir / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
 
@@ -745,12 +745,12 @@ def save_image_bytes(base_dir: Path, raw: bytes, ext: str = "png") -> str:
 def copy_image_file(base_dir: Path, src_path: Path) -> str:
     """Copia um arquivo de imagem externo para `<base_dir>/assets/` e retorna o caminho relativo."""
     if not src_path.is_file():
-        raise NoteError("Arquivo de imagem não encontrado.")
+        raise NoteError(i18n.tr("storage.err.image_not_found"))
     suffix = src_path.suffix.lower()
     if suffix == ".svg":
-        raise NoteError("Arquivos SVG não são permitidos por segurança.")
+        raise NoteError(i18n.tr("storage.err.svg_blocked"))
     if suffix not in IMAGE_SUFFIXES:
-        raise NoteError("Formato de imagem não suportado.")
+        raise NoteError(i18n.tr("storage.err.image_unsupported"))
     return save_image_bytes(base_dir, src_path.read_bytes(), ext=suffix.lstrip("."))
 
 
@@ -758,11 +758,11 @@ def save_image(base_dir: Path, data_url: str, hint_name: str = "") -> str:
     """Salva uma imagem (data URL base64) em `<base_dir>/assets/` e retorna o caminho relativo."""
     match = _DATA_URL_RE.match(data_url.strip())
     if not match:
-        raise NoteError("Formato de imagem inválido.")
+        raise NoteError(i18n.tr("storage.err.image_invalid"))
     fmt, b64_data = match.groups()
     fmt_lower = fmt.lower()
     if fmt_lower in {"svg", "svg+xml"}:
-        raise NoteError("Arquivos SVG não são permitidos por segurança.")
+        raise NoteError(i18n.tr("storage.err.svg_blocked"))
     ext_map = {"jpeg": "jpg", "webp": "webp", "gif": "gif", "png": "png", "bmp": "bmp"}
     ext = ext_map.get(fmt_lower, "png")
     raw = base64.b64decode(b64_data)

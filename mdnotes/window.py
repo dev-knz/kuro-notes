@@ -830,7 +830,7 @@ class MainWindow(QMainWindow):
             path = storage.ensure_daily_note(self.folder, iso_date)
         except (OSError, ValueError, TypeError) as exc:
             QMessageBox.warning(
-                self, __app_name__, f"Não foi possível abrir a nota do dia:\n{exc}"
+                self, __app_name__, i18n.tr("dialog.err.open_daily", error=exc)
             )
             return None
         if not existed:
@@ -1635,14 +1635,15 @@ class MainWindow(QMainWindow):
     def _on_page_count_mismatch(self, _pane: DocumentPane, saved: int, current: int) -> None:
         """Aviso discreto na barra de status: a paginação do e-book mudou desde a criação das anotações."""
         self.statusBar().showMessage(
-            f"Este e-book agora tem {current} páginas (eram {saved} quando foi anotado); "
-            "as anotações podem estar desalinhadas.",
+            i18n.tr("dialog.ebook_pages_changed", current=current, saved=saved),
             12000,
         )
 
     def _on_drawing_save_failed(self, pane: DocumentPane, message: str) -> None:
-        name = pane.current.name if pane.current else "desenho"
-        self.statusBar().showMessage(f"Erro ao salvar “{name}”: {message}", 8000)
+        name = pane.current.name if pane.current else i18n.tr("storage.kind.drawing")
+        self.statusBar().showMessage(
+            i18n.tr("dialog.err.save_file", name=name, error=message), 8000
+        )
 
     # ------------------------------------------------------------------ #
     # Busca rápida (Ctrl+P / CommandBar) e Menu de Documentos (▾)        #
@@ -1971,7 +1972,7 @@ class MainWindow(QMainWindow):
         pane = self.active_pane
         menu = QMenu(self)
         if not pane.headings:
-            empty = menu.addAction("Nenhum cabeçalho (#) nesta nota")
+            empty = menu.addAction(i18n.tr("dialog.toc.empty"))
             empty.setEnabled(False)
         else:
             for h in pane.headings:
@@ -1993,20 +1994,26 @@ class MainWindow(QMainWindow):
         has_note = self.current is not None and not is_draw
         p = theme.palette(self.theme_name)
 
-        pdf_label = "Exportar caderno como PDF anotado…" if is_draw else "Exportar nota como PDF…"
+        pdf_label = (
+            i18n.tr("dialog.export.pdf_notebook_action")
+            if is_draw
+            else i18n.tr("dialog.export.pdf_note_action")
+        )
         pdf_act = menu.addAction(icons.icon("download", p.muted), pdf_label)
         pdf_act.setShortcut("Ctrl+Shift+E")
         pdf_act.setEnabled(self.current is not None)
         pdf_act.triggered.connect(self.export_pdf)
 
-        html_act = menu.addAction(icons.icon("code", p.muted), "Exportar nota como HTML…")
+        html_act = menu.addAction(
+            icons.icon("code", p.muted), i18n.tr("dialog.export.html_note_action")
+        )
         html_act.setEnabled(has_note)
         html_act.triggered.connect(self.export_html)
 
         menu.addSeparator()
         clean_act = menu.addAction(
             icons.icon("image_clean", p.muted),
-            "Limpar imagens órfãs (assets/)…",
+            i18n.tr("dialog.export.clean_assets_action"),
         )
         clean_act.setEnabled(self.folder is not None)
         clean_act.triggered.connect(self.clean_orphan_assets)
@@ -2028,9 +2035,9 @@ class MainWindow(QMainWindow):
         default_target = str(current.with_suffix(".pdf"))
         target_str, _ = QFileDialog.getSaveFileName(
             self,
-            "Exportar nota como PDF",
+            i18n.tr("dialog.export.pdf_title"),
             default_target,
-            "Documento PDF (*.pdf)",
+            i18n.tr("dialog.export.pdf_filter"),
         )
         if not target_str:
             return
@@ -2043,8 +2050,8 @@ class MainWindow(QMainWindow):
                 if not ok:
                     QMessageBox.warning(
                         self,
-                        "Exportar PDF",
-                        f"Não foi possível exportar o PDF em:\n{target}",
+                        i18n.tr("dialog.export.pdf_error_title"),
+                        i18n.tr("dialog.export.pdf_error_body", target=target),
                     )
 
             target_pane.editor.export_pdf(target, _finished)
@@ -2059,9 +2066,9 @@ class MainWindow(QMainWindow):
         default_target = str(current.with_suffix(".html"))
         target_str, _ = QFileDialog.getSaveFileName(
             self,
-            "Exportar nota como HTML",
+            i18n.tr("dialog.export.html_title"),
             default_target,
-            "Página HTML (*.html)",
+            i18n.tr("dialog.export.html_filter"),
         )
         if not target_str:
             return
@@ -2075,8 +2082,8 @@ class MainWindow(QMainWindow):
                 if not ok:
                     QMessageBox.warning(
                         self,
-                        "Exportar HTML",
-                        f"Não foi possível exportar o HTML em:\n{target}",
+                        i18n.tr("dialog.export.html_error_title"),
+                        i18n.tr("dialog.export.html_error_body", target=target),
                     )
 
             target_pane.editor.export_html(target, title, _finished)
@@ -2092,8 +2099,8 @@ class MainWindow(QMainWindow):
             orphans = storage.find_orphan_assets(folder)
             if not orphans:
                 self._modal_overlay.open_notice(
-                    "Limpar imagens órfãs",
-                    "Nenhuma imagem órfã encontrada nas pastas assets/.",
+                    i18n.tr("dialog.clean_assets.title"),
+                    i18n.tr("dialog.clean_assets.none"),
                 )
                 return
 
@@ -2101,28 +2108,28 @@ class MainWindow(QMainWindow):
             preview_limit = 8
             lines = [f"• {p.relative_to(folder).as_posix()}" for p in orphans[:preview_limit]]
             if count > preview_limit:
-                lines.append(f"… e mais {count - preview_limit} arquivo(s).")
-            item_label = "imagens órfãs serão movidas" if count > 1 else "imagem órfã será movida"
-            message = (
-                f"{count} {item_label} para a lixeira:\n\n"
-                + "\n".join(lines)
-                + "\n\nDeseja continuar?"
+                lines.append(i18n.tr("dialog.clean_assets.more", count=count - preview_limit))
+            confirm_key = (
+                "dialog.clean_assets.confirm_plural"
+                if count > 1
+                else "dialog.clean_assets.confirm_singular"
             )
+            message = i18n.tr(confirm_key, count=count, files="\n".join(lines))
 
             def _confirm_clean() -> None:
                 removed = storage.clean_orphan_assets(folder)
                 removed_count = len(removed)
-                plural = (
-                    "imagens órfãs foram movidas"
+                done_key = (
+                    "dialog.clean_assets.done_plural"
                     if removed_count > 1
-                    else "imagem órfã foi movida"
+                    else "dialog.clean_assets.done_singular"
                 )
-                self.statusBar().showMessage(f"{removed_count} {plural} para a lixeira.", 6000)
+                self.statusBar().showMessage(i18n.tr(done_key, count=removed_count), 6000)
 
             self._modal_overlay.open_confirm(
-                "Limpar imagens órfãs",
+                i18n.tr("dialog.clean_assets.title"),
                 message,
-                confirm_label="Mover para lixeira",
+                confirm_label=i18n.tr("dialog.clean_assets.confirm_btn"),
                 danger=True,
                 on_confirm=_confirm_clean,
             )
@@ -2184,21 +2191,26 @@ class MainWindow(QMainWindow):
         except storage.NoteError:
             return
 
-        ans = QMessageBox.question(
-            self,
-            "Nota não encontrada",
-            f'A nota "{clean_name}" ainda não existe.\nDeseja criá-la agora?',
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
+        box = QMessageBox(self)
+        box.setWindowTitle(i18n.tr("dialog.missing_note.title"))
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(i18n.tr("dialog.missing_note.body", name=clean_name))
+        create_btn = box.addButton(
+            i18n.tr("dialog.missing_note.create"), QMessageBox.ButtonRole.AcceptRole
         )
-        if ans != QMessageBox.StandardButton.Yes:
+        box.addButton(i18n.tr("dialog.cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(create_btn)
+        box.exec()
+        if box.clickedButton() is not create_btn:
             return
 
         def _create_linked() -> None:
             try:
                 new_path = storage.create_note(base_dir, clean_name)
             except (storage.NoteError, OSError) as exc:
-                QMessageBox.warning(self, __app_name__, f"Não foi possível criar a nota:\n{exc}")
+                QMessageBox.warning(
+                    self, __app_name__, i18n.tr("dialog.err.create_note", error=exc)
+                )
                 return
             self.sidebar.set_notes(
                 storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
@@ -2213,7 +2225,11 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
 
     def _ask_folder(self, first_run: bool = False) -> Path | None:
-        title = "Escolha a pasta das suas notas" if first_run else "Escolher pasta de notas"
+        title = (
+            i18n.tr("dialog.folder.choose_first")
+            if first_run
+            else i18n.tr("dialog.folder.choose")
+        )
         start = str(self.folder or Path.home())
         chosen = QFileDialog.getExistingDirectory(self, title, start)
         return Path(chosen).expanduser().resolve() if chosen else None
@@ -2297,15 +2313,21 @@ class MainWindow(QMainWindow):
             if resolved in prompted_paths:
                 should_reload = prompted_paths[resolved]
             else:
-                ans = QMessageBox.question(
-                    self,
-                    "Nota modificada externamente",
-                    f'A nota "{current.stem}" foi alterada por outro programa.\n'
-                    "Deseja recarregar a versão do disco (descartando edições não salvas)?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No,
+                box = QMessageBox(self)
+                box.setWindowTitle(i18n.tr("dialog.external_change.title"))
+                box.setIcon(QMessageBox.Icon.Question)
+                box.setText(i18n.tr("dialog.external_change.body", name=current.stem))
+                reload_btn = box.addButton(
+                    i18n.tr("dialog.external_change.reload"),
+                    QMessageBox.ButtonRole.AcceptRole,
                 )
-                should_reload = ans == QMessageBox.StandardButton.Yes
+                keep_btn = box.addButton(
+                    i18n.tr("dialog.external_change.keep"),
+                    QMessageBox.ButtonRole.RejectRole,
+                )
+                box.setDefaultButton(keep_btn)
+                box.exec()
+                should_reload = box.clickedButton() is reload_btn
                 prompted_paths[resolved] = should_reload
             if should_reload:
                 pane.last_disk_text = disk_text
@@ -2340,7 +2362,9 @@ class MainWindow(QMainWindow):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            QMessageBox.warning(self, __app_name__, f"Não foi possível usar a pasta:\n{exc}")
+            QMessageBox.warning(
+                self, __app_name__, i18n.tr("dialog.err.use_folder", error=exc)
+            )
             return
 
         self._cancel_passive_sync()
@@ -2443,7 +2467,7 @@ class MainWindow(QMainWindow):
         if not self.folder.is_dir():
             for pane in self._open_panes():
                 pane.tab_bar.clear()
-                self._show_empty("A pasta de notas não está mais disponível", pane=pane)
+                self._show_empty(i18n.tr("dialog.folder.unavailable"), pane=pane)
             self.sidebar.set_notes([], None)
             return
         self._sync_watcher()
@@ -2605,7 +2629,9 @@ class MainWindow(QMainWindow):
                 stash_previous=True,
             )
         except (OSError, DrawingFormatError) as exc:
-            QMessageBox.warning(self, __app_name__, f"Não foi possível abrir o caderno:\n{exc}")
+            QMessageBox.warning(
+                self, __app_name__, i18n.tr("dialog.err.open_notebook", error=exc)
+            )
             self._refresh_list()
             return
         target.current = shown
@@ -2642,7 +2668,9 @@ class MainWindow(QMainWindow):
                 self._ignore_file_events_until = time.monotonic() + 0.65
                 notebook = storage.ensure_pdf_notebook(path)
             except (OSError, PdfEngineError) as exc:
-                QMessageBox.warning(self, __app_name__, f"Não foi possível abrir o documento:\n{exc}")
+                QMessageBox.warning(
+                    self, __app_name__, i18n.tr("dialog.err.open_document", error=exc)
+                )
                 self._refresh_list()
                 return
             self._load_drawing(notebook, display_path=path, pane=target)
@@ -2660,7 +2688,9 @@ class MainWindow(QMainWindow):
             try:
                 text = storage.read_note(path)
             except OSError as exc:
-                QMessageBox.warning(self, __app_name__, f"Não foi possível abrir a nota:\n{exc}")
+                QMessageBox.warning(
+                    self, __app_name__, i18n.tr("dialog.err.open_note", error=exc)
+                )
                 self._refresh_list()
                 return
             sig = _file_stat_sig(path)
@@ -2781,7 +2811,9 @@ class MainWindow(QMainWindow):
                     self.current,
                 )
         except OSError as exc:
-            self.statusBar().showMessage(f"Erro ao salvar “{path.name}”: {exc}", 8000)
+            self.statusBar().showMessage(
+                i18n.tr("dialog.err.save_file", name=path.name, error=exc), 8000
+            )
 
     def save_now(self) -> None:
         self._flush_then(lambda: None)
@@ -2805,7 +2837,9 @@ class MainWindow(QMainWindow):
         try:
             rel_path = storage.save_image(base_dir, data_url, filename)
         except (storage.NoteError, OSError) as exc:
-            QMessageBox.warning(self, __app_name__, f"Não foi possível salvar a imagem:\n{exc}")
+            QMessageBox.warning(
+                self, __app_name__, i18n.tr("dialog.err.save_image", error=exc)
+            )
             return
         alt = Path(filename).stem if filename else "imagem"
         pane.editor.insert_image(rel_path, alt)
@@ -2827,7 +2861,9 @@ class MainWindow(QMainWindow):
             try:
                 path = storage.create_note(directory)
             except OSError as exc:
-                QMessageBox.warning(self, __app_name__, f"Não foi possível criar a nota:\n{exc}")
+                QMessageBox.warning(
+                    self, __app_name__, i18n.tr("dialog.err.create_note", error=exc)
+                )
                 return
             pane = self.active_pane
             pane.open_request += 1
@@ -2859,7 +2895,9 @@ class MainWindow(QMainWindow):
                     mode=mode,
                 )
             except OSError as exc:
-                QMessageBox.warning(self, __app_name__, f"Não foi possível criar o desenho:\n{exc}")
+                QMessageBox.warning(
+                    self, __app_name__, i18n.tr("dialog.err.create_drawing", error=exc)
+                )
                 return
             pane = self.active_pane
             pane.open_request += 1
@@ -2890,7 +2928,9 @@ class MainWindow(QMainWindow):
             try:
                 sub = storage.create_subfolder(directory)
             except (storage.NoteError, OSError) as exc:
-                QMessageBox.warning(self, __app_name__, f"Não foi possível criar a pasta:\n{exc}")
+                QMessageBox.warning(
+                    self, __app_name__, i18n.tr("dialog.err.create_folder", error=exc)
+                )
                 return
             self._sync_watcher()
             self.sidebar.set_notes(
@@ -3005,11 +3045,15 @@ class MainWindow(QMainWindow):
             try:
                 new_path = storage.rename_note(path, new_name)
             except storage.NoteError as exc:
-                QMessageBox.information(self, "Renomear", str(exc))
+                QMessageBox.information(self, i18n.tr("dialog.rename.title"), str(exc))
                 self._refresh_list()
                 return
             except OSError as exc:
-                QMessageBox.warning(self, "Renomear", f"Não foi possível renomear:\n{exc}")
+                QMessageBox.warning(
+                    self,
+                    i18n.tr("dialog.rename.title"),
+                    i18n.tr("dialog.rename.error_body", error=exc),
+                )
                 self._refresh_list()
                 return
 
@@ -3029,11 +3073,15 @@ class MainWindow(QMainWindow):
             try:
                 new_path = storage.move_item(path, target_dir)
             except storage.NoteError as exc:
-                QMessageBox.information(self, "Mover", str(exc))
+                QMessageBox.information(self, i18n.tr("dialog.move.title"), str(exc))
                 self._refresh_list()
                 return
             except OSError as exc:
-                QMessageBox.warning(self, "Mover", f"Não foi possível mover:\n{exc}")
+                QMessageBox.warning(
+                    self,
+                    i18n.tr("dialog.move.title"),
+                    i18n.tr("dialog.move.error_body", error=exc),
+                )
                 self._refresh_list()
                 return
 

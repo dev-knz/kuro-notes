@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QEvent, QPointF, QSettings, Qt
 from PySide6.QtGui import QMouseEvent, QPointingDevice, QTabletEvent
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 from mdnotes import storage, theme
 from mdnotes.drawing import PATTERN_SPACING, TOOL_HAND, TOOL_PEN
@@ -166,13 +166,13 @@ class StandardPageAndDeleteTests(unittest.TestCase):
         self.assertEqual(self.view.canvas.page_stroke_count(p2_id), 1)
 
         # Se o usuário cancelar a confirmação, a página não é removida
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Cancel) as mock_q:
+        with patch.object(self.view, "_confirm_delete_page", return_value=False) as mock_q:
             self.assertFalse(self.view.remove_current_page(confirm=True))
             mock_q.assert_called_once()
         self.assertEqual(self.view.canvas.page_count, 2)
 
         # Se confirmar, a página é removida e Ctrl+Z restaura página + traços
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as mock_q:
+        with patch.object(self.view, "_confirm_delete_page", return_value=True) as mock_q:
             self.assertTrue(self.view.remove_current_page(confirm=True))
             mock_q.assert_called_once()
         self.assertEqual(self.view.canvas.page_count, 1)

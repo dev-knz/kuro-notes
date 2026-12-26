@@ -147,6 +147,75 @@ class TestDeleteDialogI18n(unittest.TestCase):
             self.assertIn("Cancelar", btn_texts_pt)
             box_pt.deleteLater()
 
+    def test_storage_validation_and_collision_errors_localized(self) -> None:
+        n1 = storage.create_note(self.root, "Alpha").resolve()
+        n2 = storage.create_note(self.root, "Beta").resolve()
+        sub = storage.create_subfolder(self.root, "Sub").resolve()
+
+        i18n.set_language("en")
+        with self.assertRaises(storage.NoteError) as ctx_empty:
+            storage.validate_name("   ")
+        self.assertEqual(str(ctx_empty.exception), "Name cannot be empty.")
+
+        with self.assertRaises(storage.NoteError) as ctx_dup:
+            storage.rename_note(n2, "Alpha")
+        self.assertIn("note", str(ctx_dup.exception))
+        self.assertNotIn("Já existe", str(ctx_dup.exception))
+
+        with self.assertRaises(storage.NoteError) as ctx_self:
+            storage.move_item(sub, sub)
+        self.assertIn("Cannot move", str(ctx_self.exception))
+
+        i18n.set_language("pt_BR")
+        with self.assertRaises(storage.NoteError) as ctx_empty_pt:
+            storage.validate_name("   ")
+        self.assertEqual(str(ctx_empty_pt.exception), "O nome não pode ficar vazio.")
+
+        with self.assertRaises(storage.NoteError) as ctx_dup_pt:
+            storage.rename_note(n2, "Alpha")
+        self.assertIn("uma nota", str(ctx_dup_pt.exception))
+
+        self.assertTrue(n1.exists())
+
+    def test_modal_overlay_and_sidebar_context_menu_localized(self) -> None:
+        i18n.set_language("en")
+        self.win._modal_overlay.open_confirm(
+            i18n.tr("dialog.clean_assets.title"),
+            i18n.tr("dialog.clean_assets.none"),
+            on_confirm=lambda: None,
+        )
+        self.assertEqual(self.win._modal_overlay.confirm_cancel_btn.text(), "Cancel")
+        self.assertEqual(self.win._modal_overlay.confirm_ok_btn.text(), "Confirm")
+        self.win._modal_overlay.hide()
+
+        self.win._modal_overlay.open_notice(
+            i18n.tr("dialog.clean_assets.title"),
+            i18n.tr("dialog.clean_assets.none"),
+        )
+        self.assertEqual(self.win._modal_overlay.confirm_ok_btn.text(), "Got it")
+        self.win._modal_overlay.hide()
+
+        # Sidebar context menu em inglês não vaza termos PT-BR
+        from PySide6.QtCore import QPoint
+
+        menu = self.win.sidebar._build_context_menu(QPoint(-10, -10))
+        labels = [a.text() for a in menu.actions() if not a.isSeparator()]
+        self.assertIn("New folder", labels)
+        self.assertIn("New note", labels)
+        for lbl in labels:
+            self.assertNotIn("Nova ", lbl)
+            self.assertNotIn("Excluir", lbl)
+
+        i18n.set_language("pt_BR")
+        self.win._modal_overlay.open_confirm(
+            i18n.tr("dialog.clean_assets.title"),
+            i18n.tr("dialog.clean_assets.none"),
+            on_confirm=lambda: None,
+        )
+        self.assertEqual(self.win._modal_overlay.confirm_cancel_btn.text(), "Cancelar")
+        self.assertEqual(self.win._modal_overlay.confirm_ok_btn.text(), "Confirmar")
+        self.win._modal_overlay.hide()
+
     def test_i18n_en_pt_br_key_parity(self) -> None:
         en_keys = set(i18n.TRANSLATIONS["en"].keys())
         pt_keys = set(i18n.TRANSLATIONS["pt_BR"].keys())

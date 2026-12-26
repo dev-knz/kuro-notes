@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import i18n, icons
 from ..theme import DARK, Palette, create_mono_font, create_ui_font
 from .formatting import has_card_formatting, render_card_html, strip_card_formatting
 from .scheduler import DEFAULT_EASE_FACTOR
@@ -1724,7 +1724,7 @@ class FlashcardModalOverlay(QWidget):
         title: str,
         message: str,
         *,
-        confirm_label: str = "Confirmar",
+        confirm_label: str | None = None,
         danger: bool = False,
         on_confirm: Callable[[], None],
         on_cancel: Callable[[], None] | None = None,
@@ -1734,8 +1734,11 @@ class FlashcardModalOverlay(QWidget):
         self._cancel_cb = on_cancel
 
         self.confirm_message_label.setText(message)
+        self.confirm_cancel_btn.setText(i18n.tr("dialog.cancel"))
         self.confirm_cancel_btn.show()
-        self.confirm_ok_btn.setText(confirm_label)
+        self.confirm_ok_btn.setText(
+            confirm_label if confirm_label is not None else i18n.tr("dialog.confirm")
+        )
         self.confirm_ok_btn.setObjectName(
             "FlashcardsDangerBtn" if danger else "FlashcardsPrimaryBtn"
         )
@@ -1751,7 +1754,7 @@ class FlashcardModalOverlay(QWidget):
         title: str,
         message: str,
         *,
-        button_label: str = "Entendi",
+        button_label: str | None = None,
         on_close: Callable[[], None] | None = None,
     ) -> None:
         self._clear_callbacks()
@@ -1760,7 +1763,9 @@ class FlashcardModalOverlay(QWidget):
 
         self.confirm_message_label.setText(message)
         self.confirm_cancel_btn.hide()
-        self.confirm_ok_btn.setText(button_label)
+        self.confirm_ok_btn.setText(
+            button_label if button_label is not None else i18n.tr("dialog.ok")
+        )
         self.confirm_ok_btn.setObjectName("FlashcardsPrimaryBtn")
         st = self.confirm_ok_btn.style()
         if st is not None:

@@ -112,7 +112,9 @@ class DrawingModelAndStorageTests(unittest.TestCase):
         self.assertEqual(renamed.name, "Esboço.taedraw")
         with self.assertRaises(storage.NoteError) as ctx:
             storage.rename_note(d2, "Esboço")
-        self.assertIn("desenho", str(ctx.exception))
+        from mdnotes import i18n
+
+        self.assertIn(i18n.tr("storage.kind.drawing"), str(ctx.exception))
 
         sub = storage.create_subfolder(self.root, "Sub")
         moved = storage.move_item(renamed, sub)

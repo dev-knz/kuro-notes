@@ -3030,7 +3030,7 @@ class DrawingView(QWidget):
         self.hide_color_popover()
         file_str, _ = QFileDialog.getOpenFileName(
             self,
-            "Inserir imagem no desenho",
+            i18n.tr("dialog.insert_image.title"),
             str(self._path.parent),
             "Imagens (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.svg)",
         )
@@ -3317,6 +3317,23 @@ class DrawingView(QWidget):
         self._refresh_nav_drawer_pages()
         return page
 
+    def _build_delete_page_dialog(self) -> tuple[QMessageBox, QWidget]:
+        box = QMessageBox(self)
+        box.setWindowTitle(i18n.tr("dialog.delete_page.title"))
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(i18n.tr("dialog.delete_page.body"))
+        del_btn = box.addButton(
+            i18n.tr("dialog.delete.confirm"), QMessageBox.ButtonRole.DestructiveRole
+        )
+        cancel_btn = box.addButton(i18n.tr("dialog.cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_btn)
+        return box, del_btn
+
+    def _confirm_delete_page(self) -> bool:
+        box, del_btn = self._build_delete_page_dialog()
+        box.exec()
+        return box.clickedButton() is del_btn
+
     def remove_current_page(self, *, confirm: bool = True) -> bool:
         """Remove a página atual (desabilitado se houver apenas 1 página; pede confirmação se tiver traços)."""
         if self._read_only or self.canvas.page_count <= 1:
@@ -3331,16 +3348,8 @@ class DrawingView(QWidget):
             self.canvas.page_stroke_count(cur.page_id) > 0
             or self.canvas.page_image_count(cur.page_id) > 0
         )
-        if confirm and has_content:
-            ans = QMessageBox.question(
-                self,
-                "Excluir página",
-                "Esta página contém anotações. Deseja realmente excluí-la?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if ans != QMessageBox.StandardButton.Yes:
-                return False
+        if confirm and has_content and not self._confirm_delete_page():
+            return False
         self._undo.push(_PageRemoveCommand(self.canvas, cur.page_id))
         self._sync_pdf_controls()
         self._refresh_nav_drawer_pages()
@@ -3379,9 +3388,9 @@ class DrawingView(QWidget):
         default_target = str(self._path.parent / f"{stem}.pdf")
         target_str, _ = QFileDialog.getSaveFileName(
             self,
-            "Exportar caderno como PDF anotado",
+            i18n.tr("dialog.export.pdf_notebook_title"),
             default_target,
-            "Documento PDF (*.pdf)",
+            i18n.tr("dialog.export.pdf_filter"),
         )
         if not target_str:
             return None
@@ -3391,8 +3400,8 @@ class DrawingView(QWidget):
         if not self.export_to_pdf(target):
             QMessageBox.warning(
                 self,
-                "Exportar PDF",
-                f"Não foi possível exportar o PDF em:\n{target}",
+                i18n.tr("dialog.export.pdf_error_title"),
+                i18n.tr("dialog.export.pdf_error_body", target=target),
             )
             return None
         return target
