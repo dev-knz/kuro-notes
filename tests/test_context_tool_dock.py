@@ -1,0 +1,333 @@
+"""Testes unitários da barra vertical flutuante contextual do viewport de desenho."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QPointF
+from PySide6.QtWidgets import QApplication
+
+from mdnotes import i18n, storage
+from mdnotes.drawing.canvas import (
+    ERASER_SIZE_PRESETS,
+    TOOL_CHALK,
+    TOOL_ERASER,
+    TOOL_HAND,
+    TOOL_LASER,
+    TOOL_LASSO,
+    TOOL_PEN,
+    TOOL_SELECT,
+)
+from mdnotes.drawing.context_dock import CONTEXT_DOCK_RIGHT_MARGIN
+from mdnotes.drawing.view import DrawingView
+from mdnotes.drawing_model import Stroke, new_stroke_id
+from mdnotes.theme import BLUE, DARK, LIGHT, PALETTES, stylesheet
+from mdnotes.window import MainWindow
+
+
+class TestContextToolDock(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        self._prev_lang = i18n.get_language()
+        i18n.set_language("en")
+
+    def tearDown(self) -> None:
+        i18n.set_language(self._prev_lang)
+
+    def _make_view(self, width: int = 960, height: int = 680) -> DrawingView:
+        view = DrawingView(use_opengl=False)
+        view.apply_theme(PALETTES[LIGHT])
+        view.resize(width, height)
+        view.show()
+        self._app.processEvents()
+        return view
+
+    def test_contextual_visibility_switches_with_tool_and_read_only(self) -> None:
+        view = self._make_view()
+        try:
+            dock = view.context_tool_dock
+
+            view.set_tool(TOOL_PEN)
+            self._app.processEvents()
+            self.assertEqual(dock.mode, "writing")
+            self.assertTrue(dock.isVisible())
+            self.assertTrue(dock.pen_btn.isChecked())
+
+            view.set_tool(TOOL_CHALK)
+            self._app.processEvents()
+            self.assertEqual(dock.mode, "writing")
+            self.assertTrue(dock.isVisible())
+            self.assertTrue(dock.chalk_btn.isChecked())
+
+            view.set_width_preset("highlighter")
+            self._app.processEvents()
+            self.assertEqual(dock.mode, "writing")
+            self.assertTrue(dock.isVisible())
+            self.assertTrue(dock.highlighter_btn.isChecked())
+
+            view.set_tool(TOOL_ERASER)
+            self._app.processEvents()
+            self.assertEqual(dock.mode, "eraser")
+            self.assertTrue(dock.isVisible())
+
+            for hidden_tool in (TOOL_HAND, TOOL_LASSO, TOOL_SELECT, TOOL_LASER):
+                view.set_tool(hidden_tool)
+                self._app.processEvents()
+                self.assertEqual(dock.mode, "hidden", f"Esperado oculto para {hidden_tool}")
+                self.assertFalse(dock.isVisible(), f"Dock deveria estar oculto para {hidden_tool}")
+
+            view.set_tool(TOOL_PEN)
+            self._app.processEvents()
+            self.assertEqual(dock.mode, "writing")
+
+            view.set_read_only(True)
+            self._app.processEvents()
+            self.assertEqual(dock.mode, "hidden")
+            self.assertFalse(dock.isVisible())
+
+            view.set_read_only(False)
+            self._app.processEvents()
+            self.assertEqual(dock.mode, "writing")
+            self.assertTrue(dock.isVisible())
+        finally:
+            view.close()
+
+    def test_bidirectional_sync_color_thickness_and_eraser_options(self) -> None:
+        view = self._make_view()
+        try:
+            dock = view.context_tool_dock
+            view.set_tool(TOOL_PEN)
+            self._app.processEvents()
+
+            # Espessura via popover do dock -> sincroniza toolbar e canvas
+            view.toggle_context_thickness_popover()
+            self._app.processEvents()
+            self.assertTrue(view.context_thickness_popover.isVisible())
+            view.context_thickness_popover.buttons["thick"].click()
+            self._app.processEvents()
+            self.assertTrue(view.width_btns["thick"].isChecked())
+            self.assertEqual(dock._active_width_preset, "thick")
+
+            # Espessura via toolbar -> sincroniza dock e popover
+            view.set_width_preset("thin")
+            self._app.processEvents()
+            self.assertEqual(dock._active_width_preset, "thin")
+            self.assertTrue(view.context_thickness_popover.buttons["thin"].isChecked())
+
+            # Cor via dock -> sincroniza toolbar e canvas
+            dock.color_swatch_btns[2].click()
+            self._app.processEvents()
+            target_slot = dock._quick_slot_indices[2]
+            self.assertEqual(view._active_color_slot, target_slot)
+            self.assertTrue(view.color_slot_buttons[target_slot].isChecked())
+
+            # Cor via toolbar -> sincroniza dock
+            view.select_color_slot(1)
+            self._app.processEvents()
+            self.assertEqual(dock._active_color_slot, 1)
+
+            # Modo borracha: tamanhos e filtro apenas marca-texto
+            view.set_tool(TOOL_ERASER)
+            self._app.processEvents()
+            for key in ("small", "medium", "large"):
+                dock.eraser_size_btns[key].click()
+                self._app.processEvents()
+                self.assertEqual(view.canvas.eraser_size_preset, key)
+                self.assertAlmostEqual(
+                    view.canvas.eraser_radius_px, ERASER_SIZE_PRESETS[key], places=2
+                )
+                self.assertAlmostEqual(
+                    view.canvas._ring_cursor_diameter(),
+                    max(12.0, ERASER_SIZE_PRESETS[key] * 2.0),
+                    places=2,
+                )
+
+            # Filtro highlighter_only preserva traço comum e apaga apenas marca-texto
+            pen_stroke = Stroke(
+                id=new_stroke_id(),
+                points=[[100.0, 100.0, 0.5], [160.0, 100.0, 0.5]],
+                color="ink",
+                width=2.6,
+                highlighter=False,
+            )
+            hl_stroke = Stroke(
+                id=new_stroke_id(),
+                points=[[100.0, 100.0, 0.5], [160.0, 100.0, 0.5]],
+                color="#facc15",
+                width=14.0,
+                highlighter=True,
+            )
+            view.canvas.add_stroke(pen_stroke)
+            view.canvas.add_stroke(hl_stroke)
+            self.assertEqual(len(view.canvas.strokes()), 2)
+
+            view.toggle_eraser_mode_popover()
+            self._app.processEvents()
+            view.eraser_mode_popover.highlighter_only_btn.click()
+            self._app.processEvents()
+            self.assertTrue(view.canvas.eraser_highlighter_only)
+
+            erased = view.canvas.erase_at(QPointF(130.0, 100.0))
+            self.assertEqual(len(erased), 1)
+            self.assertTrue(erased[0].highlighter)
+            remaining = view.canvas.strokes()
+            self.assertEqual(len(remaining), 1)
+            self.assertFalse(remaining[0].highlighter)
+
+            # Opções reais da borracha (scribble-to-erase e botão lateral)
+            view.toggle_eraser_options_popover()
+            self._app.processEvents()
+            self.assertTrue(view.eraser_options_popover.isVisible())
+            orig_scribble = view.canvas.pen_settings.riscar_apagar
+            view.eraser_options_popover.scribble_erase_check.setChecked(not orig_scribble)
+            self._app.processEvents()
+            self.assertEqual(view.canvas.pen_settings.riscar_apagar, not orig_scribble)
+        finally:
+            view.close()
+
+    def test_top_draw_toolbar_pen_and_eraser_buttons_remain_intact(self) -> None:
+        view = self._make_view()
+        try:
+            for btn in (
+                view.pen_btn,
+                view.chalk_btn,
+                view.width_btns["highlighter"],
+                view.eraser_btn,
+                view.width_btns["thin"],
+                view.width_btns["medium"],
+                view.width_btns["thick"],
+            ):
+                self.assertTrue(
+                    view._toolbar.isAncestorOf(btn),
+                    f"Botão {btn} deve permanecer na DrawToolbar superior",
+                )
+                self.assertFalse(btn.isHidden())
+            self.assertGreaterEqual(len(view.color_slot_buttons), 4)
+        finally:
+            view.close()
+
+    def test_right_edge_positioning_avoids_scrollbar_and_tracks_right_sidebar_and_split_view(
+        self,
+    ) -> None:
+        from PySide6.QtCore import QSettings
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td).resolve()
+            drawing_path = (ws / "sketch.taedraw").resolve()
+            storage.create_drawing(ws, "sketch")
+            settings = QSettings(str((ws / "test.ini").resolve()), QSettings.Format.IniFormat)
+
+            win = MainWindow(settings=settings)
+            win.resize(1280, 760)
+            win.set_folder(ws)
+            win.open_note(drawing_path)
+            win.show()
+            self._app.processEvents()
+            try:
+                view = win._active_drawing_view()
+                self.assertIsNotNone(view)
+                assert view is not None
+                dock = view.context_tool_dock
+                self.assertTrue(dock.isVisible())
+
+                def _assert_inside_canvas_without_scrollbar_overlap(target_view: DrawingView) -> None:
+                    target_dock = target_view.context_tool_dock
+                    canvas_rect = target_view.canvas.geometry()
+                    sb = target_view.canvas.verticalScrollBar()
+                    sb_w = sb.width() if (sb.isVisible() and sb.width() > 0) else 0
+                    max_right = (
+                        canvas_rect.x() + canvas_rect.width() - sb_w - CONTEXT_DOCK_RIGHT_MARGIN
+                    )
+                    dock_right = target_dock.x() + target_dock.width()
+                    self.assertLessEqual(
+                        dock_right,
+                        max_right + 1,
+                        f"Dock ({dock_right}) invadiu área da scrollbar/margem ({max_right})",
+                    )
+                    self.assertGreaterEqual(target_dock.x(), canvas_rect.x() + 8)
+
+                # Garante RightSidebar fechada primeiro para medir a largura cheia
+                if win.right_sidebar.isVisible():
+                    win.toggle_right_sidebar()
+                    self._app.processEvents()
+                _assert_inside_canvas_without_scrollbar_overlap(view)
+                x_closed = dock.x()
+
+                # Abre a RightSidebar (Pomodoro) e verifica acompanhamento do viewport
+                win.toggle_right_sidebar()
+                self._app.processEvents()
+                self.assertTrue(win.right_sidebar.isVisible())
+                _assert_inside_canvas_without_scrollbar_overlap(view)
+                self.assertLess(dock.x(), x_closed)
+
+                # Fecha a RightSidebar novamente
+                win.toggle_right_sidebar()
+                self._app.processEvents()
+                _assert_inside_canvas_without_scrollbar_overlap(view)
+                self.assertEqual(dock.x(), x_closed)
+
+                # Split view real: abre o mesmo desenho ao lado
+                win.open_note_to_side(drawing_path)
+                self._app.processEvents()
+                self.assertTrue(win.is_split_open)
+                _assert_inside_canvas_without_scrollbar_overlap(view)
+
+                # Painel secundário em modo somente leitura mantém dock oculto
+                secondary = DrawingView(use_opengl=False)
+                secondary.set_read_only(True)
+                secondary.resize(500, 600)
+                secondary.show()
+                self._app.processEvents()
+                try:
+                    self.assertEqual(secondary.context_tool_dock.mode, "hidden")
+                    self.assertFalse(secondary.context_tool_dock.isVisible())
+                finally:
+                    secondary.close()
+            finally:
+                win.close()
+                self._app.processEvents()
+
+    def test_i18n_parity_and_three_themes_qss(self) -> None:
+        required_keys = [
+            "draw.context.thickness_tooltip",
+            "draw.context.width_thin",
+            "draw.context.width_medium",
+            "draw.context.width_thick",
+            "draw.context.active_color_tooltip",
+            "draw.context.custom_color_tooltip",
+            "draw.eraser.mode_stroke",
+            "draw.eraser.mode_highlighter_only",
+            "draw.eraser.mode_tooltip",
+            "draw.eraser.options_tooltip",
+            "draw.eraser.size_small",
+            "draw.eraser.size_medium",
+            "draw.eraser.size_large",
+        ]
+        for lang in ("en", "pt_BR"):
+            i18n.set_language(lang)
+            for key in required_keys:
+                val = i18n.tr(key, mode="Test") if "{mode}" in i18n.TRANSLATIONS[lang].get(key, "") else i18n.tr(key)
+                self.assertNotEqual(val, key, f"Chave ausente em {lang}: {key}")
+                self.assertTrue(val.strip())
+
+        for theme_name in (LIGHT, DARK, BLUE):
+            qss = stylesheet(PALETTES[theme_name])
+            self.assertIn("QFrame#DrawingContextDock", qss)
+            self.assertIn("QFrame#ContextDockPopover", qss)
+            self.assertIn("QToolButton#ContextDockBtn", qss)
+            self.assertIn("QFrame#ContextDockDivider", qss)
+
+        light_qss = stylesheet(PALETTES[LIGHT])
+        self.assertIn("#FAF9F6", light_qss)
+
+
+if __name__ == "__main__":
+    unittest.main()
