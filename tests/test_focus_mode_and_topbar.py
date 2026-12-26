@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QSettings
+from PySide6.QtCore import QEvent, QPointF, QSettings, Qt
 from PySide6.QtGui import QEnterEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QPushButton, QToolButton
 
@@ -235,7 +235,7 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         workspace = self.root / "ws_pill"
         workspace.mkdir()
         win = self._make_window(workspace)
-        win.resize(1280, 760)
+        win.resize(1440, 760)
         self.app.processEvents()
 
         # Controle segmentado em pílula: texto curto sem ícones dentro dos botões
@@ -270,11 +270,24 @@ class FocusModeAndTopbarTests(unittest.TestCase):
         self.assertFalse(hasattr(win.sidebar, "search_input"))
         self.assertFalse(hasattr(win.sidebar, "search_shortcut_badge"))
 
-        # CommandBar compacta (28px, max 320px) e sem separador vertical rígido
+        # CommandBar ampla (28px, max 480px, >=300px em janela larga), alinhada à esquerda e sem separador rígido
         self.assertEqual(win.command_bar.height(), 28)
-        self.assertLessEqual(win.command_bar.maximumWidth(), 320)
-        self.assertLessEqual(win.command_bar.width(), 320)
+        self.assertEqual(win.command_bar.maximumWidth(), 480)
+        self.assertGreaterEqual(win.command_bar.width(), 300)
+        self.assertLessEqual(win.command_bar.width(), 480)
         self.assertFalse(hasattr(win.command_bar, "sep"))
+        self.assertTrue(bool(win.command_bar.path_label.alignment() & Qt.AlignmentFlag.AlignLeft))
+        self.assertFalse(win.command_bar.shortcut_hint_label.isHidden())
+
+        # Separação de contraste entre pasta `/` (muted) e nome do arquivo (text_strong) com escape HTML
+        win.command_bar.set_document_title("portugues / <anotacao>")
+        self.app.processEvents()
+        path_html = win.command_bar.path_label.text()
+        self.assertIn("portugues / ", path_html)
+        self.assertIn("&lt;anotacao&gt;", path_html)
+        self.assertIn(theme.palette(theme.LIGHT).muted, path_html)
+        self.assertIn(theme.palette(theme.LIGHT).text_strong, path_html)
+        win.command_bar.set_document_title("")
 
         # Centralização geométrica da CommandBar na TopBar em janela larga
         topbar_center = win.topbar.rect().center().x()
@@ -293,6 +306,8 @@ class FocusModeAndTopbarTests(unittest.TestCase):
             tab_bar_block = _extract_qss_block(qss, "QFrame#ViewTabBar")
             tab_btn_block = _extract_qss_block(qss, "QPushButton#ViewTabBtn")
             tab_checked_block = _extract_qss_block(qss, "QPushButton#ViewTabBtn:checked")
+            cmd_bar_block = _extract_qss_block(qss, "QFrame#TopCommandBar")
+            cmd_path_block = _extract_qss_block(qss, "QLabel#CommandBarPathLabel")
             qs_card_block = _extract_qss_block(qss, "QFrame#QuickSwitcherCard")
             qs_input_focus = _extract_qss_block(qss, "QLineEdit#QuickSwitcherInput:focus")
             qs_scroll = _extract_qss_block(qss, "QListWidget#QuickSwitcherList QScrollBar:vertical")
@@ -305,7 +320,9 @@ class FocusModeAndTopbarTests(unittest.TestCase):
             self.assertIn("border-bottom: 2px solid", tab_checked_block)
             self.assertNotIn("#FFFFFF", tab_checked_block)
             self.assertNotIn("#2B5B84", tab_checked_block)
-            self.assertIn("QFrame#TopCommandBar", qss)
+            self.assertIn("border: 1px solid rgba(", cmd_bar_block)
+            self.assertIn("border-radius: 6px;", cmd_bar_block)
+            self.assertIn("Iosevka", cmd_path_block)
             self.assertIn("QPushButton#CommandBarMainBtn", qss)
             self.assertIn("border-radius: 12px;", qs_card_block)
             self.assertIn("border: none;", qs_input_focus)

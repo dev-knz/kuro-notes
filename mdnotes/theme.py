@@ -524,32 +524,51 @@ QPushButton#ViewTabBtn:checked {{
     font-weight: 500;
 }}
 QFrame#TopCommandBar {{
-    background: {'rgba(12, 22, 38, 0.34)' if is_blue else ('rgba(255, 255, 255, 0.055)' if is_dark else 'rgba(28, 28, 26, 0.055)')};
-    border: 1px solid transparent;
-    border-radius: 8px;
+    background: {'rgba(12, 22, 38, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.025)' if is_dark else 'rgba(28, 28, 26, 0.024)')};
+    border: 1px solid {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.09)' if is_dark else 'rgba(28, 28, 26, 0.09)')};
+    border-radius: 6px;
 }}
 QFrame#TopCommandBar:hover {{
-    background: {'rgba(12, 22, 38, 0.44)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
-    border-color: {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
+    background: {'rgba(12, 22, 38, 0.34)' if is_blue else ('rgba(255, 255, 255, 0.045)' if is_dark else 'rgba(28, 28, 26, 0.045)')};
+    border-color: {'rgba(190, 216, 248, 0.24)' if is_blue else ('rgba(255, 255, 255, 0.16)' if is_dark else 'rgba(28, 28, 26, 0.15)')};
 }}
 QPushButton#CommandBarMainBtn {{
     background: transparent;
     color: {p.text_strong};
     border: none;
-    border-radius: 6px;
-    padding: 0 6px;
-    font-size: 12px;
-    font-weight: 500;
-    text-align: center;
+    border-radius: 5px;
+    padding: 0px;
+    font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
+    font-size: 12.5px;
+    font-weight: 400;
+    text-align: left;
 }}
 QPushButton#CommandBarMainBtn[placeholder="true"] {{
     color: {p.muted};
     font-weight: 400;
 }}
+QLabel#CommandBarPathLabel {{
+    background: transparent;
+    color: {p.text_strong};
+    font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
+    font-size: 12.5px;
+    font-weight: 400;
+}}
+QLabel#CommandBarSearchIcon {{
+    background: transparent;
+}}
+QLabel#CommandBarHintLabel {{
+    background: transparent;
+    color: {'rgba(190, 216, 248, 0.42)' if is_blue else ('rgba(255, 255, 255, 0.30)' if is_dark else 'rgba(28, 28, 26, 0.34)')};
+    font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
+    font-size: 10.5px;
+    font-weight: 400;
+    padding: 0 3px;
+}}
 QToolButton#CommandBarMenuBtn {{
     background: transparent;
     border: none;
-    border-radius: 5px;
+    border-radius: 4px;
     padding: 0;
 }}
 QToolButton#CommandBarMenuBtn:hover {{

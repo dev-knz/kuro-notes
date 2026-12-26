@@ -742,19 +742,20 @@ class MainWindow(QMainWindow):
         side_w = max(left_w, right_w)
         # 20px margens horizontais + 16px espaçamento entre os 3 slots
         avail_center = total_w - (2 * side_w) - 36
-        if avail_center >= 180:
+        self.command_bar.setMaximumWidth(480)
+        if avail_center >= 300:
             self.topbar_left_slot.setMinimumWidth(side_w)
             self.topbar_right_slot.setMinimumWidth(side_w)
-            self.command_bar.setMinimumWidth(180)
-            self.command_bar.setMaximumWidth(320)
-            self.command_bar.setFixedWidth(min(320, avail_center))
+            self.command_bar.setMinimumWidth(min(480, max(300, avail_center)))
+        elif avail_center >= 180:
+            self.topbar_left_slot.setMinimumWidth(side_w)
+            self.topbar_right_slot.setMinimumWidth(side_w)
+            self.command_bar.setMinimumWidth(avail_center)
         else:
             self.topbar_left_slot.setMinimumWidth(left_w)
             self.topbar_right_slot.setMinimumWidth(right_w)
-            narrow_w = max(168, min(320, total_w - left_w - right_w - 28))
-            self.command_bar.setMinimumWidth(min(180, narrow_w))
-            self.command_bar.setMaximumWidth(320)
-            self.command_bar.setFixedWidth(narrow_w)
+            narrow_w = max(168, min(480, total_w - left_w - right_w - 28))
+            self.command_bar.setMinimumWidth(narrow_w)
 
     def _sync_document_tab_bar_host(self) -> None:
         """Oculta a fileira de abas na TopBar por padrão, preservando o modelo interno e os headers do Split View."""

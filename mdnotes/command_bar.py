@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 from typing import Callable
 
@@ -31,8 +32,22 @@ from .theme import Palette
 _PATH_ROLE = Qt.ItemDataRole.UserRole
 
 
+class _CommandBarMainButton(QPushButton):
+    """Botão principal da CommandBar cujo conteúdo visual é renderizado por labels filhos alinhados à esquerda."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._display_text: str = ""
+
+    def set_display_text(self, text: str) -> None:
+        self._display_text = text
+
+    def text(self) -> str:
+        return self._display_text
+
+
 class CommandBar(QFrame):
-    """Barra de busca/comando centralizada com separador interno `|` e menu `▾`."""
+    """Barra de busca/comando centralizada com caminho alinhado à esquerda, hint `Ctrl+P` e menu `▾`."""
 
     searchRequested = Signal()
     docsMenuRequested = Signal()
@@ -42,25 +57,47 @@ class CommandBar(QFrame):
         self.setObjectName("TopCommandBar")
         self.setFixedHeight(28)
         self.setMinimumWidth(180)
-        self.setMaximumWidth(320)
+        self.setMaximumWidth(480)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         self._palette: Palette | None = None
         self._doc_title: str = ""
 
-        # Espaçador esquerdo discreto para compensar visualmente o botão ▾ à direita
-        self._left_balance = QWidget(self)
-        self._left_balance.setFixedWidth(22)
-        self._left_balance.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-
-        self.main_btn = QPushButton(self)
+        self.main_btn = _CommandBarMainButton(self)
         self.main_btn.setObjectName("CommandBarMainBtn")
-        self.main_btn.setIconSize(QSize(13, 13))
         self.main_btn.setMinimumWidth(0)
         self.main_btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.main_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.main_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.main_btn.clicked.connect(self.searchRequested.emit)
+
+        self.search_icon_label = QLabel(self.main_btn)
+        self.search_icon_label.setObjectName("CommandBarSearchIcon")
+        self.search_icon_label.setFixedSize(14, 14)
+        self.search_icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.search_icon_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        self.path_label = QLabel(self.main_btn)
+        self.path_label.setObjectName("CommandBarPathLabel")
+        self.path_label.setTextFormat(Qt.TextFormat.RichText)
+        self.path_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.path_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.path_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        main_layout = QHBoxLayout(self.main_btn)
+        main_layout.setContentsMargins(8, 0, 4, 0)
+        main_layout.setSpacing(7)
+        main_layout.addWidget(self.search_icon_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        main_layout.addWidget(self.path_label, 1)
+
+        self.shortcut_hint_label = QLabel("Ctrl+P", self)
+        self.shortcut_hint_label.setObjectName("CommandBarHintLabel")
+        self.shortcut_hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.shortcut_hint_label.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        )
 
         self.menu_btn = QToolButton(self)
         self.menu_btn.setObjectName("CommandBarMenuBtn")
@@ -71,10 +108,10 @@ class CommandBar(QFrame):
         self.menu_btn.clicked.connect(self.docsMenuRequested.emit)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 0, 4, 0)
-        layout.setSpacing(2)
-        layout.addWidget(self._left_balance, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.setContentsMargins(2, 0, 4, 0)
+        layout.setSpacing(4)
         layout.addWidget(self.main_btn, 1)
+        layout.addWidget(self.shortcut_hint_label, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.menu_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.retranslate_ui()
@@ -92,16 +129,43 @@ class CommandBar(QFrame):
             style.polish(self.main_btn)
         self._refresh_elided_label()
 
-    def _refresh_elided_label(self) -> None:
-        raw = self._doc_title or i18n.tr("topbar.command_placeholder")
-        avail = max(48, self.main_btn.width() - 24)
-        if not self.isVisible() or self.main_btn.width() <= 0:
-            self.main_btn.setText(raw)
-        else:
-            elided = self.main_btn.fontMetrics().elidedText(
-                raw, Qt.TextElideMode.ElideRight, avail
+    def _format_path_html(self, text: str, *, is_placeholder: bool) -> str:
+        muted = self._palette.muted if self._palette else "#787772"
+        strong = self._palette.text_strong if self._palette else "#1C1C1A"
+        if is_placeholder:
+            return f'<span style="color: {muted};">{html.escape(text)}</span>'
+        if " / " in text:
+            parent_part, name_part = text.rsplit(" / ", 1)
+            return (
+                f'<span style="color: {muted};">{html.escape(parent_part)} / </span>'
+                f'<span style="color: {strong};">{html.escape(name_part)}</span>'
             )
-            self.main_btn.setText(elided)
+        return f'<span style="color: {strong};">{html.escape(text)}</span>'
+
+    def sizeHint(self) -> QSize:
+        return QSize(480, 28)
+
+    def _refresh_elided_label(self) -> None:
+        is_placeholder = not bool(self._doc_title)
+        raw = self._doc_title or i18n.tr("topbar.command_placeholder")
+        w = self.width()
+        show_hint = not self.isVisible() or w <= 0 or w >= 320
+        self.shortcut_hint_label.setVisible(show_hint)
+        if not self.isVisible() or w <= 0:
+            shown = raw
+        else:
+            reserved = 100 if show_hint else 54
+            est_avail = max(80, w - reserved)
+            lbl_w = self.path_label.width() - 4
+            avail = lbl_w if lbl_w >= est_avail - 24 else est_avail
+            mode = (
+                Qt.TextElideMode.ElideMiddle
+                if (" / " in raw and not is_placeholder)
+                else Qt.TextElideMode.ElideRight
+            )
+            shown = self.path_label.fontMetrics().elidedText(raw, mode, avail)
+        self.main_btn.set_display_text(raw)
+        self.path_label.setText(self._format_path_html(shown, is_placeholder=is_placeholder))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -114,8 +178,11 @@ class CommandBar(QFrame):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
-        self.main_btn.setIcon(icons.icon("search", p.muted, size=14))
+        self.search_icon_label.setPixmap(
+            icons.icon("search", p.muted, size=13).pixmap(QSize(13, 13))
+        )
         self.menu_btn.setIcon(icons.icon("chevron_down", p.muted, size=13))
+        self._refresh_elided_label()
 
 
 def build_open_docs_menu(
