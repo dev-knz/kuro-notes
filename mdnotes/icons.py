@@ -129,6 +129,12 @@ _PATHS: dict[str, str] = {
     "undo": '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
     "redo": '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>',
     "grid": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+    "thumbnails": (
+        '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/>'
+        '<rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/>'
+        '<rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/>'
+        '<rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>'
+    ),
     "pointer": '<path d="m4 4 7.07 17 2.51-7.39L21 11.07z"/>',
     "lasso": (
         '<path d="M7 22a5 5 0 0 1-2-4"/>'

@@ -146,23 +146,36 @@ def _chalk_dropdown_icon(chalk_color: str, chevron_color: str) -> QIcon:
 
 
 def _tool_dropdown_icon(icon_name: str, tool_color: str, chevron_color: str) -> QIcon:
-    pm = QPixmap(56, 40)
+    pm = QPixmap(60, 40)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    tool_pm = icons.icon(icon_name, tool_color, size=20).pixmap(QSize(20, 20))
-    painter.drawPixmap(0, 0, tool_pm)
+    tool_pm = icons.icon(icon_name, tool_color, size=18).pixmap(QSize(18, 18))
+    painter.drawPixmap(0, 1, tool_pm)
     chev_pen = QPen(
         QColor(chevron_color),
-        1.5,
+        1.4,
         Qt.PenStyle.SolidLine,
         Qt.PenCapStyle.RoundCap,
         Qt.PenJoinStyle.RoundJoin,
     )
     painter.setPen(chev_pen)
-    painter.drawLine(QPointF(21.5, 9.0), QPointF(24.0, 11.6))
-    painter.drawLine(QPointF(24.0, 11.6), QPointF(26.5, 9.0))
+    painter.drawLine(QPointF(22.5, 9.0), QPointF(25.0, 11.5))
+    painter.drawLine(QPointF(25.0, 11.5), QPointF(27.5, 9.0))
+    painter.end()
+    return QIcon(pm)
+
+
+def _right_padded_icon(icon_name: str, color: str, size: int = 14, right_pad: int = 4) -> QIcon:
+    """Ícone com pequeno respiro à direita para botões com texto ao lado."""
+    w = size + right_pad
+    pm = QPixmap(w * 2, size * 2)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    icon_pm = icons.icon(icon_name, color, size=size).pixmap(QSize(size, size))
+    painter.drawPixmap(0, 0, icon_pm)
     painter.end()
     return QIcon(pm)
 

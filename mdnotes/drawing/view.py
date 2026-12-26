@@ -129,6 +129,7 @@ from .popovers import (
     _color_wheel_icon,
     _ColorSlotButton,
     _pen_dropdown_icon,
+    _right_padded_icon,
     _size_dot_icon,
     _swatch_icon,
     _widget_contains_global,
@@ -556,8 +557,8 @@ class DrawingView(QWidget):
             "Caneta  (P ou B) — clique novamente para ajustar espessura, pressão e estabilização",
             parent=self._tools_group_frame,
         )
-        self.pen_btn.setIconSize(QSize(28, 20))
-        self.pen_btn.setFixedSize(38, 34)
+        self.pen_btn.setIconSize(QSize(30, 20))
+        self.pen_btn.setFixedSize(40, 34)
         self.pen_btn.installEventFilter(self)
 
         # Espessuras: fina, média e marca-texto (botão de marca-texto no grupo de ferramentas)
@@ -576,8 +577,8 @@ class DrawingView(QWidget):
             "Giz  (C) — clique novamente para ajustar espessura, pressão, estabilização e som",
             parent=self._tools_group_frame,
         )
-        self.chalk_btn.setIconSize(QSize(28, 20))
-        self.chalk_btn.setFixedSize(38, 34)
+        self.chalk_btn.setIconSize(QSize(30, 20))
+        self.chalk_btn.setFixedSize(40, 34)
         self.chalk_btn.installEventFilter(self)
 
         self.eraser_btn = self._tool_button(
@@ -645,7 +646,7 @@ class DrawingView(QWidget):
             assert isinstance(btn, _ColorSlotButton)
             btn.setObjectName("DrawColorSwatchBtn")
             btn.setFixedSize(24, 24)
-            btn.setIconSize(QSize(16, 16))
+            btn.setIconSize(QSize(14, 14))
             self._color_group.addButton(btn, idx)
             btn.clicked.connect(lambda _=False, i=idx: self.select_color_slot(i))
             btn.doubleClicked.connect(lambda i=idx, b=btn: self.open_color_popover(i, anchor=b))
@@ -717,34 +718,32 @@ class DrawingView(QWidget):
         )
         self.nav_drawer_btn.toggled.connect(self.toggle_nav_drawer)
 
-        self.add_page_btn = QToolButton(self._doc_group_frame)
-        self.add_page_btn.setObjectName("DrawZoomBtn")
-        self.add_page_btn.setAutoRaise(True)
-        self.add_page_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.add_page_btn.setIconSize(QSize(13, 13))
-        self.add_page_btn.setText("Página")
-        self.add_page_btn.setToolTip("Inserir nova página em branco/pautada logo após a página atual")
-        self.add_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_page_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.add_page_btn.clicked.connect(self.insert_blank_page_after_current)
-
-        self.remove_page_btn = self._tool_button(
-            "Excluir página atual",
+        self.add_page_btn = self._tool_button(
+            i18n.tr("draw.action.add_page"),
             checkable=False,
             parent=self._doc_group_frame,
         )
-        self.remove_page_btn.setIconSize(QSize(13, 13))
+        self.add_page_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        self.add_page_btn.setIconSize(QSize(18, 18))
+        self.add_page_btn.clicked.connect(self.insert_blank_page_after_current)
+
+        self.remove_page_btn = self._tool_button(
+            i18n.tr("draw.action.remove_page"),
+            checkable=False,
+            parent=self._doc_group_frame,
+        )
+        self.remove_page_btn.setIconSize(QSize(15, 15))
         self.remove_page_btn.setEnabled(False)
         self.remove_page_btn.clicked.connect(lambda _=False: self.remove_current_page(confirm=True))
 
         self.prev_page_btn = QToolButton(self._doc_group_frame)
         self.prev_page_btn.setObjectName("DrawZoomBtn")
         self.prev_page_btn.setAutoRaise(True)
-        self.prev_page_btn.setFixedSize(22, 24)
+        self.prev_page_btn.setFixedSize(20, 24)
         self.prev_page_btn.setIconSize(QSize(12, 12))
         self.prev_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prev_page_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.prev_page_btn.setToolTip("Página anterior")
+        self.prev_page_btn.setToolTip(i18n.tr("draw.action.prev_page"))
         self.prev_page_btn.setEnabled(False)
         self.prev_page_btn.clicked.connect(self.go_prev_page)
 
@@ -752,7 +751,7 @@ class DrawingView(QWidget):
         self.page_label.setObjectName("DrawPageLabel")
         self.page_label.setAutoRaise(True)
         self.page_label.setText("1 / 1")
-        self.page_label.setMinimumWidth(42)
+        self.page_label.setMinimumWidth(40)
         self.page_label.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.page_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.page_label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -764,7 +763,7 @@ class DrawingView(QWidget):
         self.page_jump_input.setFixedWidth(48)
         self.page_jump_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.page_jump_input.setValidator(QIntValidator(1, 99999, self.page_jump_input))
-        self.page_jump_input.setToolTip("Digite o número da página e pressione Enter")
+        self.page_jump_input.setToolTip(i18n.tr("draw.page.jump_input_tooltip"))
         self.page_jump_input.returnPressed.connect(self._commit_page_jump)
         self.page_jump_input.installEventFilter(self)
         self.page_jump_input.hide()
@@ -772,11 +771,11 @@ class DrawingView(QWidget):
         self.next_page_btn = QToolButton(self._doc_group_frame)
         self.next_page_btn.setObjectName("DrawZoomBtn")
         self.next_page_btn.setAutoRaise(True)
-        self.next_page_btn.setFixedSize(22, 24)
+        self.next_page_btn.setFixedSize(20, 24)
         self.next_page_btn.setIconSize(QSize(12, 12))
         self.next_page_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.next_page_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.next_page_btn.setToolTip("Próxima página")
+        self.next_page_btn.setToolTip(i18n.tr("draw.action.next_page"))
         self.next_page_btn.setEnabled(False)
         self.next_page_btn.clicked.connect(self.go_next_page)
 
@@ -803,42 +802,48 @@ class DrawingView(QWidget):
         self.pdf_search_btn.clicked.connect(self.open_pdf_search)
         self.pdf_search_btn.hide()
 
-        self.reset_zoom_btn = QToolButton(self._doc_group_frame)
+        doc_row.addWidget(self.nav_drawer_btn)
+        doc_row.addWidget(self.add_page_btn)
+        doc_row.addWidget(self.remove_page_btn)
+        page_nav_row = QHBoxLayout()
+        page_nav_row.setContentsMargins(0, 0, 0, 0)
+        page_nav_row.setSpacing(0)
+        page_nav_row.addWidget(self.prev_page_btn)
+        page_nav_row.addWidget(self.page_label)
+        page_nav_row.addWidget(self.page_jump_input)
+        page_nav_row.addWidget(self.next_page_btn)
+        doc_row.addLayout(page_nav_row)
+        self._page_sep = self._separator(self._doc_group_frame, height=14)
+        doc_row.addWidget(self._page_sep)
+        doc_row.addWidget(self.bg_btn)
+        doc_row.addWidget(self.invert_pdf_btn)
+        doc_row.addWidget(self.pdf_search_btn)
+        row.addWidget(self._doc_group_frame)
+        row.addStretch(1)
+
+        self._view_group_frame, view_row = self._toolbar_group()
+        self.reset_zoom_btn = QToolButton(self._view_group_frame)
         self.reset_zoom_btn.setObjectName("DrawZoomBtn")
         self.reset_zoom_btn.setAutoRaise(True)
         self.reset_zoom_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.reset_zoom_btn.setIconSize(QSize(13, 13))
+        self.reset_zoom_btn.setIconSize(QSize(18, 14))
         self.reset_zoom_btn.setText("100%")
         self.reset_zoom_btn.setToolTip(i18n.tr("draw.action.reset_zoom"))
         self.reset_zoom_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_zoom_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.reset_zoom_btn.clicked.connect(self.reset_zoom)
 
-        doc_row.addWidget(self.nav_drawer_btn)
-        doc_row.addWidget(self.add_page_btn)
-        doc_row.addWidget(self.remove_page_btn)
-        doc_row.addWidget(self.prev_page_btn)
-        doc_row.addWidget(self.page_label)
-        doc_row.addWidget(self.page_jump_input)
-        doc_row.addWidget(self.next_page_btn)
-        self._page_sep = self._separator(self._doc_group_frame, height=14)
-        doc_row.addWidget(self._page_sep)
-        doc_row.addWidget(self.bg_btn)
-        doc_row.addWidget(self.invert_pdf_btn)
-        doc_row.addWidget(self.pdf_search_btn)
-        doc_row.addWidget(self.reset_zoom_btn)
-        row.addWidget(self._doc_group_frame)
-        row.addStretch(1)
-
         self.focus_mode_btn = self._tool_button(
             i18n.tr("draw.action.focus_mode"),
             checkable=True,
-            parent=self._toolbar,
+            parent=self._view_group_frame,
         )
         self.focus_mode_btn.clicked.connect(
             lambda checked=False: self.focusModeToggled.emit(bool(checked))
         )
-        row.addWidget(self.focus_mode_btn)
+        view_row.addWidget(self.reset_zoom_btn)
+        view_row.addWidget(self.focus_mode_btn)
+        row.addWidget(self._view_group_frame)
 
         self._undo.canUndoChanged.connect(self.undo_btn.setEnabled)
         self._undo.canRedoChanged.connect(self.redo_btn.setEnabled)
@@ -1509,7 +1514,6 @@ class DrawingView(QWidget):
             if narrow
             else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
         )
-        self.add_page_btn.setToolButtonStyle(btn_style)
         self.reset_zoom_btn.setToolButtonStyle(btn_style)
         if hasattr(self, "page_label") and hasattr(self, "page_jump_input"):
             if narrow and not self.page_jump_input.isVisible():
@@ -3633,15 +3637,15 @@ class DrawingView(QWidget):
         self.image_btn.setIcon(icons.icon("image_plus", strong, size=20))
         self.undo_btn.setIcon(icons.icon("undo", strong, size=20))
         self.redo_btn.setIcon(icons.icon("redo", strong, size=20))
-        self.nav_drawer_btn.setIcon(icons.icon("sidebar", strong, size=18))
-        self.add_page_btn.setIcon(icons.icon("file_plus", strong, size=16))
-        self.remove_page_btn.setIcon(icons.icon("trash", p.muted, size=17))
-        self.prev_page_btn.setIcon(icons.icon("chevron_left", p.muted, size=15))
-        self.next_page_btn.setIcon(icons.icon("chevron_right", p.muted, size=15))
+        self.nav_drawer_btn.setIcon(icons.icon("thumbnails", strong, size=17))
+        self.add_page_btn.setIcon(icons.icon("file_plus", strong, size=18))
+        self.remove_page_btn.setIcon(icons.icon("trash", strong, size=16))
+        self.prev_page_btn.setIcon(icons.icon("chevron_left", strong, size=14))
+        self.next_page_btn.setIcon(icons.icon("chevron_right", strong, size=14))
         self.bg_btn.setIcon(icons.icon("grid", strong, size=20))
         self.invert_pdf_btn.setIcon(icons.icon("contrast", strong, size=20))
         self.pdf_search_btn.setIcon(icons.icon("search", strong, size=20))
-        self.reset_zoom_btn.setIcon(icons.icon("rotate_ccw", p.muted, size=16))
+        self.reset_zoom_btn.setIcon(_right_padded_icon("rotate_ccw", p.muted, size=14, right_pad=4))
         self._refresh_focus_mode_btn()
         self.selection_copy_btn.setIcon(icons.icon("copy", strong, size=14))
         self.selection_duplicate_btn.setIcon(icons.icon("copy_plus", strong, size=14))
@@ -3719,7 +3723,7 @@ class DrawingView(QWidget):
         self.redo_btn.setToolTip(i18n.tr("draw.action.redo"))
 
         self.nav_drawer_btn.setToolTip(i18n.tr("draw.action.nav_drawer"))
-        self.add_page_btn.setText(i18n.tr("page.title"))
+        self.add_page_btn.setText("")
         self.add_page_btn.setToolTip(i18n.tr("draw.action.add_page"))
         self.remove_page_btn.setToolTip(i18n.tr("draw.action.remove_page"))
         self.prev_page_btn.setToolTip(i18n.tr("draw.action.prev_page"))

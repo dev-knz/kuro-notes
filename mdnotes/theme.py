@@ -1987,16 +1987,17 @@ QToolButton#PenPresetCollapseBtn:hover {{
 }}
 QToolButton#DrawColorSwatchBtn {{
     background: transparent;
-    border: 2px solid transparent;
+    border: 1.5px solid transparent;
     border-radius: 12px;
-    padding: 1px;
+    padding: 2px;
 }}
 QToolButton#DrawColorSwatchBtn:hover {{
     background: {p.hover};
 }}
 QToolButton#DrawColorSwatchBtn:checked {{
-    background: transparent;
-    border: 2px solid {p.text_strong};
+    background: {chrome_bg};
+    border: 1.5px solid {p.text_strong};
+    padding: 2px;
 }}
 QToolButton#DrawSizeBtn {{
     background: transparent;
@@ -2008,31 +2009,31 @@ QToolButton#DrawSizeBtn:hover {{
     background: {p.hover};
 }}
 QToolButton#DrawSizeBtn:checked {{
-    background: {accent_tint};
-    border: 1.5px solid {settings_accent};
+    background: {'#385A8A' if is_blue else ('#2C313C' if is_dark else '#FFFFFF')};
+    border: 1px solid {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.14)' if is_dark else 'rgba(28, 28, 26, 0.14)')};
 }}
 QToolButton#DrawToolBtn {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 7px;
     padding: 4px;
 }}
 QToolButton#DrawToolBtn:hover {{
     background: {p.hover};
 }}
 QToolButton#DrawToolBtn:checked {{
-    background: {accent_tint};
-    border: 1px solid {accent_tint_border};
+    background: {'#385A8A' if is_blue else ('#2C313C' if is_dark else '#FFFFFF')};
+    border: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.10)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
 }}
 QToolButton#DrawToolBtn:disabled {{
     background: transparent;
 }}
 QToolButton#DrawZoomBtn {{
     background: transparent;
-    color: {p.muted};
+    color: {p.text};
     border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 4px 7px;
+    border-radius: 7px;
+    padding: 4px 8px;
     font-size: 11.5px;
     font-weight: 600;
 }}
@@ -2044,10 +2045,10 @@ QToolButton#DrawZoomBtn:pressed {{
     background: {p.selected};
 }}
 QLabel#DrawPageLabel, QToolButton#DrawPageLabel {{
-    color: {p.muted};
-    font-size: 11px;
+    color: {p.text};
+    font-size: 11.5px;
     font-weight: 500;
-    padding: 2px 6px;
+    padding: 2px 4px;
     background: transparent;
     border: 1px solid transparent;
     border-radius: 6px;

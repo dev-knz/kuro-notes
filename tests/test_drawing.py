@@ -1103,7 +1103,11 @@ class DrawingViewTests(unittest.TestCase):
         v.resize(1024, 768)
         v.show()
         self._app.processEvents()
-        for name, expected_desk in ((theme.LIGHT, "#1C1F24"), (theme.DARK, "#13151A")):
+        for name, expected_desk in (
+            (theme.LIGHT, "#EAE6DE"),
+            (theme.DARK, "#13151A"),
+            (theme.BLUE, "#1C1F24"),
+        ):
             v.apply_theme(theme.palette(name))
             self._app.processEvents()
             self.assertEqual(v.canvas._gutter, expected_desk)
@@ -1196,6 +1200,49 @@ class DrawingViewTests(unittest.TestCase):
         self.assertEqual(v.reset_zoom_btn.text(), "100%")
         vp_center = QPointF((c.viewport().width() + c.left_dock_padding) / 2.0, c.viewport().height() / 2.0)
         self.assertAlmostEqual(c._to_scene(vp_center).x(), PAGE_WIDTH / 2.0, delta=6.0)
+
+    def test_draw_toolbar_icon_only_add_page_and_neutral_active_style(self) -> None:
+        from mdnotes import i18n, theme
+
+        v = self.view
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language("en")
+            v.retranslate_ui()
+            self.assertEqual(v.add_page_btn.text(), "")
+            self.assertEqual(v.add_page_btn.toolButtonStyle(), Qt.ToolButtonStyle.ToolButtonIconOnly)
+            self.assertEqual(v.add_page_btn.toolTip(), "Add page")
+
+            i18n.set_language("pt_BR")
+            v.retranslate_ui()
+            self.assertEqual(v.add_page_btn.text(), "")
+            self.assertEqual(v.add_page_btn.toolTip(), "Nova página")
+        finally:
+            i18n.set_language(prev_lang)
+            v.retranslate_ui()
+
+        # Zoom e tela cheia agrupados no mesmo bloco à direita
+        self.assertIs(v.reset_zoom_btn.parent(), v._view_group_frame)
+        self.assertIs(v.focus_mode_btn.parent(), v._view_group_frame)
+
+        # Estilo neutro elevado do DrawToolBtn:checked nos 3 temas (sem preenchimento azul isolado no claro)
+        qss_light = theme.stylesheet(theme.palette(theme.LIGHT))
+        qss_dark = theme.stylesheet(theme.palette(theme.DARK))
+        qss_blue = theme.stylesheet(theme.palette(theme.BLUE))
+        for qss, expected_bg in (
+            (qss_light, "#FFFFFF"),
+            (qss_dark, "#2C313C"),
+            (qss_blue, "#385A8A"),
+        ):
+            idx = qss.index("QToolButton#DrawToolBtn:checked")
+            block = qss[idx : idx + 220]
+            self.assertIn(f"background: {expected_bg};", block)
+
+        # Anel fino do swatch ativo com padding interno
+        idx_sw = qss_light.index("QToolButton#DrawColorSwatchBtn:checked")
+        sw_block = qss_light[idx_sw : idx_sw + 180]
+        self.assertIn("border: 1.5px solid", sw_block)
+        self.assertIn("padding: 2px;", sw_block)
 
     def test_pen_popover_toggle_positioning_and_autoclose(self) -> None:
         v = self.view
