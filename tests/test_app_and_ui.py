@@ -1781,6 +1781,41 @@ class AppAndUiTests(unittest.TestCase):
             idx_tree = qss.index("QTreeWidget#NoteTree {")
             self.assertIn("padding: 6px 0 4px 0;", qss[idx_tree : idx_tree + 180])
 
+    def test_slim_scrollbars_and_topbar_status_indicator(self) -> None:
+        from mdnotes import i18n
+
+        for theme_name, expected_dot in (
+            (theme.LIGHT, "#7BA38A"),
+            (theme.DARK, "#6D9C7E"),
+            (theme.BLUE, "#78A88C"),
+        ):
+            qss = theme.stylesheet(theme.palette(theme_name))
+            idx_sb = qss.index("\nQScrollBar:vertical {")
+            sb_block = qss[idx_sb : idx_sb + 260]
+            self.assertIn("background: transparent;", sb_block)
+            self.assertIn("width: 5px;", sb_block)
+            self.assertIn("border-radius: 2px;", sb_block)
+            self.assertIn("QGraphicsView#DrawCanvas QScrollBar:horizontal {", qss)
+            self.assertIn("QAbstractScrollArea::corner {", qss)
+
+            idx_dot = qss.index("QFrame#StatusDot {")
+            dot_block = qss[idx_dot : idx_dot + 160]
+            self.assertIn(f"background: {expected_dot};", dot_block)
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language("en")
+            self.assertEqual(i18n.tr("topbar.status.saved"), "Saved")
+            self.assertEqual(i18n.tr("topbar.status.saving"), "Saving…")
+            self.assertEqual(i18n.tr("topbar.status.readonly"), "Read-only")
+
+            i18n.set_language("pt_BR")
+            self.assertEqual(i18n.tr("topbar.status.saved"), "Salvo")
+            self.assertEqual(i18n.tr("topbar.status.saving"), "Editando…")
+            self.assertEqual(i18n.tr("topbar.status.readonly"), "Somente leitura")
+        finally:
+            i18n.set_language(prev_lang)
+
 
 if __name__ == "__main__":
     unittest.main()

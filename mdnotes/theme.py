@@ -465,10 +465,10 @@ QLabel#TitleLabel {{
 QFrame#StatusDot {{
     border: none;
     border-radius: 3px;
-    background: {'#68B284' if is_dark else '#4E8F67'};
+    background: {'#78A88C' if is_blue else ('#6D9C7E' if is_dark else '#7BA38A')};
 }}
 QFrame#StatusDot[state="saving"] {{
-    background: {'#DBA04E' if is_dark else '#B85A3A'};
+    background: {'#D19D5C' if is_dark else '#C28258'};
 }}
 QFrame#StatusDot[state="readonly"] {{
     background: {p.muted};
@@ -2401,18 +2401,21 @@ QSlider#PenSlider::handle:horizontal:pressed {{
 }}
 
 /* ---------- Barras de rolagem finas ---------- */
+QAbstractScrollArea::corner {{
+    background: transparent;
+}}
 QScrollBar:vertical {{
     background: transparent;
-    width: 8px;
-    margin: 2px;
+    width: 5px;
+    margin: 2px 1px 2px 0;
 }}
 QScrollBar::handle:vertical {{
-    background: {p.selected};
+    background: {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.16)' if is_dark else 'rgba(28, 28, 26, 0.16)')};
     border-radius: 2px;
-    min-height: 24px;
+    min-height: 28px;
 }}
 QScrollBar::handle:vertical:hover {{
-    background: {p.muted};
+    background: {'rgba(190, 216, 248, 0.42)' if is_blue else ('rgba(255, 255, 255, 0.32)' if is_dark else 'rgba(28, 28, 26, 0.34)')};
 }}
 QScrollBar::add-line, QScrollBar::sub-line,
 QScrollBar::add-page, QScrollBar::sub-page {{
@@ -2420,7 +2423,23 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     height: 0;
     width: 0;
 }}
-QScrollBar:horizontal {{ height: 0; }}
+QScrollBar:horizontal {{
+    height: 0;
+    background: transparent;
+}}
+QGraphicsView#DrawCanvas QScrollBar:horizontal {{
+    background: transparent;
+    height: 5px;
+    margin: 0 2px 1px 2px;
+}}
+QGraphicsView#DrawCanvas QScrollBar::handle:horizontal {{
+    background: {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.16)' if is_dark else 'rgba(28, 28, 26, 0.16)')};
+    border-radius: 2px;
+    min-width: 28px;
+}}
+QGraphicsView#DrawCanvas QScrollBar::handle:horizontal:hover {{
+    background: {'rgba(190, 216, 248, 0.42)' if is_blue else ('rgba(255, 255, 255, 0.32)' if is_dark else 'rgba(28, 28, 26, 0.34)')};
+}}
 
 /* ---------- Menus, diálogos, dicas ---------- */
 QMenu {{
