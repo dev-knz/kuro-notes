@@ -87,7 +87,7 @@ from ..drawing_model import (
 from ..pdf_engine import PdfEngineError, export_annotated_pdf, resolve_pdf_path
 from ..pdf_nav import PdfNavDrawer, PdfSearchBar, PdfSearchMatch, search_notebook_pdf
 from ..pen_popover import PenSettingsPopover
-from ..theme import DARK, Palette
+from ..theme import BLUE, DARK, Palette
 from .canvas import (
     DEFAULT_PEN_CURSOR,
     DOCK_LEFT_PADDING_PX,
@@ -2118,14 +2118,14 @@ class DrawingView(QWidget):
             return
         dark = p.name == DARK
         strong = p.text_strong
-        accent = "#7B98BA" if dark else p.accent
+        accent = "#E6F1FF" if p.name == BLUE else ("#7B98BA" if dark else p.accent)
         is_pen = self.pen_btn.isChecked()
         is_chalk = self.chalk_btn.isChecked()
         is_hl = self.width_btns["highlighter"].isChecked()
         self.pen_btn.setIcon(_pen_dropdown_icon(accent if is_pen else strong, p.muted))
         self.chalk_btn.setIcon(_chalk_dropdown_icon(accent if is_chalk else strong, p.muted))
         self.width_btns["highlighter"].setIcon(
-            icons.icon("highlighter", accent if is_hl else strong, size=20)
+            icons.icon("highlighter", accent if is_hl else strong, size=20, stroke=1.9)
         )
         self.eraser_btn.setIcon(
             icons.icon("eraser", accent if self.eraser_btn.isChecked() else strong, size=20)

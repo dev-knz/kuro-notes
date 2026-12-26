@@ -644,20 +644,35 @@ class ContextualToolDock(QFrame):
         muted = p.muted if p else "#686762"
         border = p.border if p else "#d8d6ce"
         is_dark = bool(p and p.name in (DARK, BLUE))
-        accent = "#7B98BA" if (p and p.name == DARK) else (p.accent if p else "#2b5b84")
+        accent = (
+            "#E6F1FF"
+            if (p and p.name == BLUE)
+            else ("#7B98BA" if (p and p.name == DARK) else (p.accent if p else "#2b5b84"))
+        )
 
         self.pen_btn.setIcon(
-            icons.icon("pen", accent if self._active_writing_tool == "pen" else strong, size=20)
+            icons.icon(
+                "pen",
+                accent if self._active_writing_tool == "pen" else strong,
+                size=20,
+                stroke=1.9,
+            )
         )
         self.highlighter_btn.setIcon(
             icons.icon(
                 "highlighter",
                 accent if self._active_writing_tool == "highlighter" else strong,
                 size=20,
+                stroke=1.9,
             )
         )
         self.chalk_btn.setIcon(
-            icons.icon("chalk", accent if self._active_writing_tool == "chalk" else strong, size=20)
+            icons.icon(
+                "chalk",
+                accent if self._active_writing_tool == "chalk" else strong,
+                size=20,
+                stroke=1.9,
+            )
         )
 
         w_idx = (

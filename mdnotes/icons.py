@@ -116,16 +116,23 @@ _PATHS: dict[str, str] = {
     ),
     "chevron_left": '<path d="m15 18-6-6 6-6"/>',
     "chevron_right": '<path d="m9 18 6-6-6-6"/>',
-    "pen": '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    "pen": (
+        '<path d="M12.5 21h9.3"/>'
+        '<path d="M16.8 2.6a2.35 2.35 0 0 1 3.32 3.32L7.2 18.85 2.4 20.4l1.55-4.8Z"/>'
+        '<path d="m14.2 5.2 3.3 3.3"/>'
+    ),
     "highlighter": (
-        '<path d="M8.5 10.5l6.4-6.4a2.1 2.1 0 0 1 3 0l2.4 2.4a2.1 2.1 0 0 1 0 3L13.9 15.9Z"/>'
-        '<path d="M9.4 11.4 3 17.8V21h4l6-6"/>'
-        '<path d="M12 21h9"/>'
+        '<path d="M8.6 9.8 15.6 2.8a2.2 2.2 0 0 1 3.1 0l2.5 2.5a2.2 2.2 0 0 1 0 3.1l-7 7Z"/>'
+        '<path d="M9.2 10.6 2.4 17.4V21h4.2l6.2-6.2"/>'
+        '<path d="M12 21h9.8"/>'
     ),
     "chalk": (
-        '<path d="M14.5 3.5 20.5 9.5 9.5 20.5 3.5 14.5Z"/>'
-        '<path d="M12 6l6 6"/>'
-        '<path d="M3.5 20.5h.01M6.5 21h.01M13 20.5h7"/>'
+        '<ellipse cx="17.4" cy="6.4" rx="3.9" ry="2.2" transform="rotate(45 17.4 6.4)"/>'
+        '<path d="M14.6 3.6 4.2 14a3.2 3.2 0 0 0 0 4.5 3.2 3.2 0 0 0 4.5 0L19.1 8.1"/>'
+        '<path d="M2.4 21.2h3.4M8.8 21.2h2.8M14.6 21.2h1.8"/>'
+        '<circle cx="19.2" cy="21.2" r="1.05" fill="currentColor" stroke="none"/>'
+        '<circle cx="13.8" cy="17.4" r="0.95" fill="currentColor" stroke="none"/>'
+        '<circle cx="17.4" cy="15.2" r="0.85" fill="currentColor" stroke="none"/>'
     ),
     "eraser": (
         '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>'
@@ -320,7 +327,9 @@ _TEMPLATE = (
 
 @lru_cache(maxsize=256)
 def icon(name: str, color: str, size: int = 16, stroke: float = 1.75) -> QIcon:
-    svg = _TEMPLATE.format(color=QColor(color).name(), width=stroke, body=_PATHS[name])
+    hex_color = QColor(color).name()
+    body = _PATHS[name].replace("currentColor", hex_color)
+    svg = _TEMPLATE.format(color=hex_color, width=stroke, body=body)
     renderer = QSvgRenderer(QByteArray(svg.encode()))
     app = QGuiApplication.instance()
     ratio = max(2.0, app.devicePixelRatio() if app else 1.0)

@@ -239,8 +239,41 @@ class TestContextToolDock(unittest.TestCase):
             h_chalk = _glyph_height(view.chalk_btn, max_logical_x=20)
             h_hl = _glyph_height(view.width_btns["highlighter"])
             h_eraser = _glyph_height(view.eraser_btn)
-            self.assertLessEqual(abs(h_pen - h_hl), 4)
+            self.assertLessEqual(abs(h_pen - h_eraser), 4)
+            self.assertLessEqual(abs(h_hl - h_eraser), 4)
             self.assertLessEqual(abs(h_chalk - h_eraser), 4)
+
+            # Giz redesenhado (cilindro + traço texturizado + pontinhos) é claramente distinto da Borracha
+            from mdnotes import icons
+
+            chalk_img = icons.icon("chalk", "#181A1F", size=20, stroke=1.9).pixmap(
+                QSize(20, 20), 2.0
+            ).toImage()
+            eraser_img = icons.icon("eraser", "#181A1F", size=20).pixmap(
+                QSize(20, 20), 2.0
+            ).toImage()
+            diff_pixels = sum(
+                1
+                for y in range(chalk_img.height())
+                for x in range(chalk_img.width())
+                if (chalk_img.pixelColor(x, y).alpha() > 40)
+                != (eraser_img.pixelColor(x, y).alpha() > 40)
+            )
+            self.assertGreater(diff_pixels, 200)
+
+            # No tema Azul-ardósia, ícone ativo tem alto contraste sobre o botão :checked (#385A8A)
+            view.apply_theme(PALETTES[BLUE])
+            view.set_tool(TOOL_PEN)
+            self._app.processEvents()
+            blue_pen_img = view.pen_btn.icon().pixmap(QSize(30, 20), 2.0).toImage()
+            active_lumas = [
+                0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
+                for y in range(blue_pen_img.height())
+                for x in range(40)
+                if (c := blue_pen_img.pixelColor(x, y)).alpha() > 180
+            ]
+            self.assertTrue(active_lumas)
+            self.assertGreater(sum(active_lumas) / len(active_lumas), 210.0)
         finally:
             view.close()
 
