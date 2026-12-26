@@ -1721,6 +1721,66 @@ class AppAndUiTests(unittest.TestCase):
         finally:
             ctrl.uninstall()
 
+    def test_sidebar_natural_sorting_guides_and_footer_divider(self) -> None:
+        ws = self.root / "natural_sort_ws"
+        ws.mkdir()
+        # Pastas com números e letras misturados (case-insensitive)
+        (ws / "z_folder").mkdir()
+        (ws / "Aula 10").mkdir()
+        (ws / "aula 2").mkdir()
+        (ws / "Aula 1").mkdir()
+        (ws / "v1.10").mkdir()
+        (ws / "v1.2").mkdir()
+        # Arquivos fora de ordem na raiz
+        for name in ("10.md", "2.md", "1.md", "3.md", "Powershell.md", "anotacoes.md"):
+            (ws / name).write_text(f"# {name}\n", encoding="utf-8")
+        # Arquivos dentro de pasta expandida
+        for name in ("10.md", "2.md", "1.md", "3.md"):
+            (ws / "Aula 1" / name).write_text(f"# {name}\n", encoding="utf-8")
+
+        sidebar = self._track(Sidebar())
+        sidebar.apply_theme(theme.palette(theme.LIGHT), False)
+        sidebar.set_sort_order("name")
+        sidebar.set_folder(ws)
+        sidebar.set_notes(storage.list_notes(ws, sort_by="name"), None)
+
+        top_labels = [
+            sidebar.tree.topLevelItem(i).text(0)
+            for i in range(sidebar.tree.topLevelItemCount())
+        ]
+        # Pastas primeiro em ordem natural case-insensitive, depois arquivos em ordem natural
+        self.assertEqual(
+            top_labels,
+            [
+                "Aula 1",
+                "aula 2",
+                "Aula 10",
+                "v1.2",
+                "v1.10",
+                "z_folder",
+                "1",
+                "2",
+                "3",
+                "10",
+                "anotacoes",
+                "Powershell",
+            ],
+        )
+
+        # Filhos dentro da pasta também seguem ordem natural
+        aula1_item = sidebar.tree.topLevelItem(0)
+        child_labels = [aula1_item.child(i).text(0) for i in range(aula1_item.childCount())]
+        self.assertEqual(child_labels, ["1", "2", "3", "10"])
+
+        # Footer separado em QFrame#SidebarFooter com divisória 1px nos 3 temas e respiro no topo da árvore
+        self.assertEqual(sidebar.footer_frame.objectName(), "SidebarFooter")
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            qss = theme.stylesheet(theme.palette(theme_name))
+            idx_footer = qss.index("QFrame#SidebarFooter")
+            self.assertIn("border-top: 1px solid", qss[idx_footer : idx_footer + 180])
+            idx_tree = qss.index("QTreeWidget#NoteTree {")
+            self.assertIn("padding: 6px 0 4px 0;", qss[idx_tree : idx_tree + 180])
+
 
 if __name__ == "__main__":
     unittest.main()

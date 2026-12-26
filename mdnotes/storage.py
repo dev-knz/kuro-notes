@@ -74,9 +74,11 @@ def _read_note_casefold_cached(path: Path) -> str:
     return lowered
 
 
-def natural_key(path: Path) -> list:
-    parts = re.split(r"(\d+)", path.stem.casefold())
-    return [int(p) if p.isdigit() else p for p in parts]
+def natural_key(path: Path) -> tuple[list[int | str], str]:
+    label = path.name if path.is_dir() else path.stem
+    parts = re.split(r"(\d+)", label.casefold())
+    tokens: list[int | str] = [int(p) if p.isdigit() else p for p in parts]
+    return (tokens, path.name.casefold())
 
 
 def is_drawing(path: Path) -> bool:

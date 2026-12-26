@@ -402,12 +402,17 @@ QListWidget#NoteList::item:selected {{
     color: {p.text_strong};
     font-weight: 600;
 }}
+QFrame#SidebarFooter {{
+    background: transparent;
+    border: none;
+    border-top: 1px solid {'rgba(190, 216, 248, 0.12)' if is_blue else ('rgba(255, 255, 255, 0.07)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
+}}
 QTreeWidget#NoteTree {{
     background: transparent;
     border: none;
     color: {p.text};
     font-size: 12.5px;
-    padding: 2px 0;
+    padding: 6px 0 4px 0;
     show-decoration-selected: 0;
 }}
 QTreeWidget#NoteTree::item {{

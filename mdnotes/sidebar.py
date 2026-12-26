@@ -434,8 +434,10 @@ class Sidebar(QFrame):
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_btn.clicked.connect(self.settingsRequested)
 
-        footer = QHBoxLayout()
-        footer.setContentsMargins(10, 6, 10, 10)
+        self.footer_frame = QFrame(self)
+        self.footer_frame.setObjectName("SidebarFooter")
+        footer = QHBoxLayout(self.footer_frame)
+        footer.setContentsMargins(10, 8, 10, 8)
         footer.setSpacing(4)
         footer.addWidget(self.theme_btn)
         footer.addWidget(self.settings_btn)
@@ -448,7 +450,7 @@ class Sidebar(QFrame):
         layout.addSpacing(8)
         layout.addWidget(self.empty_label)
         layout.addWidget(self.tree, 1)
-        layout.addLayout(footer)
+        layout.addWidget(self.footer_frame)
 
         self._is_dark: bool = False
         self._current_note: Path | None = None
@@ -811,13 +813,13 @@ class Sidebar(QFrame):
             self.theme_btn.setAccessibleName(i18n.tr("sidebar.theme_dark"))
         self.theme_btn.setText("")
         if p.name == DARK:
-            guide_color = QColor(255, 255, 255, 24)
+            guide_color = QColor(255, 255, 255, 32)
             selected_bg = "#2C313C"
         elif p.name == BLUE:
-            guide_color = QColor(255, 255, 255, 32)
+            guide_color = QColor(255, 255, 255, 38)
             selected_bg = p.selected
         else:
-            guide_color = QColor(28, 28, 26, 28)
+            guide_color = QColor(28, 28, 26, 36)
             selected_bg = "#E6E2D8"
         self.tree.set_theme_colors(
             guide_color,
