@@ -6,6 +6,7 @@ import json
 import math
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -1496,9 +1497,11 @@ class DrawingViewTests(unittest.TestCase):
 
         self.assertEqual(c.stroke_count, 0)
         self.assertTrue(v.is_dirty)
-        QTest.qWait(120)  # auto-save com debounce de 20 ms
-        v.wait_for_async_saves(3000)
-        self._app.processEvents()
+        deadline = time.monotonic() + 5.0
+        while v.is_dirty and time.monotonic() < deadline:
+            QTest.qWait(20)
+            v.wait_for_async_saves(200)
+            self._app.processEvents()
         self.assertFalse(v.is_dirty)
         self.assertEqual(len(loads_document(storage.read_note(path)).strokes), 0)
 
