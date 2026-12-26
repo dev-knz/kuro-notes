@@ -255,7 +255,7 @@ class PenPresetDockAndToolbarTests(unittest.TestCase):
             self._app.processEvents()
 
             groups = tb.findChildren(QFrame, "DrawToolbarGroup")
-            self.assertEqual(len(groups), 3)
+            self.assertEqual(len(groups), 4)
             light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
             self.assertIn("QFrame#PenPresetDock", light_qss)
             self.assertIn("background: #FAF9F6;", light_qss)
