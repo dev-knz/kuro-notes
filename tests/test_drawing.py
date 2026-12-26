@@ -1311,20 +1311,25 @@ class DrawingViewTests(unittest.TestCase):
 
         v = self.view
         base_h = v.eraser_btn.iconSize().height()
+        base_btn_w = v.eraser_btn.width()
         self.assertEqual(base_h, 20)
         for btn in (v.pen_btn, v.chalk_btn):
             self.assertEqual(btn.iconSize().height(), base_h)
             self.assertGreater(btn.iconSize().width(), base_h)
+            # Botão com seta mantém ritmo horizontal compacto (sem folga excessiva além do chevron)
+            self.assertLessEqual(btn.width() - base_btn_w, 5)
+            self.assertGreaterEqual(btn.width() - btn.iconSize().width(), 10)
+            self.assertLessEqual(btn.width() - btn.iconSize().width(), 12)
 
         for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
             p = theme.palette(theme_name)
             v.apply_theme(p)
             for btn, name in ((v.pen_btn, "pen"), (v.chalk_btn, "chalk")):
-                drop_pm = btn.icon().pixmap(btn.iconSize())
+                drop_pm = btn.icon().pixmap(btn.iconSize(), 2.0)
                 drop_img = drop_pm.toImage()
                 dpr = drop_pm.devicePixelRatio()
-                standalone_pm = icons.icon(name, p.text_strong, size=base_h).pixmap(
-                    QSize(base_h, base_h)
+                standalone_pm = icons.icon(name, p.text_strong, size=base_h, stroke=1.9).pixmap(
+                    QSize(base_h, base_h), 2.0
                 )
                 standalone_img = standalone_pm.toImage()
 
@@ -1333,14 +1338,17 @@ class DrawingViewTests(unittest.TestCase):
                 base_span = _vertical_span(standalone_img, standalone_img.width())
                 self.assertEqual(drop_span, base_span)
 
-                # A setinha ▾ está presente na região direita após a folga horizontal
-                chev_start_x = int(round(22 * dpr))
-                has_chevron = any(
-                    drop_img.pixelColor(x, y).alpha() > 20
+                # A setinha ▾ está presente na região direita, sem ser cortada e sem sobra excessiva
+                chev_start_x = int(round(20.5 * dpr))
+                chev_xs = [
+                    x
                     for y in range(drop_img.height())
                     for x in range(chev_start_x, drop_img.width())
-                )
-                self.assertTrue(has_chevron)
+                    if drop_img.pixelColor(x, y).alpha() > 20
+                ]
+                self.assertTrue(chev_xs)
+                self.assertLess(max(chev_xs), drop_img.width() - 1)
+                self.assertGreaterEqual(max(chev_xs), drop_img.width() - int(round(2.5 * dpr)))
 
     def test_pen_popover_toggle_positioning_and_autoclose(self) -> None:
         v = self.view

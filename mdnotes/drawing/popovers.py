@@ -146,7 +146,7 @@ def _chalk_dropdown_icon(chalk_color: str, chevron_color: str) -> QIcon:
 
 
 def _tool_dropdown_icon(icon_name: str, tool_color: str, chevron_color: str) -> QIcon:
-    pm = QPixmap(60, 40)
+    pm = QPixmap(54, 40)
     pm.setDevicePixelRatio(2.0)
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
@@ -161,8 +161,8 @@ def _tool_dropdown_icon(icon_name: str, tool_color: str, chevron_color: str) -> 
         Qt.PenJoinStyle.RoundJoin,
     )
     painter.setPen(chev_pen)
-    painter.drawLine(QPointF(23.0, 9.0), QPointF(25.5, 11.5))
-    painter.drawLine(QPointF(25.5, 11.5), QPointF(28.0, 9.0))
+    painter.drawLine(QPointF(21.0, 9.2), QPointF(23.2, 11.4))
+    painter.drawLine(QPointF(23.2, 11.4), QPointF(25.4, 9.2))
     painter.end()
     return QIcon(pm)
 

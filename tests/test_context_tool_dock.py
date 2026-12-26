@@ -265,7 +265,7 @@ class TestContextToolDock(unittest.TestCase):
             view.apply_theme(PALETTES[BLUE])
             view.set_tool(TOOL_PEN)
             self._app.processEvents()
-            blue_pen_img = view.pen_btn.icon().pixmap(QSize(30, 20), 2.0).toImage()
+            blue_pen_img = view.pen_btn.icon().pixmap(view.pen_btn.iconSize(), 2.0).toImage()
             active_lumas = [
                 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
                 for y in range(blue_pen_img.height())

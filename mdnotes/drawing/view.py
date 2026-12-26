@@ -565,8 +565,8 @@ class DrawingView(QWidget):
             "Caneta  (P ou B) — clique novamente para ajustar espessura, pressão e estabilização",
             parent=self._tools_group_frame,
         )
-        self.pen_btn.setIconSize(QSize(30, 20))
-        self.pen_btn.setFixedSize(44, 34)
+        self.pen_btn.setIconSize(QSize(27, 20))
+        self.pen_btn.setFixedSize(38, 34)
         self.pen_btn.installEventFilter(self)
 
         # Marca-texto no grupo de ferramentas (espessuras fina/média/grossa ficam na barra contextual direita)
@@ -585,8 +585,8 @@ class DrawingView(QWidget):
             "Giz  (C) — clique novamente para ajustar espessura, pressão, estabilização e som",
             parent=self._tools_group_frame,
         )
-        self.chalk_btn.setIconSize(QSize(30, 20))
-        self.chalk_btn.setFixedSize(44, 34)
+        self.chalk_btn.setIconSize(QSize(27, 20))
+        self.chalk_btn.setFixedSize(38, 34)
         self.chalk_btn.installEventFilter(self)
 
         self.eraser_btn = self._tool_button(
