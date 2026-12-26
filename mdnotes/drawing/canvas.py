@@ -109,7 +109,12 @@ TOOL_LASER = "laser"
 MIN_SCALE = 0.25
 MAX_SCALE = 6.0
 MIN_POINT_DISTANCE = 0.65        # em unidades de cena: descarta pontos redundantes (escalado no zoom)
-ERASER_RADIUS_PX = 7.0           # raio da borracha em pixels de tela
+ERASER_RADIUS_PX = 7.0           # raio padrão da borracha em pixels de tela
+ERASER_SIZE_PRESETS: dict[str, float] = {
+    "small": 4.5,
+    "medium": ERASER_RADIUS_PX,
+    "large": 13.0,
+}
 SCRIBBLE_ERASE_MARGIN_PX = 4.0   # margem justa da área de apagamento do rabisco
 TABLET_MOUSE_GUARD_S = 0.15      # ignora mouse "fantasma" logo após eventos de caneta
 DRAW_HOLD_DELAY_MS = 450         # tempo segurando parado para disparar Shape Snap
@@ -366,6 +371,9 @@ class DrawingCanvas(QGraphicsView):
         self._erased: list[Stroke] = []
         self._erased_pages_accum: dict[str, str] = {}
         self._last_erase_pos: QPointF | None = None
+        self._eraser_size_preset: str = "medium"
+        self._eraser_radius_px: float = ERASER_RADIUS_PX
+        self._eraser_highlighter_only: bool = False
         self._img_drag_mode: str | None = None
         self._img_drag_start_local = QPointF()
         self._img_drag_orig_rect: tuple[float, float, float, float] | None = None
@@ -2173,11 +2181,34 @@ class DrawingCanvas(QGraphicsView):
         self.strokeEnded.emit()
         return item.stroke
 
+    @property
+    def eraser_size_preset(self) -> str:
+        return self._eraser_size_preset
+
+    @property
+    def eraser_radius_px(self) -> float:
+        return self._eraser_radius_px
+
+    def set_eraser_size_preset(self, preset: str) -> None:
+        key = preset if preset in ERASER_SIZE_PRESETS else "medium"
+        self._eraser_size_preset = key
+        self._eraser_radius_px = ERASER_SIZE_PRESETS[key]
+        self._cached_pen_cursor = None
+        if self._tool == TOOL_ERASER:
+            self._apply_cursor()
+
+    @property
+    def eraser_highlighter_only(self) -> bool:
+        return self._eraser_highlighter_only
+
+    def set_eraser_highlighter_only(self, enabled: bool) -> None:
+        self._eraser_highlighter_only = bool(enabled)
+
     def erase_at(self, scene_pos: QPointF) -> list[Stroke]:
         """Apaga por inteiro os traços sob o ponto (e ao longo do segmento desde o último ponto)."""
         if self._read_only:
             return []
-        radius = ERASER_RADIUS_PX / max(self.scale_factor, 1e-6)
+        radius = self._eraser_radius_px / max(self.scale_factor, 1e-6)
         start = self._last_erase_pos if self._last_erase_pos is not None else scene_pos
         line = QPainterPath(start)
         line.lineTo(scene_pos)
@@ -2194,6 +2225,8 @@ class DrawingCanvas(QGraphicsView):
         )
         for item in hits:
             if isinstance(item, StrokeItem) and item.stroke.id in self._items:
+                if self._eraser_highlighter_only and not item.stroke.highlighter:
+                    continue
                 pid = self._stroke_page.get(item.stroke.id) or item.page_id or self.page_id_at(0)
                 stroke = self.remove_stroke(item.stroke.id)
                 if stroke is not None:
@@ -3554,7 +3587,7 @@ class DrawingCanvas(QGraphicsView):
 
     def _ring_cursor_diameter(self) -> float:
         if self._tool == TOOL_ERASER:
-            raw = ERASER_RADIUS_PX * 2.0
+            raw = self._eraser_radius_px * 2.0
         else:
             raw = self._width * max(self.scale_factor, 0.1)
         return min(max(raw, RING_CURSOR_MIN_PX), RING_CURSOR_MAX_PX)
