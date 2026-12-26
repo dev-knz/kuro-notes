@@ -92,6 +92,12 @@ from .items import (
     StrokeSelectionBoxItem,
     _laser_color_for,
 )
+from .shapes import (
+    ALL_SHAPE_KINDS,
+    SHAPE_AUTO,
+    SHAPE_MIN_DRAG_PX,
+    generate_shape_points,
+)
 from .tiles import (
     draw_pixel_aligned_grid,
     pattern_tile_pixmap,
@@ -100,6 +106,7 @@ from .tiles import (
 TOOL_PEN = "pen"
 TOOL_CHALK = "chalk"
 TOOL_ERASER = "eraser"
+TOOL_SHAPE = "shape"
 TOOL_SELECT = "select"
 TOOL_HAND = "hand"
 TOOL_LASSO = "lasso"
@@ -299,6 +306,12 @@ class DrawingCanvas(QGraphicsView):
 
         # Ferramenta e estilo atuais
         self._tool = TOOL_PEN
+        self._shape_kind: str = SHAPE_AUTO
+        self._shape_preview: StrokeItem | None = None
+        self._shape_page: PageItem | None = None
+        self._shape_origin: QPointF | None = None
+        self._shape_current: QPointF | None = None
+        self._shape_lock_aspect: bool = False
         self._read_only: bool = False
         self._pen_cursor_style: str = DEFAULT_PEN_CURSOR
         self._cached_pen_cursor: tuple[str, int, str, QCursor] | None = None
@@ -1178,6 +1191,23 @@ class DrawingCanvas(QGraphicsView):
     def tool(self) -> str:
         return self._tool
 
+    @property
+    def shape_kind(self) -> str:
+        return self._shape_kind
+
+    @property
+    def is_shape_preview_active(self) -> bool:
+        return self._shape_preview is not None
+
+    def set_shape_kind(self, kind: str) -> None:
+        if kind not in ALL_SHAPE_KINDS:
+            return
+        if kind != self._shape_kind:
+            self._cancel_shape_drag()
+            self._shape_kind = kind
+            if self._tool == TOOL_SHAPE:
+                self._apply_cursor()
+
     def set_tool(self, tool: str) -> None:
         if self._read_only and tool != TOOL_HAND:
             return
@@ -1185,6 +1215,7 @@ class DrawingCanvas(QGraphicsView):
             TOOL_PEN,
             TOOL_CHALK,
             TOOL_ERASER,
+            TOOL_SHAPE,
             TOOL_SELECT,
             TOOL_HAND,
             TOOL_LASSO,
@@ -1194,6 +1225,7 @@ class DrawingCanvas(QGraphicsView):
             if tool != self._tool:
                 if (
                     self._current is not None
+                    or self._shape_preview is not None
                     or self._erasing
                     or self._panning
                     or self._img_drag_mode is not None
@@ -1202,6 +1234,8 @@ class DrawingCanvas(QGraphicsView):
                     self._end_interaction()
                 self._chalk_sound.mute_immediately()
                 self._mouse_drawing = False
+            if tool != TOOL_SHAPE:
+                self._cancel_shape_drag()
             if tool != TOOL_LASER and self._laser_active:
                 self.end_laser()
             if tool != TOOL_LASSO:
@@ -1215,6 +1249,9 @@ class DrawingCanvas(QGraphicsView):
                 self._width = self._chalk_settings.espessura
                 if self._chalk_sound.enabled:
                     self._chalk_sound.preload()
+            elif tool == TOOL_SHAPE:
+                self._highlighter = False
+                self._width = self._pen_settings.espessura
             elif tool == TOOL_PEN and not self._highlighter:
                 self._width = self._pen_settings.espessura
             if tool != TOOL_SELECT:
@@ -1924,7 +1961,8 @@ class DrawingCanvas(QGraphicsView):
 
     def _on_hold_timeout(self) -> None:
         item = self._current
-        if item is None or self._snapped_shape is not None or not self._pen_settings.ajuste_formas:
+        allow_snap = self._active_drawing_settings().ajuste_formas or self._tool == TOOL_SHAPE
+        if item is None or self._snapped_shape is not None or not allow_snap:
             return
         source_points = self._raw_points if len(self._raw_points) >= 2 else item.stroke.points
         shape = recognize_shape(source_points)
@@ -2056,7 +2094,7 @@ class DrawingCanvas(QGraphicsView):
         self._current = item
         if is_chalk:
             self._chalk_sound.start_stroke(eff_p)
-        if active_settings.ajuste_formas:
+        if active_settings.ajuste_formas or self._tool == TOOL_SHAPE:
             self._hold_timer.start()
 
     def _update_chalk_stroke_audio(self, raw_x: float, raw_y: float, pressure: float, now: float) -> None:
@@ -2112,7 +2150,7 @@ class DrawingCanvas(QGraphicsView):
             self._raw_points.append((raw_x, raw_y, eff_p))
 
         # Reinicia o QTimer de 450ms se a ponta se mover além do limiar de tremor (~3px)
-        if self._active_drawing_settings().ajuste_formas:
+        if self._active_drawing_settings().ajuste_formas or self._tool == TOOL_SHAPE:
             ref_pos = viewport_pos if viewport_pos is not None else scene_pos
             if self._hold_anchor_vp is None or (
                 math.hypot(ref_pos.x() - self._hold_anchor_vp.x(), ref_pos.y() - self._hold_anchor_vp.y())
@@ -2169,6 +2207,89 @@ class DrawingCanvas(QGraphicsView):
             item.finalize()
         else:
             item.freeze_for_snapshot()
+        self._stroke_seq += 1
+        item._order = self._stroke_seq
+        self._items[item.stroke.id] = item
+        pid = pi.page_id if pi is not None else (item.page_id or self.page_id_at(0))
+        self._stroke_page[item.stroke.id] = pid
+        self._page_strokes.setdefault(pid, set()).add(item.stroke.id)
+        if pi is not None:
+            self._maybe_grow_single_blank_page(pi, item.boundingRect().bottom())
+        self.strokeAdded.emit(item.stroke)
+        self.strokeEnded.emit()
+        return item.stroke
+
+    def _cancel_shape_drag(self) -> None:
+        item, self._shape_preview = self._shape_preview, None
+        self._shape_page = None
+        self._shape_origin = None
+        self._shape_current = None
+        self._shape_lock_aspect = False
+        if item is not None and item.scene() is not None:
+            self._scene.removeItem(item)
+
+    def begin_shape_drag(self, scene_pos: QPointF, *, lock_aspect: bool = False) -> None:
+        """Inicia o preview ao vivo de uma forma paramétrica sem poluir undo nem marcar dirty."""
+        if self._read_only:
+            return
+        self._cancel_shape_drag()
+        pi = self.page_for_scene_pos(scene_pos)
+        local_pos = self._scene_to_active_local(scene_pos, pi)
+        stroke = Stroke(
+            new_stroke_id(),
+            self._color,
+            self._width,
+            False,
+            [],
+            brush=DEFAULT_BRUSH_STYLE,
+        )
+        item = StrokeItem(stroke, pi.is_dark_surface(), parent=pi, page_id=pi.page_id)
+        self._shape_page = pi
+        self._shape_origin = QPointF(local_pos)
+        self._shape_current = QPointF(local_pos)
+        self._shape_lock_aspect = bool(lock_aspect)
+        self._shape_preview = item
+
+    def extend_shape_drag(self, scene_pos: QPointF, *, lock_aspect: bool | None = None) -> None:
+        """Atualiza o preview ao vivo da forma paramétrica durante o arraste."""
+        item = self._shape_preview
+        pi = self._shape_page
+        origin = self._shape_origin
+        if item is None or pi is None or origin is None:
+            return
+        local_pos = self._scene_to_active_local(scene_pos, pi)
+        self._shape_current = QPointF(local_pos)
+        if lock_aspect is not None:
+            self._shape_lock_aspect = bool(lock_aspect)
+        pts = generate_shape_points(
+            self._shape_kind,
+            (origin.x(), origin.y()),
+            (local_pos.x(), local_pos.y()),
+            stroke_width=self._width,
+            lock_aspect=self._shape_lock_aspect,
+        )
+        item.rebuild_from_points(pts)
+        self._maybe_grow_single_blank_page(pi, item.boundingRect().bottom())
+
+    def end_shape_drag(self) -> Stroke | None:
+        """Finaliza a forma paramétrica como um Stroke atômico (ou descarta micro-arrastos)."""
+        item, self._shape_preview = self._shape_preview, None
+        pi, self._shape_page = self._shape_page, None
+        origin, self._shape_origin = self._shape_origin, None
+        current, self._shape_current = self._shape_current, None
+        self._shape_lock_aspect = False
+        if item is None or origin is None or current is None:
+            if item is not None and item.scene() is not None:
+                self._scene.removeItem(item)
+            return None
+
+        drag_dist = math.hypot(current.x() - origin.x(), current.y() - origin.y())
+        if drag_dist < SHAPE_MIN_DRAG_PX or len(item.stroke.points) < 2:
+            if item.scene() is not None:
+                self._scene.removeItem(item)
+            return None
+
+        item.finalize()
         self._stroke_seq += 1
         item._order = self._stroke_seq
         self._items[item.stroke.id] = item
@@ -3188,6 +3309,11 @@ class DrawingCanvas(QGraphicsView):
             self.erase_at(scene_pos)
         elif self._tool == TOOL_LASER:
             self.begin_laser(scene_pos)
+        elif self._tool == TOOL_SHAPE and self._shape_kind != SHAPE_AUTO:
+            shift_down = bool(
+                QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
+            self.begin_shape_drag(scene_pos, lock_aspect=shift_down)
         else:
             self.begin_stroke(scene_pos, pressure, viewport_pos=pos)
 
@@ -3208,6 +3334,11 @@ class DrawingCanvas(QGraphicsView):
             self.erase_at(self._to_scene(pos))
         elif self._laser_active:
             self.extend_laser(self._to_scene(pos))
+        elif self._shape_preview is not None:
+            shift_down = bool(
+                QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
+            self.extend_shape_drag(self._to_scene(pos), lock_aspect=shift_down)
         elif self._current is not None:
             self.extend_stroke(self._to_scene(pos), pressure, viewport_pos=pos)
 
@@ -3234,6 +3365,8 @@ class DrawingCanvas(QGraphicsView):
                 self.strokesErased.emit(erased)
         elif self._laser_active:
             self.end_laser()
+        elif self._shape_preview is not None:
+            self.end_shape_drag()
         elif self._current is not None:
             self.end_stroke()
         self._temp_eraser = False
@@ -3377,7 +3510,10 @@ class DrawingCanvas(QGraphicsView):
             self._begin_pan(event.position())
         elif event.button() == Qt.MouseButton.LeftButton:
             self.setFocus()
-            self._shift_text_select = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            self._shift_text_select = (
+                self._tool != TOOL_SHAPE
+                and bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            )
             self._mouse_drawing = True
             self._begin_interaction(event.position(), 1.0)
 

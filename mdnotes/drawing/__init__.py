@@ -28,6 +28,7 @@ from .canvas import (
     TOOL_LASSO,
     TOOL_PEN,
     TOOL_SELECT,
+    TOOL_SHAPE,
     DrawingCanvas,
 )
 from .items import (
@@ -129,6 +130,7 @@ __all__ = [
     "TOOL_LASSO",
     "TOOL_PEN",
     "TOOL_SELECT",
+    "TOOL_SHAPE",
     "Z_HIGHLIGHTER",
     "Z_IMAGE",
     "Z_LASER",
