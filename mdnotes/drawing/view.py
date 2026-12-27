@@ -115,6 +115,8 @@ from .chalk_sound import (
     normalize_chalk_sound_volume,
 )
 from .commands import (
+    ClearAnnotationsResult,
+    _ClearAllAnnotationsCommand,
     _ImageChangeCommand,
     _ImageTransformCommand,
     _PageInsertCommand,
@@ -3414,6 +3416,49 @@ class DrawingView(QWidget):
         self._sync_pdf_controls()
         self._refresh_nav_drawer_pages()
         return True
+
+    def annotation_summary(self, *, include_images: bool = False) -> ClearAnnotationsResult:
+        """Retorna a contagem de páginas, traços, fitas e imagens anotáveis no documento atual."""
+        strokes, tapes, images, pages_affected = self.canvas.collect_all_annotations(
+            include_images=include_images
+        )
+        return ClearAnnotationsResult(
+            pages_affected=pages_affected,
+            strokes_removed=len(strokes),
+            tapes_removed=len(tapes),
+            images_removed=len(images),
+        )
+
+    def has_clearable_annotations(self, *, include_images: bool = False) -> bool:
+        """Retorna True se houver ao menos um traço, fita (ou imagem se incluída) para limpar."""
+        return self.annotation_summary(include_images=include_images).has_changes
+
+    def clear_all_annotations(self, *, include_images: bool = False) -> ClearAnnotationsResult:
+        """Remove todos os traços e fitas (e opcionalmente imagens) de todas as páginas em 1 único Undo."""
+        if self._read_only:
+            return ClearAnnotationsResult()
+        strokes, tapes, images, pages_affected = self.canvas.collect_all_annotations(
+            include_images=include_images
+        )
+        if not strokes and not tapes and not images:
+            return ClearAnnotationsResult()
+        self._undo.push(
+            _ClearAllAnnotationsCommand(
+                self.canvas,
+                strokes,
+                tapes,
+                images,
+                text="Limpar todas as anotações",
+            )
+        )
+        self._refresh_nav_drawer_annotations()
+        self._sync_pdf_controls()
+        return ClearAnnotationsResult(
+            pages_affected=pages_affected,
+            strokes_removed=len(strokes),
+            tapes_removed=len(tapes),
+            images_removed=len(images),
+        )
 
     def export_to_pdf(self, target_path: Path) -> bool:
         """Exporta o caderno atual (páginas PDF + páginas em branco + imagens + traços) para `target_path`."""

@@ -1208,6 +1208,39 @@ class DrawingCanvas(QGraphicsView):
     def page_tape_count(self, page_id: str) -> int:
         return sum(1 for pid in self._tape_page.values() if pid == page_id)
 
+    def collect_all_annotations(
+        self,
+        *,
+        include_images: bool = False,
+    ) -> tuple[
+        list[tuple[str, Stroke]],
+        list[tuple[str, OcclusionTape]],
+        list[tuple[str, DrawingImage]],
+        int,
+    ]:
+        """Coleta `(strokes, tapes, images, pages_affected)` de todas as páginas sem mutar o canvas."""
+        strokes_out: list[tuple[str, Stroke]] = []
+        tapes_out: list[tuple[str, OcclusionTape]] = []
+        images_out: list[tuple[str, DrawingImage]] = []
+        affected_pages: set[str] = set()
+        fallback = self.page_id_at(0) if self._pages else "page-1"
+
+        for pi in self._pages:
+            pid = pi.page_id
+            for st_item in self._page_stroke_items(pid):
+                strokes_out.append((pid, st_item.stroke))
+                affected_pages.add(pid)
+        for tid, tp_item in self._tape_items.items():
+            pid = self._tape_page.get(tid, fallback)
+            tapes_out.append((pid, tp_item.tape))
+            affected_pages.add(pid)
+        if include_images:
+            for iid, img_item in self._image_items.items():
+                pid = self._image_page.get(iid, fallback)
+                images_out.append((pid, img_item.image))
+                affected_pages.add(pid)
+        return (strokes_out, tapes_out, images_out, len(affected_pages))
+
     def set_page_size(self, page_id: str, width: float, height: float) -> bool:
         """Redimensiona uma página em branco (`blank`) e realinha o caderno."""
         pi = self._pages_by_id.get(page_id)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PySide6.QtGui import QUndoCommand
@@ -230,4 +231,67 @@ class _TapeChangeCommand(QUndoCommand):
             self._canvas.remove_tape(tape.id)
         for pid, tape in self._removed:
             self._canvas.add_tape(tape, page_id=pid)
+
+
+@dataclass(frozen=True)
+class ClearAnnotationsResult:
+    """Resumo quantitativo de uma operação de limpeza de anotações no documento inteiro."""
+
+    pages_affected: int = 0
+    strokes_removed: int = 0
+    tapes_removed: int = 0
+    images_removed: int = 0
+
+    @property
+    def total_removed(self) -> int:
+        return self.strokes_removed + self.tapes_removed + self.images_removed
+
+    @property
+    def has_changes(self) -> bool:
+        return self.total_removed > 0
+
+
+class _ClearAllAnnotationsCommand(QUndoCommand):
+    """Comando atômico de Undo/Redo que limpa todas as anotações de todas as páginas."""
+
+    def __init__(
+        self,
+        canvas: DrawingCanvas,
+        removed_strokes: list[tuple[str, Stroke]],
+        removed_tapes: list[tuple[str, OcclusionTape]],
+        removed_images: list[tuple[str, DrawingImage]],
+        text: str = "Limpar todas as anotações",
+    ) -> None:
+        super().__init__(text)
+        self._canvas = canvas
+        self._removed_strokes = list(removed_strokes)
+        self._removed_tapes = list(removed_tapes)
+        self._removed_images = list(removed_images)
+
+    def redo(self) -> None:
+        self._canvas._clear_transient_overlays()
+        for _pid, stroke in self._removed_strokes:
+            self._canvas.remove_stroke(stroke.id)
+        for _pid, tape in self._removed_tapes:
+            self._canvas.remove_tape(tape.id)
+        for _pid, image in self._removed_images:
+            self._canvas.remove_image(image.id)
+        self._canvas.resetCachedContent()
+        vp = self._canvas.viewport()
+        if vp is not None:
+            vp.update()
+
+    def undo(self) -> None:
+        self._canvas._clear_transient_overlays()
+        for pid, image in self._removed_images:
+            self._canvas.add_image(image, page_id=pid)
+        for pid, stroke in self._removed_strokes:
+            self._canvas.add_stroke(stroke, page_id=pid)
+        for pid, tape in self._removed_tapes:
+            self._canvas.add_tape(tape, page_id=pid)
+        self._canvas.resetCachedContent()
+        vp = self._canvas.viewport()
+        if vp is not None:
+            vp.update()
+
 
