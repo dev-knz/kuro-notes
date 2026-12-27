@@ -7,14 +7,18 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QKeyEvent, QMouseEvent, QPointingDevice, QTabletEvent
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QPointingDevice, QTabletEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication
 
 from mdnotes.flashcard_scratchpad import (
     COLOR_ACCENT,
     COLOR_INK,
     COLOR_WARM,
+    DEFAULT_MIN_HEIGHT,
+    EXPANDED_MIN_HEIGHT,
+    MAX_ZOOM,
+    MIN_ZOOM,
     TOOL_ERASER,
     TOOL_PEN,
     FlashcardScratchpad,
@@ -23,14 +27,38 @@ from mdnotes.flashcard_scratchpad import (
 from mdnotes.theme import BLUE, DARK, LIGHT, PALETTES
 
 
-def _mouse_event(etype: QEvent.Type, pos: QPointF, buttons: Qt.MouseButton) -> QMouseEvent:
+def _mouse_event(
+    etype: QEvent.Type,
+    pos: QPointF,
+    buttons: Qt.MouseButton,
+    *,
+    button: Qt.MouseButton = Qt.MouseButton.LeftButton,
+) -> QMouseEvent:
     return QMouseEvent(
         etype,
         pos,
         pos,
-        Qt.MouseButton.LeftButton,
+        button,
         buttons,
         Qt.KeyboardModifier.NoModifier,
+    )
+
+
+def _wheel_event(
+    pos: QPointF,
+    angle_delta: QPoint,
+    *,
+    modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+) -> QWheelEvent:
+    return QWheelEvent(
+        pos,
+        pos,
+        QPoint(0, 0),
+        angle_delta,
+        Qt.MouseButton.NoButton,
+        modifiers,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
     )
 
 
@@ -177,13 +205,14 @@ class TestFlashcardScratchpad(unittest.TestCase):
             pad.mouseReleaseEvent(_mouse_event(QEvent.Type.MouseButtonRelease, QPointF(40, 20), Qt.MouseButton.NoButton))
             self.assertEqual(pad.stroke_count, 1)
 
-            # Space, 1-4 e Esc devem ser ignorados para propagar aos Flashcards
+            # Space, 1-4, D e Esc devem ser ignorados para propagar aos Flashcards
             for key in (
                 Qt.Key.Key_Space,
                 Qt.Key.Key_1,
                 Qt.Key.Key_2,
                 Qt.Key.Key_3,
                 Qt.Key.Key_4,
+                Qt.Key.Key_D,
                 Qt.Key.Key_Escape,
             ):
                 ev = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
@@ -202,6 +231,143 @@ class TestFlashcardScratchpad(unittest.TestCase):
             c_blue = resolve_scratchpad_colors(PALETTES[BLUE])
             self.assertNotEqual(c_blue[COLOR_INK], c_dark[COLOR_INK])
             self.assertNotEqual(c_light[COLOR_WARM], c_dark[COLOR_WARM])
+        finally:
+            pad.close()
+            pad.deleteLater()
+
+    def test_zoom_pan_logical_precision_fit_and_reset(self) -> None:
+        pad = FlashcardScratchpad()
+        pad.resize(400, 220)
+        pad.show()
+        zoom_events: list[float] = []
+        pad.zoom_changed.connect(zoom_events.append)
+        try:
+            # Limites de zoom (0.5 .. 3.0)
+            pad.set_zoom(0.1)
+            self.assertAlmostEqual(pad.zoom, MIN_ZOOM, places=5)
+            pad.set_zoom(9.0)
+            self.assertAlmostEqual(pad.zoom, MAX_ZOOM, places=5)
+            pad.reset_view()
+            self.assertAlmostEqual(pad.zoom, 1.0, places=5)
+            self.assertEqual(pad.offset, (0.0, 0.0))
+            self.assertGreaterEqual(len(zoom_events), 3)
+
+            # Ctrl+Wheel centrado no cursor mantém o ponto lógico sob o cursor fixo
+            cursor = QPointF(160.0, 90.0)
+            logical_before = pad.widget_to_logical(cursor)
+            wheel_zoom = _wheel_event(
+                cursor,
+                QPoint(0, 120),
+                modifiers=Qt.KeyboardModifier.ControlModifier,
+            )
+            pad.wheelEvent(wheel_zoom)
+            self.assertTrue(wheel_zoom.isAccepted())
+            self.assertGreater(pad.zoom, 1.0)
+            logical_after = pad.widget_to_logical(cursor)
+            self.assertAlmostEqual(logical_before.x(), logical_after.x(), places=3)
+            self.assertAlmostEqual(logical_before.y(), logical_after.y(), places=3)
+
+            # Pan com botão do meio não cria traços
+            ox0, oy0 = pad.offset
+            pad.mousePressEvent(
+                _mouse_event(
+                    QEvent.Type.MouseButtonPress,
+                    QPointF(100, 80),
+                    Qt.MouseButton.MiddleButton,
+                    button=Qt.MouseButton.MiddleButton,
+                )
+            )
+            pad.mouseMoveEvent(
+                _mouse_event(
+                    QEvent.Type.MouseMove,
+                    QPointF(145, 110),
+                    Qt.MouseButton.MiddleButton,
+                    button=Qt.MouseButton.MiddleButton,
+                )
+            )
+            pad.mouseReleaseEvent(
+                _mouse_event(
+                    QEvent.Type.MouseButtonRelease,
+                    QPointF(145, 110),
+                    Qt.MouseButton.NoButton,
+                    button=Qt.MouseButton.MiddleButton,
+                )
+            )
+            self.assertEqual(pad.stroke_count, 0)
+            self.assertAlmostEqual(pad.offset[0], ox0 + 45.0, places=3)
+            self.assertAlmostEqual(pad.offset[1], oy0 + 30.0, places=3)
+
+            # Wheel sem Ctrl e Shift+Wheel fazem pan sem criar traços
+            ox1, oy1 = pad.offset
+            pad.wheelEvent(_wheel_event(QPointF(200, 100), QPoint(0, -120)))
+            self.assertLess(pad.offset[1], oy1)
+            pad.wheelEvent(
+                _wheel_event(
+                    QPointF(200, 100),
+                    QPoint(0, 120),
+                    modifiers=Qt.KeyboardModifier.ShiftModifier,
+                )
+            )
+            self.assertGreater(pad.offset[0], ox1)
+            self.assertEqual(pad.stroke_count, 0)
+
+            # Precisão de desenho e borracha com zoom != 1.0 e offset != (0, 0)
+            pad.reset_view()
+            pad.set_zoom(2.0, anchor=QPointF(0.0, 0.0))
+            pad.pan_by(40.0, -20.0)
+            # Tela (140, 80) -> lógico ((140-40)/2, (80+20)/2) = (50, 50)
+            pad.mousePressEvent(
+                _mouse_event(QEvent.Type.MouseButtonPress, QPointF(140, 80), Qt.MouseButton.LeftButton)
+            )
+            pad.mouseMoveEvent(
+                _mouse_event(QEvent.Type.MouseMove, QPointF(240, 80), Qt.MouseButton.LeftButton)
+            )
+            pad.mouseReleaseEvent(
+                _mouse_event(QEvent.Type.MouseButtonRelease, QPointF(240, 80), Qt.MouseButton.NoButton)
+            )
+            self.assertEqual(pad.stroke_count, 1)
+            p_start = pad.strokes[0].points[0]
+            self.assertAlmostEqual(p_start.x, 50.0, delta=2.0)
+            self.assertAlmostEqual(p_start.y, 50.0, delta=2.0)
+
+            # Renderização em zoom/pan diferente do padrão
+            self.assertFalse(pad.grab().isNull())
+
+            # Borracha no mesmo ponto lógico (via outra vista zoom/pan) apaga o traço com precisão
+            pad.set_tool(TOOL_ERASER)
+            pad.set_zoom(1.5, anchor=QPointF(0.0, 0.0))
+            pad.pan_by(-30.0, 15.0)
+            hit_widget = pad.logical_to_widget(QPointF(p_start.x, p_start.y))
+            pad.mousePressEvent(
+                _mouse_event(QEvent.Type.MouseButtonPress, hit_widget, Qt.MouseButton.LeftButton)
+            )
+            pad.mouseReleaseEvent(
+                _mouse_event(QEvent.Type.MouseButtonRelease, hit_widget, Qt.MouseButton.NoButton)
+            )
+            self.assertEqual(pad.stroke_count, 0)
+
+            # Desfaz para restaurar e testa fit_to_strokes()
+            self.assertTrue(pad.undo())
+            self.assertEqual(pad.stroke_count, 1)
+            pad.pan_by(500.0, 400.0)
+            self.assertTrue(pad.fit_to_strokes())
+            fitted_pt = pad.logical_to_widget(QPointF(p_start.x, p_start.y))
+            self.assertGreaterEqual(fitted_pt.x(), 0.0)
+            self.assertLessEqual(fitted_pt.x(), float(pad.width()))
+            self.assertGreaterEqual(fitted_pt.y(), 0.0)
+            self.assertLessEqual(fitted_pt.y(), float(pad.height()))
+
+            # Altura expandida e clear() reseta zoom, offset e altura expandida
+            pad.set_expanded(True)
+            self.assertTrue(pad.is_expanded)
+            self.assertEqual(pad.minimumHeight(), EXPANDED_MIN_HEIGHT)
+
+            pad.clear()
+            self.assertTrue(pad.is_empty)
+            self.assertAlmostEqual(pad.zoom, 1.0, places=5)
+            self.assertEqual(pad.offset, (0.0, 0.0))
+            self.assertFalse(pad.is_expanded)
+            self.assertEqual(pad.minimumHeight(), DEFAULT_MIN_HEIGHT)
         finally:
             pad.close()
             pad.deleteLater()

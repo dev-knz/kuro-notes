@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QPen,
     QPointingDevice,
     QTabletEvent,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -37,6 +38,11 @@ SCRATCHPAD_COLOR_KEYS: tuple[str, ...] = (COLOR_INK, COLOR_ACCENT, COLOR_WARM)
 DEFAULT_PEN_WIDTH = 2.6
 DEFAULT_ERASER_RADIUS = 12.0
 DOT_GRID_SPACING = 22
+MIN_ZOOM = 0.5
+MAX_ZOOM = 3.0
+ZOOM_STEP_FACTOR = 1.2
+DEFAULT_MIN_HEIGHT = 140
+EXPANDED_MIN_HEIGHT = 340
 _MAX_UNDO_STEPS = 40
 
 
@@ -94,13 +100,14 @@ class ScratchStroke:
 
 
 class FlashcardScratchpad(QWidget):
-    """Superfície leve de rascunho manuscrito com suporte a mouse e stylus (QTabletEvent).
+    """Superfície leve de rascunho manuscrito com zoom/pan lógico, mouse e stylus (QTabletEvent).
 
     Reaproveita `OneEuroStrokeFilter`, `StrokeWidthModulator` e `segment_width_for_pressure`
     de `mdnotes.drawing_model` sem acoplar `DrawCanvas`, paginação ou persistência de deck.
     """
 
     changed = Signal()
+    zoom_changed = Signal(float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -108,10 +115,10 @@ class FlashcardScratchpad(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StaticContents, False)
         self.setMouseTracking(False)
-        # NoFocus evita roubar Space / 1–4 / Esc da tela de revisão de Flashcards
+        # NoFocus evita roubar Space / 1–4 / D / Esc da tela de revisão de Flashcards
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setMinimumHeight(140)
+        self.setMinimumHeight(DEFAULT_MIN_HEIGHT)
         self.setCursor(Qt.CursorShape.CrossCursor)
 
         self._palette: Palette = PALETTES[LIGHT]
@@ -123,6 +130,11 @@ class FlashcardScratchpad(QWidget):
         self._eraser_radius: float = DEFAULT_ERASER_RADIUS
         self._show_dots: bool = True
 
+        self._zoom: float = 1.0
+        self._offset_x: float = 0.0
+        self._offset_y: float = 0.0
+        self._expanded: bool = False
+
         self._strokes: list[ScratchStroke] = []
         self._undo_stack: list[list[ScratchStroke]] = []
         self._active_stroke: ScratchStroke | None = None
@@ -130,6 +142,8 @@ class FlashcardScratchpad(QWidget):
         self._eraser_snapshot_taken: bool = False
         self._tablet_active: bool = False
         self._pointer_down: bool = False
+        self._panning_active: bool = False
+        self._pan_last_pos: QPointF | None = None
 
         self._filter = OneEuroStrokeFilter.from_smoothing(42.0)
         self._modulator = StrokeWidthModulator(sensitivity=62.0, curva_gamma=0.0)
@@ -151,6 +165,18 @@ class FlashcardScratchpad(QWidget):
         return self._show_dots
 
     @property
+    def zoom(self) -> float:
+        return self._zoom
+
+    @property
+    def offset(self) -> tuple[float, float]:
+        return (self._offset_x, self._offset_y)
+
+    @property
+    def is_expanded(self) -> bool:
+        return self._expanded
+
+    @property
     def stroke_count(self) -> int:
         return len(self._strokes) + (1 if self._active_stroke is not None else 0)
 
@@ -166,20 +192,40 @@ class FlashcardScratchpad(QWidget):
     def strokes(self) -> tuple[ScratchStroke, ...]:
         return tuple(self._strokes)
 
+    def widget_to_logical(self, pos: QPointF) -> QPointF:
+        """Converte coordenadas de tela do widget para coordenadas lógicas da folha."""
+        return QPointF(
+            (float(pos.x()) - self._offset_x) / self._zoom,
+            (float(pos.y()) - self._offset_y) / self._zoom,
+        )
+
+    def logical_to_widget(self, pos: QPointF) -> QPointF:
+        """Converte coordenadas lógicas da folha para coordenadas de tela do widget."""
+        return QPointF(
+            float(pos.x()) * self._zoom + self._offset_x,
+            float(pos.y()) * self._zoom + self._offset_y,
+        )
+
+    def _default_cursor(self) -> Qt.CursorShape:
+        return (
+            Qt.CursorShape.PointingHandCursor
+            if self._tool == TOOL_ERASER
+            else Qt.CursorShape.CrossCursor
+        )
+
     def set_tool(self, tool: str) -> None:
         norm = TOOL_ERASER if tool == TOOL_ERASER else TOOL_PEN
         if norm == self._tool:
             return
         self._tool = norm
-        self.setCursor(
-            Qt.CursorShape.PointingHandCursor
-            if norm == TOOL_ERASER
-            else Qt.CursorShape.CrossCursor
-        )
+        if not self._panning_active:
+            self.setCursor(self._default_cursor())
         self.changed.emit()
 
     def set_color_key(self, color_key: str) -> None:
-        self._color_key = color_key if color_key in SCRATCHPAD_COLOR_KEYS or color_key.startswith("#") else COLOR_INK
+        self._color_key = (
+            color_key if color_key in SCRATCHPAD_COLOR_KEYS or color_key.startswith("#") else COLOR_INK
+        )
         self.set_tool(TOOL_PEN)
         self.changed.emit()
 
@@ -188,6 +234,96 @@ class FlashcardScratchpad(QWidget):
         if val == self._show_dots:
             return
         self._show_dots = val
+        self.update()
+        self.changed.emit()
+
+    def set_zoom(self, zoom: float, *, anchor: QPointF | None = None) -> None:
+        """Define o nível de zoom (0.5–3.0) mantendo o ponto lógico sob `anchor` fixo."""
+        clamped = max(MIN_ZOOM, min(MAX_ZOOM, float(zoom)))
+        if abs(clamped - self._zoom) < 1e-6:
+            return
+        if anchor is None:
+            anchor = QPointF(self.width() * 0.5, self.height() * 0.5)
+        logical_before = self.widget_to_logical(anchor)
+        self._zoom = clamped
+        self._offset_x = float(anchor.x()) - logical_before.x() * self._zoom
+        self._offset_y = float(anchor.y()) - logical_before.y() * self._zoom
+        self.update()
+        self.zoom_changed.emit(self._zoom)
+        self.changed.emit()
+
+    def zoom_in(self, *, anchor: QPointF | None = None) -> None:
+        self.set_zoom(self._zoom * ZOOM_STEP_FACTOR, anchor=anchor)
+
+    def zoom_out(self, *, anchor: QPointF | None = None) -> None:
+        self.set_zoom(self._zoom / ZOOM_STEP_FACTOR, anchor=anchor)
+
+    def pan_by(self, dx: float, dy: float) -> None:
+        """Desloca a folha em pixels de tela sem criar traços."""
+        if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+            return
+        self._offset_x += float(dx)
+        self._offset_y += float(dy)
+        self.update()
+
+    def reset_view(self) -> None:
+        """Restaura zoom (100%) e deslocamento (0, 0) para o padrão limpo."""
+        zoom_diff = abs(self._zoom - 1.0) >= 1e-6
+        offset_diff = abs(self._offset_x) >= 1e-6 or abs(self._offset_y) >= 1e-6
+        if not zoom_diff and not offset_diff:
+            return
+        self._zoom = 1.0
+        self._offset_x = 0.0
+        self._offset_y = 0.0
+        self.update()
+        if zoom_diff:
+            self.zoom_changed.emit(self._zoom)
+        self.changed.emit()
+
+    def fit_to_strokes(self, padding: float = 24.0) -> bool:
+        """Enquadra todos os traços existentes na área visível dentro dos limites de zoom."""
+        all_strokes = list(self._strokes)
+        if self._active_stroke is not None:
+            all_strokes.append(self._active_stroke)
+        points = [pt for st in all_strokes for pt in st.points]
+        if not points:
+            self.reset_view()
+            return False
+
+        min_x = min(pt.x - pt.width * 0.5 for pt in points)
+        max_x = max(pt.x + pt.width * 0.5 for pt in points)
+        min_y = min(pt.y - pt.width * 0.5 for pt in points)
+        max_y = max(pt.y + pt.width * 0.5 for pt in points)
+
+        vw = max(40.0, float(self.width()))
+        vh = max(40.0, float(self.height()))
+        content_w = max(1.0, max_x - min_x)
+        content_h = max(1.0, max_y - min_y)
+        avail_w = max(16.0, vw - 2.0 * padding)
+        avail_h = max(16.0, vh - 2.0 * padding)
+
+        target_zoom = max(MIN_ZOOM, min(MAX_ZOOM, min(avail_w / content_w, avail_h / content_h)))
+        cx = (min_x + max_x) * 0.5
+        cy = (min_y + max_y) * 0.5
+
+        zoom_diff = abs(target_zoom - self._zoom) >= 1e-6
+        self._zoom = target_zoom
+        self._offset_x = vw * 0.5 - cx * self._zoom
+        self._offset_y = vh * 0.5 - cy * self._zoom
+        self.update()
+        if zoom_diff:
+            self.zoom_changed.emit(self._zoom)
+        self.changed.emit()
+        return True
+
+    def set_expanded(self, expanded: bool) -> None:
+        """Alterna altura mínima expandida para dar mais área vertical de escrita."""
+        flag = bool(expanded)
+        if flag == self._expanded:
+            return
+        self._expanded = flag
+        self.setMinimumHeight(EXPANDED_MIN_HEIGHT if flag else DEFAULT_MIN_HEIGHT)
+        self.updateGeometry()
         self.update()
         self.changed.emit()
 
@@ -217,41 +353,67 @@ class FlashcardScratchpad(QWidget):
         return True
 
     def clear(self, *, keep_undo: bool = False) -> None:
-        if not self._strokes and self._active_stroke is None:
-            if not keep_undo:
+        """Limpa os traços e, no reset completo (`keep_undo=False`), restaura zoom, pan e altura."""
+        had_strokes = bool(self._strokes or self._active_stroke is not None)
+        if had_strokes:
+            if keep_undo:
+                self._push_undo_snapshot()
+            else:
                 self._undo_stack.clear()
-            return
-        if keep_undo:
-            self._push_undo_snapshot()
-        else:
+            self._strokes.clear()
+            self._active_stroke = None
+        elif not keep_undo:
             self._undo_stack.clear()
-        self._strokes.clear()
-        self._active_stroke = None
+
         self._pointer_down = False
         self._tablet_active = False
         self._erasing_active = False
         self._eraser_snapshot_taken = False
-        self.update()
-        self.changed.emit()
+        self._panning_active = False
+        self._pan_last_pos = None
+
+        zoom_changed = False
+        view_changed = False
+        if not keep_undo:
+            if abs(self._zoom - 1.0) >= 1e-6:
+                self._zoom = 1.0
+                zoom_changed = True
+                view_changed = True
+            if abs(self._offset_x) >= 1e-6 or abs(self._offset_y) >= 1e-6:
+                self._offset_x = 0.0
+                self._offset_y = 0.0
+                view_changed = True
+            if self._expanded:
+                self._expanded = False
+                self.setMinimumHeight(DEFAULT_MIN_HEIGHT)
+                self.updateGeometry()
+                view_changed = True
+
+        if had_strokes or view_changed:
+            self.update()
+            if zoom_changed:
+                self.zoom_changed.emit(self._zoom)
+            self.changed.emit()
 
     # ------------------------------------------------------------------ #
-    # Entrada de mouse e stylus (QTabletEvent)                           #
+    # Entrada de mouse e stylus (QTabletEvent) em coordenadas lógicas    #
     # ------------------------------------------------------------------ #
 
     def _begin_input(self, pos: QPointF, pressure: float, *, force_eraser: bool = False) -> None:
         self._pointer_down = True
+        logical = self.widget_to_logical(pos)
         use_eraser = force_eraser or self._tool == TOOL_ERASER
         if use_eraser:
             self._erasing_active = True
             self._eraser_snapshot_taken = False
-            self._erase_at(pos)
+            self._erase_at(logical)
             return
 
         self._erasing_active = False
         now = time.monotonic()
         self._filter.reset()
         self._modulator.reset()
-        fx, fy, fp = self._filter.filter(pos.x(), pos.y(), pressure, now)
+        fx, fy, fp = self._filter.filter(logical.x(), logical.y(), pressure, now)
         eff_p = self._modulator.update(fx, fy, fp, now)
         width = segment_width_for_pressure(self._pen_width, eff_p)
         self._active_stroke = ScratchStroke(
@@ -263,18 +425,19 @@ class FlashcardScratchpad(QWidget):
     def _move_input(self, pos: QPointF, pressure: float) -> None:
         if not self._pointer_down:
             return
+        logical = self.widget_to_logical(pos)
         if self._erasing_active:
-            self._erase_at(pos)
+            self._erase_at(logical)
             return
         if self._active_stroke is None:
             return
 
         now = time.monotonic()
-        fx, fy, fp = self._filter.filter(pos.x(), pos.y(), pressure, now)
+        fx, fy, fp = self._filter.filter(logical.x(), logical.y(), pressure, now)
         pts = self._active_stroke.points
         if pts:
             last = pts[-1]
-            if math.hypot(fx - last.x, fy - last.y) < 0.75:
+            if math.hypot(fx - last.x, fy - last.y) < (0.75 / self._zoom):
                 return
         eff_p = self._modulator.update(fx, fy, fp, now)
         width = segment_width_for_pressure(self._pen_width, eff_p)
@@ -300,12 +463,13 @@ class FlashcardScratchpad(QWidget):
                 self.update()
                 self.changed.emit()
 
-    def _erase_at(self, pos: QPointF) -> None:
+    def _erase_at(self, logical_pos: QPointF) -> None:
         if not self._strokes:
             return
-        px = float(pos.x())
-        py = float(pos.y())
-        rad_sq = self._eraser_radius * self._eraser_radius
+        px = float(logical_pos.x())
+        py = float(logical_pos.y())
+        logical_radius = self._eraser_radius / self._zoom
+        rad_sq = logical_radius * logical_radius
         kept: list[ScratchStroke] = []
         hit_any = False
         for stroke in self._strokes:
@@ -363,6 +527,12 @@ class FlashcardScratchpad(QWidget):
         if self._tablet_active:
             event.accept()
             return
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._panning_active = True
+            self._pan_last_pos = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             self._begin_input(event.position(), 1.0)
             event.accept()
@@ -371,6 +541,13 @@ class FlashcardScratchpad(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._tablet_active:
+            event.accept()
+            return
+        if self._panning_active and (event.buttons() & Qt.MouseButton.MiddleButton):
+            cur = event.position()
+            if self._pan_last_pos is not None:
+                self.pan_by(cur.x() - self._pan_last_pos.x(), cur.y() - self._pan_last_pos.y())
+            self._pan_last_pos = cur
             event.accept()
             return
         if self._pointer_down and (event.buttons() & Qt.MouseButton.LeftButton):
@@ -383,26 +560,73 @@ class FlashcardScratchpad(QWidget):
         if self._tablet_active:
             event.accept()
             return
+        if event.button() == Qt.MouseButton.MiddleButton and self._panning_active:
+            self._panning_active = False
+            self._pan_last_pos = None
+            self.setCursor(self._default_cursor())
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._pointer_down:
             self._end_input()
             event.accept()
             return
         super().mouseReleaseEvent(event)
 
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        mods = event.modifiers()
+        angle = event.angleDelta()
+        pixel = event.pixelDelta()
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            delta_y = angle.y() if angle.y() != 0 else pixel.y()
+            if delta_y != 0:
+                steps = max(-3.0, min(3.0, float(delta_y) / 120.0))
+                factor = 1.15 ** steps
+                self.set_zoom(self._zoom * factor, anchor=event.position())
+            event.accept()
+            return
+
+        # Pan suave com roda do mouse (Shift+Wheel faz pan horizontal)
+        if mods & Qt.KeyboardModifier.ShiftModifier:
+            raw = angle.y() if angle.y() != 0 else (angle.x() or pixel.y() or pixel.x())
+            if raw != 0:
+                self.pan_by(float(raw) * 0.35, 0.0)
+            event.accept()
+            return
+
+        dx = float(angle.x()) * 0.35 if angle.x() != 0 else float(pixel.x())
+        dy = float(angle.y()) * 0.35 if angle.y() != 0 else float(pixel.y())
+        if dx != 0.0 or dy != 0.0:
+            self.pan_by(dx, dy)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        # Trata apenas Ctrl+Z quando focado; preserva Space, 1–4, Esc e demais atalhos de estudo
-        if (
-            event.key() == Qt.Key.Key_Z
-            and bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-            and not bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        ):
-            if self.undo():
+        # Trata apenas atalhos com Ctrl; preserva Space, 1–4, D e Esc para os Flashcards
+        mods = event.modifiers()
+        has_ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        if has_ctrl:
+            key = event.key()
+            if key == Qt.Key.Key_Z and not bool(mods & Qt.KeyboardModifier.ShiftModifier):
+                if self.undo():
+                    event.accept()
+                    return
+            elif key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+                self.zoom_in()
+                event.accept()
+                return
+            elif key == Qt.Key.Key_Minus:
+                self.zoom_out()
+                event.accept()
+                return
+            elif key == Qt.Key.Key_0:
+                self.reset_view()
                 event.accept()
                 return
         event.ignore()
 
     # ------------------------------------------------------------------ #
-    # Renderização HiDPI suave com QPainter                              #
+    # Renderização HiDPI suave com QPainter no espaço lógico             #
     # ------------------------------------------------------------------ #
 
     def _resolve_stroke_qcolor(self, color_key: str) -> QColor:
@@ -414,22 +638,30 @@ class FlashcardScratchpad(QWidget):
         if not self._show_dots:
             return
         if self._palette.name == BLUE:
-            dot_col = QColor(186, 210, 238, 34)
+            dot_col = QColor(190, 214, 242, 46)
         elif is_dark_theme(self._palette):
-            dot_col = QColor(180, 190, 206, 30)
+            dot_col = QColor(186, 196, 214, 42)
         else:
-            dot_col = QColor(90, 88, 82, 34)
+            dot_col = QColor(90, 88, 82, 44)
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(dot_col)
-        w = self.width()
-        h = self.height()
-        step = DOT_GRID_SPACING
-        y = step // 2
-        while y < h:
-            x = step // 2
-            while x < w:
-                painter.drawEllipse(QPointF(float(x), float(y)), 0.9, 0.9)
+
+        step = float(DOT_GRID_SPACING)
+        left = -self._offset_x / self._zoom
+        top = -self._offset_y / self._zoom
+        right = (float(self.width()) - self._offset_x) / self._zoom
+        bottom = (float(self.height()) - self._offset_y) / self._zoom
+
+        start_x = math.floor(left / step) * step + step * 0.5
+        start_y = math.floor(top / step) * step + step * 0.5
+        radius = max(0.65, min(1.25, 0.95 / math.sqrt(self._zoom)))
+
+        y = start_y
+        while y <= bottom + step:
+            x = start_x
+            while x <= right + step:
+                painter.drawEllipse(QPointF(x, y), radius, radius)
                 x += step
             y += step
         painter.restore()
@@ -493,9 +725,13 @@ class FlashcardScratchpad(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.save()
+        painter.translate(self._offset_x, self._offset_y)
+        painter.scale(self._zoom, self._zoom)
         self._paint_dots(painter)
         for stroke in self._strokes:
             self._paint_stroke(painter, stroke)
         if self._active_stroke is not None:
             self._paint_stroke(painter, self._active_stroke)
+        painter.restore()
         painter.end()
