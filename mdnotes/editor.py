@@ -28,6 +28,7 @@ class _Bridge(QObject):
     saveRequested = Signal(str, str)
     pageReady = Signal()
     linkRequested = Signal(str)
+    tagRequested = Signal(str)
     imagePasteRequested = Signal(str, str)
     metaUpdated = Signal(dict)
     formatStateChanged = Signal(dict)
@@ -44,6 +45,10 @@ class _Bridge(QObject):
     @Slot(str)
     def openLink(self, url: str) -> None:  # noqa: N802 (nome usado pelo JS)
         self.linkRequested.emit(url)
+
+    @Slot(str)
+    def openTag(self, tag: str) -> None:  # noqa: N802 (nome usado pelo JS)
+        self.tagRequested.emit(tag or "")
 
     @Slot(str, str)
     def saveImage(self, data_url: str, filename: str) -> None:  # noqa: N802
@@ -95,6 +100,7 @@ class _Page(QWebEnginePage):
         return None
 
     def javaScriptConsoleMessage(self, level, message, line, source) -> None:
+        self._editor_view._on_js_console_message(level, message, line, source)
         if level != QWebEnginePage.JavaScriptConsoleMessageLevel.InfoMessageLevel:
             print(f"[editor] {source}:{line}: {message}", file=sys.stderr)
 
@@ -106,6 +112,7 @@ class EditorView(QWebEngineView):
         saveRequested(path, markdown): o editor pediu para salvar (auto-save).
         imagePasteRequested(data_url, filename): imagem colada/arrastada no editor.
         noteLinkClicked(href): link interno para outra nota (.md) clicado no editor.
+        tagClicked(tag): `#tag` clicada no editor.
         metaUpdated(meta): estatísticas (palavras, caracteres, dirty, sumário).
         exportPdfRequested(): pedido de exportação PDF via menu de contexto.
         exportHtmlRequested(): pedido de exportação HTML via menu de contexto.
@@ -115,11 +122,13 @@ class EditorView(QWebEngineView):
     saveRequested = Signal(str, str)
     imagePasteRequested = Signal(str, str)
     noteLinkClicked = Signal(str)
+    tagClicked = Signal(str)
     metaUpdated = Signal(dict)
     formatStateChanged = Signal(dict)
     exportPdfRequested = Signal()
     exportHtmlRequested = Signal()
     createFlashcardRequested = Signal(str)
+    consoleMessage = Signal(int, str, int, str)
     ready = Signal()
 
     def __init__(self, parent=None) -> None:
@@ -146,6 +155,7 @@ class EditorView(QWebEngineView):
         self._bridge.saveRequested.connect(self._on_bridge_save)
         self._bridge.pageReady.connect(self._on_page_ready)
         self._bridge.linkRequested.connect(self._open_link)
+        self._bridge.tagRequested.connect(self.tagClicked)
         self._bridge.imagePasteRequested.connect(self._on_bridge_image_paste)
         self._bridge.metaUpdated.connect(self.metaUpdated)
         self._bridge.formatStateChanged.connect(self.formatStateChanged)
@@ -161,6 +171,9 @@ class EditorView(QWebEngineView):
 
         page.setBackgroundColor(self._bg)
         self.load(INDEX_URL)
+
+    def _on_js_console_message(self, level, message: str, line: int, source: str) -> None:
+        self.consoleMessage.emit(int(level.value) if hasattr(level, "value") else int(level), str(message), int(line), str(source))
 
     def _on_bridge_save(self, doc_id: str, markdown: str) -> None:
         if self._read_only:
@@ -300,17 +313,18 @@ class EditorView(QWebEngineView):
             QDesktopServices.openUrl(url)
             return
 
-        # Link local ou relativo: verifica se aponta para outra nota (.md)
+        # Link local ou relativo: verifica se aponta para nota (.md), PDF (.pdf) ou caderno (.taedraw)
         clean_path = unquote(raw.split("#", 1)[0].split("?", 1)[0]).strip()
+        vault_exts = (".md", ".pdf", ".taedraw")
         if scheme == "file":
             local_file = url.toLocalFile()
-            if local_file.lower().endswith(".md") or not Path(local_file).suffix:
+            if local_file.lower().endswith(vault_exts) or not Path(local_file).suffix:
                 self.noteLinkClicked.emit(local_file)
                 return
             QDesktopServices.openUrl(url)
             return
 
-        if clean_path.lower().endswith(".md") or not PureWindowsPath(clean_path).suffix:
+        if clean_path.lower().endswith(vault_exts) or not PureWindowsPath(clean_path).suffix:
             self.noteLinkClicked.emit(clean_path)
             return
 
@@ -483,6 +497,10 @@ class EditorView(QWebEngineView):
             return
         self._split_mode = next_val
         self._call("setSplitMode", next_val)
+
+    def set_link_targets(self, targets: list[dict[str, str]]) -> None:
+        """Envia ao editor a lista de alvos do vault para autocomplete `[[` e status de links."""
+        self._call("setLinkTargets", list(targets))
 
     def flush(self, callback: Callable[[dict | None], None]) -> None:
         """Obtém do editor alterações ainda não salvas e chama `callback`.

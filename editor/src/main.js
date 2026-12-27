@@ -64,6 +64,12 @@ import {
 } from '@milkdown/kit/prose/tables';
 import { highlightPlugin, toggleHighlightCommand } from './highlight.js';
 import {
+  createWikilinksPlugin,
+  hideWikilinkMenu,
+  setWikilinkTargets,
+  triggerWikilinkRefresh,
+} from './wikilinks.js';
+import {
   formattingPlugin,
   normalizeAlignDivMarkdown,
   toggleUnderlineCommand,
@@ -171,10 +177,41 @@ let loadToken = 0;        // evita corrida entre carregamentos consecutivos
 /* Utilidades, salvamento e metadados (palavras, status, sumário)      */
 /* ------------------------------------------------------------------ */
 
+function unescapeWikilinks(md) {
+  if (!md || !md.includes('\\[\\[')) return md;
+  const lines = md.split('\n');
+  let inFence = false;
+  let fenceChar = '';
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trimStart();
+    if (!inFence && (/^```/.test(trimmed) || /^~~~/.test(trimmed))) {
+      inFence = true;
+      fenceChar = trimmed[0];
+      continue;
+    }
+    if (inFence && trimmed.startsWith(fenceChar.repeat(3))) {
+      inFence = false;
+      fenceChar = '';
+      continue;
+    }
+    if (inFence || !lines[i].includes('\\[\\[')) continue;
+    // Preserva trechos em código inline (`...`) intactos
+    const parts = lines[i].split(/(`+[^`]*`+)/g);
+    for (let j = 0; j < parts.length; j += 2) {
+      parts[j] = parts[j].replace(
+        /\\\[\\\[([^\[\]\r\n]+?)\\?\]\\?\]/g,
+        '[[$1]]',
+      );
+    }
+    lines[i] = parts.join('');
+  }
+  return lines.join('\n');
+}
+
 function currentMarkdown() {
   if (sourceMode) return sourceEditor.value;
   if (!editor) return '';
-  return editor.action(getMarkdown());
+  return unescapeWikilinks(editor.action(getMarkdown()));
 }
 
 function isDocEmpty(doc) {
@@ -1569,6 +1606,21 @@ async function createEditor(markdown, editable) {
     .use(taskToggle)
     .use(linkOpener)
     .use(slashMenuPlugin)
+    .use(
+      createWikilinksPlugin({
+        onOpenLink: (href) => {
+          if (bridge && typeof bridge.openLink === 'function') {
+            bridge.openLink(href);
+          }
+        },
+        onOpenTag: (tag) => {
+          if (bridge && typeof bridge.openTag === 'function') {
+            bridge.openTag(tag);
+          }
+        },
+        isReadOnly: () => readOnly,
+      }),
+    )
     .use(selectionToolbarPlugin)
     .use(codeHighlightPlugin)
     .use(blockToolbarsPlugin)
@@ -1580,6 +1632,7 @@ async function createEditor(markdown, editable) {
 async function destroyEditor() {
   clearTimeout(saveTimer);
   saveTimer = null;
+  hideWikilinkMenu();
   dirty = false;
   hideSlashMenu();
   hideSelectionToolbar();
@@ -1750,6 +1803,7 @@ window.editorAPI = {
     sourceMode = next;
 
     hideSlashMenu();
+    hideWikilinkMenu();
     hideSelectionToolbar();
     hideCodeToolbar();
     hideTableToolbar();
@@ -2049,6 +2103,20 @@ window.editorAPI = {
       document.head.appendChild(base);
     }
     base.href = url;
+  },
+
+  /** Atualiza a lista de notas/PDFs/desenhos disponíveis para autocomplete [[ e status de links. */
+  setLinkTargets(targets) {
+    setWikilinkTargets(targets);
+    if (editor && !sourceMode) {
+      try {
+        editor.action((ctx) => {
+          triggerWikilinkRefresh(ctx.get(editorViewCtx));
+        });
+      } catch (_err) {
+        // Ignora se a view ainda não estiver montada
+      }
+    }
   },
 
   /** Atualiza textos localizados (placeholder, empty state e toolbars flutuantes) em tempo real. */

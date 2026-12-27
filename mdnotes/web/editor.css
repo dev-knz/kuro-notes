@@ -733,6 +733,7 @@ kbd {
   }
   .floating-toolbar,
   .slash-menu,
+  .kuro-wikilink-menu,
   .code-toolbar,
   .table-toolbar {
     display: none !important;
@@ -743,4 +744,86 @@ kbd {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+}
+
+/* Wikilinks [[...]] e #tags (minimalista, flat, hairline) */
+.kuro-wikilink {
+  color: var(--text-strong);
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  text-underline-offset: 2px;
+  border-radius: 3px;
+  padding: 0 1px;
+  cursor: pointer;
+}
+.kuro-wikilink:hover {
+  background: var(--surface-hover);
+}
+.kuro-wikilink.is-unresolved {
+  color: var(--muted);
+  text-decoration-style: dashed;
+}
+
+.kuro-tag {
+  font-family: "Iosevka Nerd Font", "Iosevka", var(--font-mono);
+  font-size: 0.86em;
+  color: var(--muted);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+.kuro-tag:hover {
+  color: var(--text-strong);
+  background: var(--surface-hover);
+}
+
+.kuro-wikilink-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 240px;
+  max-width: 360px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+  font-family: "Iosevka Nerd Font", "Iosevka", var(--font-mono);
+}
+.kuro-wikilink-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.kuro-wikilink-item:hover,
+.kuro-wikilink-item.is-active {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+.kuro-wikilink-item-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kuro-wikilink-item-meta {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 150px;
 }
