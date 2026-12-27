@@ -2912,39 +2912,46 @@ QWidget#BacklinksBody {{
     background: transparent;
     border: none;
 }}
+QSplitter#BacklinksSplitter::handle {{
+    background: {p.border};
+    height: 1px;
+}}
 QLabel#ConnectionsSectionHeader {{
     color: {p.muted};
     font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.4px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
     text-transform: uppercase;
     background: transparent;
+    padding-left: 2px;
 }}
 QLabel#ConnectionsEmptyLabel {{
     color: {p.muted};
     font-size: 11.5px;
+    font-style: italic;
     background: transparent;
+    padding: 1px 2px;
 }}
 QFrame#ConnectionsItemCard {{
-    background: {'#243B5C' if is_blue else ('#21252E' if is_dark else '#F6F4EE')};
-    border: 1px solid {p.border};
+    background: transparent;
+    border: none;
     border-radius: 6px;
 }}
 QFrame#ConnectionsItemCard:hover {{
-    border-color: {p.accent};
+    background: {'rgba(255, 255, 255, 0.08)' if is_blue else ('rgba(255, 255, 255, 0.055)' if is_dark else 'rgba(24, 26, 31, 0.055)')};
 }}
 QPushButton#ConnectionsLinkBtn {{
     background: transparent;
-    color: {p.text_strong};
+    color: {p.text};
     border: none;
-    padding: 0px;
+    padding: 2px 0px;
     min-width: 0px;
     text-align: left;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
 }}
 QPushButton#ConnectionsLinkBtn:hover {{
-    color: {p.accent};
+    color: {p.text_strong};
 }}
 QPushButton#ConnectionsLinkBtn[unresolved="true"] {{
     color: {p.muted};
@@ -2957,8 +2964,8 @@ QLabel#ConnectionsSnippetLabel {{
 }}
 QLabel#ConnectionsUnresolvedBadge {{
     color: {p.muted};
-    background: transparent;
-    border: 1px dashed {p.border};
+    background: {'rgba(255, 255, 255, 0.06)' if is_blue else ('rgba(255, 255, 255, 0.05)' if is_dark else 'rgba(24, 26, 31, 0.045)')};
+    border: 1px solid {p.border};
     border-radius: 4px;
     padding: 1px 5px;
     font-size: 10px;

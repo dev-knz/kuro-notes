@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSplitter,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -68,21 +69,27 @@ class BacklinksPanel(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
+        self.splitter = QSplitter(Qt.Orientation.Vertical, self)
+        self.splitter.setObjectName("BacklinksSplitter")
+        self.splitter.setHandleWidth(1)
+        self.splitter.setChildrenCollapsible(False)
+
         # Área rolável para Tags, Backlinks e Links de saída
-        self._scroll = QScrollArea(self)
+        self._scroll = QScrollArea(self.splitter)
         self._scroll.setObjectName("BacklinksScroll")
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self._scroll.setMinimumWidth(0)
+        self._scroll.setMinimumHeight(140)
 
         self._body = QWidget(self._scroll)
         self._body.setObjectName("BacklinksBody")
         self._body.setMinimumWidth(0)
         self._body_lay = QVBoxLayout(self._body)
-        self._body_lay.setContentsMargins(10, 8, 10, 10)
-        self._body_lay.setSpacing(10)
+        self._body_lay.setContentsMargins(12, 12, 12, 12)
+        self._body_lay.setSpacing(14)
 
         self._empty_doc_label = QLabel(self._body)
         self._empty_doc_label.setObjectName("ConnectionsEmptyLabel")
@@ -94,7 +101,7 @@ class BacklinksPanel(QWidget):
         self._tags_section = QWidget(self._body)
         tags_sec_lay = QVBoxLayout(self._tags_section)
         tags_sec_lay.setContentsMargins(0, 0, 0, 0)
-        tags_sec_lay.setSpacing(4)
+        tags_sec_lay.setSpacing(6)
         self._tags_header = QLabel(self._tags_section)
         self._tags_header.setObjectName("ConnectionsSectionHeader")
         tags_sec_lay.addWidget(self._tags_header)
@@ -109,13 +116,13 @@ class BacklinksPanel(QWidget):
         self._backlinks_section = QWidget(self._body)
         bl_sec_lay = QVBoxLayout(self._backlinks_section)
         bl_sec_lay.setContentsMargins(0, 0, 0, 0)
-        bl_sec_lay.setSpacing(4)
+        bl_sec_lay.setSpacing(5)
         self._backlinks_header = QLabel(self._backlinks_section)
         self._backlinks_header.setObjectName("ConnectionsSectionHeader")
         bl_sec_lay.addWidget(self._backlinks_header)
         self._backlinks_list = QVBoxLayout()
         self._backlinks_list.setContentsMargins(0, 0, 0, 0)
-        self._backlinks_list.setSpacing(4)
+        self._backlinks_list.setSpacing(2)
         bl_sec_lay.addLayout(self._backlinks_list)
         self._body_lay.addWidget(self._backlinks_section)
 
@@ -123,31 +130,36 @@ class BacklinksPanel(QWidget):
         self._outgoing_section = QWidget(self._body)
         out_sec_lay = QVBoxLayout(self._outgoing_section)
         out_sec_lay.setContentsMargins(0, 0, 0, 0)
-        out_sec_lay.setSpacing(4)
+        out_sec_lay.setSpacing(5)
         self._outgoing_header = QLabel(self._outgoing_section)
         self._outgoing_header.setObjectName("ConnectionsSectionHeader")
         out_sec_lay.addWidget(self._outgoing_header)
         self._outgoing_list = QVBoxLayout()
         self._outgoing_list.setContentsMargins(0, 0, 0, 0)
-        self._outgoing_list.setSpacing(4)
+        self._outgoing_list.setSpacing(2)
         out_sec_lay.addLayout(self._outgoing_list)
         self._body_lay.addWidget(self._outgoing_section)
 
         self._body_lay.addStretch(1)
         self._scroll.setWidget(self._body)
-        root.addWidget(self._scroll, 1)
 
-        # ---- Mini Grafo Local fixo na base do painel ----
-        self.mini_graph = GraphView(preview=True, parent=self)
-        self.mini_graph.setMinimumHeight(185)
-        self.mini_graph.setMaximumHeight(220)
+        # ---- Mini Grafo Local com proporção equilibrada (~44%) e mínimo confortável ----
+        self.mini_graph = GraphView(preview=True, parent=self.splitter)
+        self.mini_graph.setMinimumHeight(220)
         self.mini_graph.set_mode(MODE_LOCAL)
         self.mini_graph.nodeOpenRequested.connect(self.nodeOpenRequested)
         self.mini_graph.nodeOpenToSideRequested.connect(self.nodeOpenToSideRequested)
         self.mini_graph.ghostCreateRequested.connect(self.ghostCreateRequested)
         self.mini_graph.expandToTabRequested.connect(self.openGraphTabRequested)
         self.mini_graph.expandToSideRequested.connect(self.openGraphSideRequested)
-        root.addWidget(self.mini_graph)
+
+        self.splitter.addWidget(self._scroll)
+        self.splitter.addWidget(self.mini_graph)
+        self.splitter.setStretchFactor(0, 56)
+        self.splitter.setStretchFactor(1, 44)
+        self.splitter.setSizes([340, 260])
+
+        root.addWidget(self.splitter, 1)
 
     # ------------------------------------------------------------------ #
     # Atualização de dados                                               #

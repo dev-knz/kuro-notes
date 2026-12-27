@@ -611,6 +611,8 @@ class GraphView(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._empty_label.setGeometry(self._canvas_wrap.rect().adjusted(16, 16, -16, -16))
+        if self._preview and self._node_items:
+            self.fit_to_graph()
 
     # ------------------------------------------------------------------ #
     # Propriedades e API pública                                         #
@@ -871,15 +873,16 @@ class GraphView(QWidget):
         rect = self._scene.itemsBoundingRect()
         if rect.isNull():
             return
-        margin = 36.0 if self._preview else 64.0
-        padded = rect.adjusted(-margin, -margin, margin, margin)
+        margin_x = 68.0 if self._preview else 88.0
+        margin_y = 54.0 if self._preview else 72.0
+        padded = rect.adjusted(-margin_x, -margin_y, margin_x, margin_y)
         self._scene.setSceneRect(padded.adjusted(-400.0, -400.0, 400.0, 400.0))
         self._canvas.resetTransform()
         self._canvas.fitInView(padded, Qt.AspectRatioMode.KeepAspectRatio)
-        # Evita zoom excessivo quando há 1 ou 2 nós
+        # Evita zoom excessivo quando há 1 ou 2 nós (preserva margem visual limpa)
         t = self._canvas.transform()
         scale = math.hypot(t.m11(), t.m12())
-        max_fit = 1.15 if self._preview else 1.35
+        max_fit = 0.92 if self._preview else 1.25
         if scale > max_fit:
             adj = max_fit / scale
             self._canvas.scale(adj, adj)

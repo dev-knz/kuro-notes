@@ -142,6 +142,38 @@ class TestGraphView(unittest.TestCase):
         finally:
             i18n.set_language(prev_lang)
 
+    def test_backlinks_panel_splitter_mini_graph_geometry_and_themes(self) -> None:
+        from mdnotes.backlinks_panel import BacklinksPanel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = self._build_vault(Path(tmp).resolve())
+            panel = BacklinksPanel()
+            panel.resize(280, 640)
+            panel.show()
+            panel.set_document("A.md", idx)
+            self._app.processEvents()
+
+            try:
+                # Proporção equilibrada via QSplitter vertical e mini grafo sem corte
+                self.assertEqual(panel.splitter.count(), 2)
+                self.assertGreaterEqual(panel.mini_graph.minimumHeight(), 220)
+                self.assertGreater(panel.mini_graph.maximumHeight(), 220)
+                self.assertGreaterEqual(panel.mini_graph.height(), 220)
+
+                # Verifica estilos flat nos 3 temas (Azul-ardósia distinto do Escuro)
+                for theme_key in (LIGHT, DARK, BLUE):
+                    p = PALETTES[theme_key]
+                    panel.apply_theme(p)
+                    qss = stylesheet(p)
+                    self.assertIn("QSplitter#BacklinksSplitter::handle", qss)
+                    self.assertIn("QFrame#ConnectionsItemCard", qss)
+                self.assertIn("rgba(255, 255, 255, 0.08)", stylesheet(PALETTES[BLUE]))
+                self.assertIn("rgba(255, 255, 255, 0.055)", stylesheet(PALETTES[DARK]))
+                self.assertIn("rgba(24, 26, 31, 0.055)", stylesheet(PALETTES[LIGHT]))
+            finally:
+                panel.close()
+                panel.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
