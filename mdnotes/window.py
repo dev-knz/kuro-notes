@@ -1828,6 +1828,39 @@ class MainWindow(QMainWindow):
                     icon_name="download",
                 )
             )
+            if self.active_pane.is_drawing():
+                from .drawing import TOOL_TAPE
+
+                dv = self._active_drawing_view()
+                if not dv.read_only:
+                    cmds.append(
+                        PaletteCommand(
+                            command_id="draw.tool_tape",
+                            title=i18n.tr("palette.cmd.tool_tape"),
+                            callback=lambda v=dv: v.set_tool(TOOL_TAPE),
+                            keywords=("tape", "fita", "occlusion", "oclusao", "oclusão", "hide", "cobrir", "estudo"),
+                            shortcut="T",
+                            icon_name="tape",
+                        )
+                    )
+                cmds.append(
+                    PaletteCommand(
+                        command_id="draw.tape_reveal_all",
+                        title=i18n.tr("palette.cmd.tape_reveal_all"),
+                        callback=lambda v=dv: v.reveal_all_tapes_on_current_page(),
+                        keywords=("tape", "fita", "reveal", "show", "mostrar", "revelar", "todas"),
+                        icon_name="eye",
+                    )
+                )
+                cmds.append(
+                    PaletteCommand(
+                        command_id="draw.tape_hide_all",
+                        title=i18n.tr("palette.cmd.tape_hide_all"),
+                        callback=lambda v=dv: v.hide_all_tapes_on_current_page(),
+                        keywords=("tape", "fita", "hide", "ocultar", "cobrir", "todas"),
+                        icon_name="eye_off",
+                    )
+                )
         return cmds
 
     def open_quick_switcher(self, *, initial_query: str = "") -> None:

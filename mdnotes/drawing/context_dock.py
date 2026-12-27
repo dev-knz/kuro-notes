@@ -36,10 +36,24 @@ from .shapes import (
     SHAPE_ROUNDED_RECT,
     SHAPE_TRIANGLE,
 )
+from .tape import DEFAULT_TAPE_COLOR, TAPE_COLOR_PRESETS
 
 CONTEXT_DOCK_WIDTH = 46
 CONTEXT_DOCK_RIGHT_MARGIN = 14
 ERASER_SIZE_ORDER: tuple[str, ...] = ("small", "medium", "large")
+TAPE_WIDTH_ORDER: tuple[str, ...] = ("small", "medium", "large")
+TAPE_WIDTH_I18N_KEYS: dict[str, str] = {
+    "small": "draw.tape.size_small",
+    "medium": "draw.tape.size_medium",
+    "large": "draw.tape.size_large",
+}
+TAPE_COLOR_I18N_KEYS: tuple[str, ...] = (
+    "draw.tape.color_sand",
+    "draw.tape.color_slate",
+    "draw.tape.color_blue",
+    "draw.tape.color_sage",
+    "draw.tape.color_amber",
+)
 WIDTH_PRESET_ORDER: tuple[str, ...] = ("thin", "medium", "thick")
 SHAPE_CONNECTOR_ORDER: tuple[str, ...] = (SHAPE_AUTO, SHAPE_ARROW_ORTHO, SHAPE_ARROW_CURVE)
 SHAPE_PRIMITIVE_ORDER: tuple[str, ...] = (
@@ -69,6 +83,24 @@ SHAPE_I18N_KEYS: dict[str, str] = {
     SHAPE_DIAMOND: "draw.shape.diamond",
     SHAPE_ROUNDED_RECT: "draw.shape.rounded_rect",
 }
+
+
+def _tape_width_bar_icon(bar_height: float, color: str) -> QIcon:
+    """Ícone minimalista de faixa horizontal para os 3 presets de largura da fita."""
+    dpr = 2.0
+    size = 18
+    pm = QPixmap(int(size * dpr), int(size * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pm)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color))
+    bh = max(2.2, min(10.0, float(bar_height)))
+    y = (size - bh) * 0.5
+    painter.drawRoundedRect(QRectF(2.5, y, size - 5.0, bh), min(2.0, bh * 0.4), min(2.0, bh * 0.4))
+    painter.end()
+    return QIcon(pm)
 
 
 def _thickness_lines_icon(active_color: str, muted_color: str, active_idx: int) -> QIcon:
@@ -464,6 +496,12 @@ class ContextualToolDock(QFrame):
     shapeKindSelected = Signal(str)
     shapeColorClicked = Signal()
 
+    tapeWidthSelected = Signal(str)
+    tapeColorSelected = Signal(str)
+    tapeCustomColorClicked = Signal()
+    tapeRevealAllClicked = Signal()
+    tapeHideAllClicked = Signal()
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("DrawingContextDock")
@@ -476,7 +514,7 @@ class ContextualToolDock(QFrame):
         self.setGraphicsEffect(shadow)
 
         self._palette: Palette | None = None
-        self._mode: str = "hidden"  # "writing" | "eraser" | "shapes" | "hidden"
+        self._mode: str = "hidden"  # "writing" | "eraser" | "shapes" | "tape" | "hidden"
         self._active_writing_tool: str = "pen"  # "pen" | "highlighter" | "chalk"
         self._active_width_preset: str = "medium"
         self._quick_slot_indices: tuple[int, ...] = (0, 1, 4, 2, 5)
@@ -492,6 +530,8 @@ class ContextualToolDock(QFrame):
         self._eraser_highlighter_only: bool = False
         self._active_shape_kind: str = SHAPE_AUTO
         self._shape_color_hex: str = "#1c1c1a"
+        self._tape_width_preset: str = "medium"
+        self._tape_color_hex: str = DEFAULT_TAPE_COLOR
 
         root = QVBoxLayout(self)
         root.setContentsMargins(5, 8, 5, 8)
@@ -607,13 +647,57 @@ class ContextualToolDock(QFrame):
         self.shape_color_btn.clicked.connect(self._on_shape_color_clicked)
         s_col.addWidget(self.shape_color_btn, 0, Qt.AlignmentFlag.AlignHCenter)
 
+        # ---- Modo Fita de Oclusão (3 larguras + 5 cores foscas + '+' + Mostrar/Ocultar todas) ----
+        self._tape_widget = QWidget(self)
+        self._tape_widget.setObjectName("ContextDockModeBody")
+        t_col = QVBoxLayout(self._tape_widget)
+        t_col.setContentsMargins(0, 0, 0, 0)
+        t_col.setSpacing(3)
+        t_col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        self._tape_size_group = QButtonGroup(self)
+        self._tape_size_group.setExclusive(True)
+        self.tape_size_btns: dict[str, QToolButton] = {}
+        for key in TAPE_WIDTH_ORDER:
+            btn = self._make_btn(checkable=True, size=26, icon_size=18)
+            btn.clicked.connect(lambda _=False, k=key: self.tapeWidthSelected.emit(k))
+            self._tape_size_group.addButton(btn)
+            self.tape_size_btns[key] = btn
+            t_col.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        t_col.addWidget(self._divider(self._tape_widget), 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.tape_color_btns: list[QToolButton] = []
+        for col_hex in TAPE_COLOR_PRESETS:
+            btn = self._make_btn(checkable=True, size=24, icon_size=18)
+            btn.setObjectName("ContextDockColorBtn")
+            btn.clicked.connect(lambda _=False, c=col_hex: self.tapeColorSelected.emit(c))
+            self.tape_color_btns.append(btn)
+            t_col.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.tape_custom_color_btn = self._make_btn(checkable=False, size=24, icon_size=18)
+        self.tape_custom_color_btn.clicked.connect(self.tapeCustomColorClicked.emit)
+        t_col.addWidget(self.tape_custom_color_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        t_col.addWidget(self._divider(self._tape_widget), 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.tape_reveal_all_btn = self._make_btn(checkable=False, size=26, icon_size=17)
+        self.tape_reveal_all_btn.clicked.connect(self.tapeRevealAllClicked.emit)
+        t_col.addWidget(self.tape_reveal_all_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.tape_hide_all_btn = self._make_btn(checkable=False, size=26, icon_size=17)
+        self.tape_hide_all_btn.clicked.connect(self.tapeHideAllClicked.emit)
+        t_col.addWidget(self.tape_hide_all_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
         root.addWidget(self._writing_widget)
         root.addWidget(self._eraser_widget)
         root.addWidget(self._shapes_widget)
+        root.addWidget(self._tape_widget)
 
         self._writing_widget.hide()
         self._eraser_widget.hide()
         self._shapes_widget.hide()
+        self._tape_widget.hide()
         self.retranslate_ui()
         self.hide()
 
@@ -647,11 +731,12 @@ class ContextualToolDock(QFrame):
         return self._mode
 
     def set_mode(self, mode: str) -> None:
-        norm = mode if mode in ("writing", "eraser", "shapes") else "hidden"
+        norm = mode if mode in ("writing", "eraser", "shapes", "tape") else "hidden"
         self._mode = norm
         self._writing_widget.setVisible(norm == "writing")
         self._eraser_widget.setVisible(norm == "eraser")
         self._shapes_widget.setVisible(norm == "shapes")
+        self._tape_widget.setVisible(norm == "tape")
         if norm == "hidden":
             self.hide()
         else:
@@ -723,6 +808,24 @@ class ContextualToolDock(QFrame):
         self.shape_color_btn.blockSignals(False)
         self._refresh_icons()
 
+    def sync_tape_state(
+        self,
+        *,
+        width_preset: str,
+        active_color_hex: str,
+    ) -> None:
+        self._tape_width_preset = width_preset if width_preset in TAPE_WIDTH_ORDER else "medium"
+        self._tape_color_hex = active_color_hex.lower()
+        for key, btn in self.tape_size_btns.items():
+            btn.blockSignals(True)
+            btn.setChecked(key == self._tape_width_preset)
+            btn.blockSignals(False)
+        for col_hex, btn in zip(TAPE_COLOR_PRESETS, self.tape_color_btns):
+            btn.blockSignals(True)
+            btn.setChecked(col_hex.lower() == self._tape_color_hex)
+            btn.blockSignals(False)
+        self._refresh_icons()
+
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
         eff = self.graphicsEffect()
@@ -753,6 +856,13 @@ class ContextualToolDock(QFrame):
             btn.setToolTip(i18n.tr(SHAPE_I18N_KEYS[kind]))
         self.shape_thickness_btn.setToolTip(i18n.tr("draw.context.thickness_tooltip"))
         self.shape_color_btn.setToolTip(i18n.tr("draw.shape.color_tooltip"))
+        for key, btn in self.tape_size_btns.items():
+            btn.setToolTip(i18n.tr(TAPE_WIDTH_I18N_KEYS[key]))
+        for key, btn in zip(TAPE_COLOR_I18N_KEYS, self.tape_color_btns):
+            btn.setToolTip(i18n.tr(key))
+        self.tape_custom_color_btn.setToolTip(i18n.tr("draw.tape.color_custom"))
+        self.tape_reveal_all_btn.setToolTip(i18n.tr("draw.tape.reveal_all"))
+        self.tape_hide_all_btn.setToolTip(i18n.tr("draw.tape.hide_all"))
 
     def _refresh_icons(self) -> None:
         p = self._palette
@@ -817,6 +927,20 @@ class ContextualToolDock(QFrame):
                 )
             )
         self.shape_color_btn.setIcon(_swatch_dot_icon(self._shape_color_hex, border))
+
+        tape_bar_heights = {"small": 3.0, "medium": 5.5, "large": 8.5}
+        for key, btn in self.tape_size_btns.items():
+            btn.setIcon(
+                _tape_width_bar_icon(
+                    tape_bar_heights[key],
+                    accent if key == self._tape_width_preset else strong,
+                )
+            )
+        for col_hex, btn in zip(TAPE_COLOR_PRESETS, self.tape_color_btns):
+            btn.setIcon(_swatch_dot_icon(col_hex, border))
+        self.tape_custom_color_btn.setIcon(_dashed_plus_icon(muted))
+        self.tape_reveal_all_btn.setIcon(icons.icon("eye", strong, size=17, stroke=1.8))
+        self.tape_hide_all_btn.setIcon(icons.icon("eye_off", strong, size=17, stroke=1.8))
 
         self.eraser_mode_btn.setIcon(_eraser_mode_dropdown_icon(strong, muted))
         self.eraser_options_btn.setIcon(_eraser_toggles_icon(strong))

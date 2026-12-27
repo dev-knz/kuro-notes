@@ -103,6 +103,7 @@ from .canvas import (
     TOOL_PEN,
     TOOL_SELECT,
     TOOL_SHAPE,
+    TOOL_TAPE,
     CanvasSceneSnapshot,
     DrawingCanvas,
 )
@@ -154,7 +155,7 @@ from .preset_dock import (
     dumps_pen_presets,
     loads_pen_presets,
 )
-from .tape import OcclusionTape
+from .tape import DEFAULT_TAPE_COLOR, TAPE_WIDTH_PRESETS, OcclusionTape
 
 AUTOSAVE_DEBOUNCE_MS = 700
 VIEW_STATE_DEBOUNCE_MS = 300
@@ -606,6 +607,10 @@ class DrawingView(QWidget):
             i18n.tr("draw.tool.shapes"),
             parent=self._tools_group_frame,
         )
+        self.tape_btn = self._tool_button(
+            i18n.tr("draw.tool.tape"),
+            parent=self._tools_group_frame,
+        )
         self.lasso_btn = self._tool_button(
             "Laço  (L) — selecionar, mover, redimensionar ou editar traços",
             parent=self._tools_group_frame,
@@ -632,6 +637,7 @@ class DrawingView(QWidget):
         self._tool_group.addButton(self.chalk_btn)
         self._tool_group.addButton(self.eraser_btn)
         self._tool_group.addButton(self.shape_btn)
+        self._tool_group.addButton(self.tape_btn)
         self._tool_group.addButton(self.lasso_btn)
         self._tool_group.addButton(self.insert_space_btn)
         self._tool_group.addButton(self.select_btn)
@@ -641,6 +647,7 @@ class DrawingView(QWidget):
         self.chalk_btn.clicked.connect(self._on_chalk_button_clicked)
         self.eraser_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_ERASER))
         self.shape_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_SHAPE))
+        self.tape_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_TAPE))
         self.lasso_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_LASSO))
         self.insert_space_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_INSERT_SPACE))
         self.select_btn.clicked.connect(lambda _=False: self.set_tool(TOOL_SELECT))
@@ -651,6 +658,7 @@ class DrawingView(QWidget):
         tools_row.addWidget(self.chalk_btn)
         tools_row.addWidget(self.eraser_btn)
         tools_row.addWidget(self.shape_btn)
+        tools_row.addWidget(self.tape_btn)
         tools_row.addWidget(self.lasso_btn)
         tools_row.addWidget(self.insert_space_btn)
         tools_row.addWidget(self.select_btn)
@@ -865,6 +873,18 @@ class DrawingView(QWidget):
         self.context_tool_dock.shapeKindSelected.connect(self.set_shape_kind)
         self.context_tool_dock.shapeColorClicked.connect(
             lambda: self._on_context_color_picker_clicked(self.context_tool_dock.shape_color_btn)
+        )
+
+        self.context_tool_dock.tapeWidthSelected.connect(self.set_tape_width_preset)
+        self.context_tool_dock.tapeColorSelected.connect(self.set_tape_color)
+        self.context_tool_dock.tapeCustomColorClicked.connect(
+            self._on_context_tape_custom_color_clicked
+        )
+        self.context_tool_dock.tapeRevealAllClicked.connect(
+            lambda: self.reveal_all_tapes_on_current_page()
+        )
+        self.context_tool_dock.tapeHideAllClicked.connect(
+            lambda: self.hide_all_tapes_on_current_page()
         )
 
         self.context_thickness_popover.widthPresetSelected.connect(self.set_width_preset)
@@ -1139,9 +1159,52 @@ class DrawingView(QWidget):
             self.context_thickness_popover.set_active_preset(width_key)
             self.context_tool_dock.set_mode("shapes")
             self._position_context_dock()
+        elif tool == TOOL_TAPE:
+            self.hide_context_popovers()
+            self.context_tool_dock.sync_tape_state(
+                width_preset=self._tape_width_preset_key(),
+                active_color_hex=self.canvas.tape_color,
+            )
+            self.context_tool_dock.set_mode("tape")
+            self._position_context_dock()
         else:
             self.hide_context_popovers()
             self.context_tool_dock.set_mode("hidden")
+
+    def _tape_width_preset_key(self) -> str:
+        cur = self.canvas.tape_width
+        return min(TAPE_WIDTH_PRESETS, key=lambda k: abs(TAPE_WIDTH_PRESETS[k] - cur))
+
+    def set_tape_width_preset(self, key: str) -> None:
+        if self._read_only or key not in TAPE_WIDTH_PRESETS:
+            return
+        self.canvas.set_tape_width(TAPE_WIDTH_PRESETS[key])
+        self._sync_context_tool_dock()
+
+    def set_tape_color(self, color_hex: str) -> None:
+        if self._read_only:
+            return
+        self.canvas.set_tape_color(color_hex)
+        self._sync_context_tool_dock()
+
+    def _on_context_tape_custom_color_clicked(self) -> None:
+        if self._read_only:
+            return
+        if self.color_popover.isVisible() and self._color_popover_mode == "tape":
+            self.hide_color_popover()
+            return
+        self.hide_pen_popover()
+        self.hide_chalk_popover()
+        self.hide_page_popover()
+        self.hide_context_popovers()
+        self._color_popover_mode = "tape"
+        self._color_popover_anchor = self.context_tool_dock.tape_custom_color_btn
+        self.color_popover.set_slot_title(i18n.tr("draw.tape.color_custom").rstrip("."))
+        self.color_popover.set_color(self.canvas.tape_color, emit=False)
+        self._reposition_color_popover()
+        self.color_popover.show()
+        self.color_popover.raise_()
+        self._sync_app_event_filter()
 
     def _position_context_dock(self, *_args) -> None:
         if not hasattr(self, "context_tool_dock"):
@@ -1383,6 +1446,7 @@ class DrawingView(QWidget):
         Qt.Key.Key_C: TOOL_CHALK,
         Qt.Key.Key_E: TOOL_ERASER,
         Qt.Key.Key_S: TOOL_SHAPE,
+        Qt.Key.Key_T: TOOL_TAPE,
         Qt.Key.Key_L: TOOL_LASSO,
         Qt.Key.Key_K: TOOL_LASER,
         Qt.Key.Key_H: TOOL_HAND,
@@ -1765,6 +1829,8 @@ class DrawingView(QWidget):
                 return True
             if _widget_contains_global(dock.shape_color_btn, global_pos):
                 return True
+            if _widget_contains_global(dock.tape_custom_color_btn, global_pos):
+                return True
             if any(_widget_contains_global(btn, global_pos) for btn in dock.color_swatch_btns):
                 return True
         return False
@@ -2123,6 +2189,7 @@ class DrawingView(QWidget):
             self.chalk_btn,
             self.eraser_btn,
             self.shape_btn,
+            self.tape_btn,
             self.lasso_btn,
             self.insert_space_btn,
             self.select_btn,
@@ -2154,6 +2221,7 @@ class DrawingView(QWidget):
         self.chalk_btn.setChecked(is_chalk)
         self.eraser_btn.setChecked(self.canvas.tool == TOOL_ERASER)
         self.shape_btn.setChecked(self.canvas.tool == TOOL_SHAPE)
+        self.tape_btn.setChecked(self.canvas.tool == TOOL_TAPE)
         self.lasso_btn.setChecked(self.canvas.tool == TOOL_LASSO)
         self.insert_space_btn.setChecked(self.canvas.tool == TOOL_INSERT_SPACE)
         self.select_btn.setChecked(self.canvas.tool == TOOL_SELECT)
@@ -2190,6 +2258,9 @@ class DrawingView(QWidget):
         )
         self.shape_btn.setIcon(
             icons.icon("shapes", accent if self.shape_btn.isChecked() else strong, size=20)
+        )
+        self.tape_btn.setIcon(
+            icons.icon("tape", accent if self.tape_btn.isChecked() else strong, size=20)
         )
         self.lasso_btn.setIcon(
             icons.icon("lasso", accent if self.lasso_btn.isChecked() else strong, size=20)
@@ -2418,12 +2489,17 @@ class DrawingView(QWidget):
         if self._color_popover_mode == "paper":
             self.set_paper_color(color_hex, persist=False)
             return
+        if self._color_popover_mode == "tape":
+            self.set_tape_color(color_hex)
+            return
         # Atualiza em tempo real apenas em memória; persiste ao soltar mouse/caneta ou fechar o painel.
         self.set_slot_color(self._editing_color_slot, color_hex, persist=False)
 
     def _on_popover_color_committed(self, _color_hex: str) -> None:
         if self._color_popover_mode == "paper":
             self._flush_paper_color_pref()
+            return
+        if self._color_popover_mode == "tape":
             return
         self._flush_color_palette()
 
@@ -2432,6 +2508,10 @@ class DrawingView(QWidget):
             self.set_paper_color(None, persist=True)
             fallback_hex = PAPER_DARK_DEFAULT if self._is_dark() else PAPER_LIGHT_DEFAULT
             self.color_popover.set_color(fallback_hex, emit=False)
+            return
+        if self._color_popover_mode == "tape":
+            self.set_tape_color(DEFAULT_TAPE_COLOR)
+            self.color_popover.set_color(DEFAULT_TAPE_COLOR, emit=False)
             return
         idx = self._editing_color_slot
         if not (0 <= idx < len(self._color_slots)):
@@ -2584,7 +2664,7 @@ class DrawingView(QWidget):
             self.hide_pen_popover()
         if tool != TOOL_CHALK:
             self.hide_chalk_popover()
-        if tool not in (TOOL_PEN, TOOL_CHALK, TOOL_SHAPE, TOOL_LASER):
+        if tool not in (TOOL_PEN, TOOL_CHALK, TOOL_SHAPE, TOOL_TAPE, TOOL_LASER):
             self.hide_color_popover()
         if tool == TOOL_PEN and self.canvas.is_highlighter:
             self.canvas.set_pen(self.canvas.pen_settings.espessura, False)
@@ -4146,6 +4226,7 @@ class DrawingView(QWidget):
         self.chalk_btn.setToolTip(i18n.tr("drawing.tool.chalk"))
         self.eraser_btn.setToolTip(i18n.tr("draw.tool.eraser"))
         self.shape_btn.setToolTip(i18n.tr("draw.tool.shapes"))
+        self.tape_btn.setToolTip(i18n.tr("draw.tool.tape"))
         self.lasso_btn.setToolTip(i18n.tr("draw.tool.lasso"))
         self.insert_space_btn.setToolTip(i18n.tr("draw.tool.insert_space"))
         self.select_btn.setToolTip(i18n.tr("draw.tool.select"))
