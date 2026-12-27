@@ -1,0 +1,147 @@
+"""Testes do widget nativo GraphView (QGraphicsView) nos 3 temas (Commit 5)."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+
+from mdnotes import i18n
+from mdnotes.graph_view import MODE_GLOBAL, MODE_LOCAL, GraphView
+from mdnotes.link_index import LinkIndex
+from mdnotes.theme import BLUE, DARK, LIGHT, PALETTES, stylesheet
+
+
+class TestGraphView(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def _build_vault(self, root: Path) -> LinkIndex:
+        (root / "A.md").write_text("Link [[B]] e [[Fantasma]] #estudo\n", encoding="utf-8")
+        (root / "B.md").write_text("Link [[C]] e [[Apostila.pdf]] #estudo\n", encoding="utf-8")
+        (root / "C.md").write_text("Link [[D]] #direito\n", encoding="utf-8")
+        (root / "D.md").write_text("Fim da cadeia\n", encoding="utf-8")
+        (root / "Orfa.md").write_text("Sem conexões #isolada\n", encoding="utf-8")
+        (root / "Apostila.pdf").write_bytes(b"%PDF-1.4\n")
+        (root / ".Apostila.pdf.taedraw").write_text("{}", encoding="utf-8")
+
+        return LinkIndex(root)
+
+    def test_local_global_depth_filters_and_toggles(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = self._build_vault(Path(tmp).resolve())
+            view = GraphView(preview=False)
+            view.resize(720, 480)
+            view.set_index(idx)
+            view.set_mode(MODE_LOCAL)
+            view.set_center_node("A.md")
+
+            # Profundidade 1: A, B, unresolved:fantasma
+            self.assertEqual(set(view.node_ids), {"A.md", "B.md", "unresolved:fantasma"})
+            self.assertNotIn(".Apostila.pdf.taedraw", view.node_ids)
+
+            # Desativa não criadas
+            view.set_show_unresolved(False)
+            self.assertEqual(set(view.node_ids), {"A.md", "B.md"})
+
+            # Profundidade 2 alcança C e Apostila.pdf
+            view.set_depth(2)
+            self.assertIn("C.md", view.node_ids)
+            self.assertIn("Apostila.pdf", view.node_ids)
+            self.assertNotIn("D.md", view.node_ids)
+
+            # Profundidade 3 alcança D
+            view.set_depth(3)
+            self.assertIn("D.md", view.node_ids)
+
+            # Modo Global com e sem órfãos
+            view.set_show_unresolved(True)
+            view.set_mode(MODE_GLOBAL)
+            self.assertIn("Orfa.md", view.node_ids)
+            view.set_show_orphans(False)
+            self.assertNotIn("Orfa.md", view.node_ids)
+
+            # Filtro por #tag e busca textual
+            view.set_show_orphans(True)
+            view.set_filter("#direito")
+            self.assertEqual(set(view.node_ids), {"C.md"})
+            view.set_filter("Apostila")
+            self.assertEqual(set(view.node_ids), {"Apostila.pdf"})
+
+            view.close()
+            view.deleteLater()
+
+    def test_signals_preview_themes_and_retranslate(self) -> None:
+        prev_lang = i18n.get_language()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                idx = self._build_vault(Path(tmp).resolve())
+
+                # Modo completo: sinais de abrir / ghost
+                view = GraphView(preview=False)
+                opened: list[str] = []
+                ghosts: list[tuple[str, str]] = []
+                view.nodeOpenRequested.connect(opened.append)
+                view.ghostCreateRequested.connect(lambda nid, title: ghosts.append((nid, title)))
+                view.set_index(idx)
+                view.set_mode(MODE_LOCAL)
+                view.set_center_node("A.md")
+
+                view._on_node_open(view._node_items["B.md"].node)
+                view._on_node_open(view._node_items["unresolved:fantasma"].node)
+                self.assertEqual(opened, ["B.md"])
+                self.assertEqual(ghosts, [("unresolved:fantasma", "Fantasma")])
+
+                # 3 temas sem conflito (Slate Blue distinto do Dark)
+                qss_blue = stylesheet(PALETTES[BLUE])
+                qss_dark = stylesheet(PALETTES[DARK])
+                qss_light = stylesheet(PALETTES[LIGHT])
+                self.assertIn("GraphControlBar", qss_blue)
+                self.assertIn("#243B5C", qss_blue)
+                self.assertIn("#1A1D24", qss_dark)
+                self.assertIn("#F2F0EA", qss_light)
+
+                for theme_key in (LIGHT, DARK, BLUE):
+                    view.apply_theme(PALETTES[theme_key])
+
+                # Retranslate en / pt_BR
+                i18n.set_language("en")
+                view.retranslate_ui()
+                self.assertEqual(view._fit_btn.text(), "Fit")
+                self.assertEqual(view._orphans_btn.text(), "Orphans")
+
+                i18n.set_language("pt_BR")
+                view.retranslate_ui()
+                self.assertEqual(view._fit_btn.text(), "Ajustar")
+                self.assertEqual(view._orphans_btn.text(), "Órfãos")
+
+                # Modo preview compacto
+                mini = GraphView(preview=True)
+                expanded = [False]
+                sided = [False]
+                mini.expandToTabRequested.connect(lambda: expanded.__setitem__(0, True))
+                mini.expandToSideRequested.connect(lambda: sided.__setitem__(0, True))
+                mini.set_index(idx)
+                mini.set_center_node("A.md")
+                mini._expand_tab_btn.click()
+                mini._expand_side_btn.click()
+                self.assertTrue(expanded[0])
+                self.assertTrue(sided[0])
+                self.assertEqual(mini.mode, MODE_LOCAL)
+
+                view.close()
+                view.deleteLater()
+                mini.close()
+                mini.deleteLater()
+        finally:
+            i18n.set_language(prev_lang)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2825,6 +2825,87 @@ QPushButton#SettingsOptionBtn:checked {{
     color: {p.text_strong};
     font-weight: 600;
 }}
+QWidget#GraphView,
+QWidget#GraphViewPreview {{
+    background: {p.editor_bg};
+}}
+QGraphicsView#GraphCanvas {{
+    background: {p.editor_bg};
+    border: none;
+}}
+QFrame#GraphControlBar {{
+    background: {'#243B5C' if is_blue else ('#1A1D24' if is_dark else '#F2F0EA')};
+    border-bottom: 1px solid {p.border};
+}}
+QFrame#GraphPreviewHeader {{
+    background: {'#243B5C' if is_blue else ('#1A1D24' if is_dark else '#F2F0EA')};
+    border-top: 1px solid {p.border};
+    border-bottom: 1px solid {p.border};
+}}
+QLabel#GraphPreviewTitle,
+QLabel#GraphBarLabel {{
+    color: {p.muted};
+    font-size: 11px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#GraphEmptyLabel {{
+    color: {p.muted};
+    font-size: 12px;
+    background: transparent;
+}}
+QPushButton#GraphSegBtn,
+QPushButton#GraphDepthBtn,
+QPushButton#GraphToggleBtn,
+QPushButton#GraphActionBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid {p.border};
+    border-radius: 5px;
+    padding: 3px 8px;
+    min-width: 0px;
+    font-size: 11px;
+    font-weight: 500;
+}}
+QPushButton#GraphDepthBtn {{
+    padding: 3px 4px;
+}}
+QPushButton#GraphSegBtn:hover,
+QPushButton#GraphDepthBtn:hover,
+QPushButton#GraphToggleBtn:hover,
+QPushButton#GraphActionBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+}}
+QPushButton#GraphSegBtn:checked,
+QPushButton#GraphDepthBtn:checked,
+QPushButton#GraphToggleBtn:checked {{
+    background: {'#385A8A' if is_blue else ('#2C313D' if is_dark else '#E4E1D7')};
+    border-color: {p.accent};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QLineEdit#GraphFilterInput {{
+    background: {p.input_bg};
+    color: {p.text};
+    border: 1px solid {p.border};
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 11.5px;
+}}
+QLineEdit#GraphFilterInput:focus {{
+    border-color: {p.accent};
+}}
+QToolButton#GraphIconBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 2px;
+}}
+QToolButton#GraphIconBtn:hover {{
+    background: {p.hover};
+    border-color: {p.border};
+}}
 QStatusBar {{
     background: {p.editor_bg};
     color: {p.danger};
