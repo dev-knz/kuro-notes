@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
@@ -213,6 +214,7 @@ class PdfNavDrawer(QFrame):
 
     pageSelected = Signal(int)  # 0-based notebook page index
     closed = Signal()
+    clearAllAnnotationsRequested = Signal()
 
     TAB_THUMBS = 0
     TAB_TOC = 1
@@ -265,6 +267,24 @@ class PdfNavDrawer(QFrame):
         self.toc_tab_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.toc_tab_btn.clicked.connect(lambda: self.set_active_tab(self.TAB_TOC))
 
+        self.actions_menu = QMenu(self)
+        self.clear_all_annotations_action = QAction("", self)
+        self.clear_all_annotations_action.setEnabled(False)
+        self.clear_all_annotations_action.triggered.connect(
+            self.clearAllAnnotationsRequested.emit
+        )
+        self.actions_menu.addAction(self.clear_all_annotations_action)
+
+        self.actions_btn = QToolButton(self)
+        self.actions_btn.setObjectName("PdfNavActionsBtn")
+        self.actions_btn.setIconSize(QSize(13, 13))
+        self.actions_btn.setFixedSize(22, 22)
+        self.actions_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.actions_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.actions_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.actions_btn.setMenu(self.actions_menu)
+        self.actions_btn.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+
         self.close_btn = QToolButton(self)
         self.close_btn.setIconSize(QSize(13, 13))
         self.close_btn.setFixedSize(22, 22)
@@ -274,6 +294,7 @@ class PdfNavDrawer(QFrame):
 
         hdr.addWidget(self.thumbs_tab_btn, 1)
         hdr.addWidget(self.toc_tab_btn, 1)
+        hdr.addWidget(self.actions_btn)
         hdr.addWidget(self.close_btn)
         root.addLayout(hdr)
 
@@ -322,9 +343,15 @@ class PdfNavDrawer(QFrame):
         root.addWidget(self.stack, 1)
         self.retranslate_ui()
 
+    def set_clear_annotations_enabled(self, enabled: bool, *, tooltip: str = "") -> None:
+        self.clear_all_annotations_action.setEnabled(bool(enabled))
+        self.actions_btn.setToolTip(tooltip or i18n.tr("draw.action.page_actions"))
+
     def retranslate_ui(self) -> None:
         self.thumbs_tab_btn.setText(i18n.tr("pdf_nav.tab.thumbnails"))
         self.toc_tab_btn.setText(i18n.tr("pdf_nav.tab.outline"))
+        self.actions_btn.setToolTip(i18n.tr("draw.action.page_actions"))
+        self.clear_all_annotations_action.setText(i18n.tr("draw.action.clear_all_annotations"))
         self.close_btn.setToolTip(i18n.tr("pdf_nav.close_tooltip"))
         self.toc_empty_label.setText(i18n.tr("pdf_nav.toc_empty"))
 
@@ -550,6 +577,7 @@ class PdfNavDrawer(QFrame):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self.actions_btn.setIcon(icons.icon("trash", p.muted, size=13))
         self.close_btn.setIcon(icons.icon("close", p.muted, size=13))
         self._rendered_keys.clear()
         if self.isVisible() and self.active_tab == self.TAB_THUMBS:

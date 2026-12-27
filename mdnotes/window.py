@@ -1861,6 +1861,26 @@ class MainWindow(QMainWindow):
                         icon_name="eye_off",
                     )
                 )
+                if not dv.read_only:
+                    cmds.append(
+                        PaletteCommand(
+                            command_id="draw.clear_all_annotations",
+                            title=i18n.tr("palette.cmd.clear_all_annotations"),
+                            callback=lambda v=dv: v.confirm_and_clear_all_annotations(),
+                            keywords=(
+                                "clear",
+                                "limpar",
+                                "apagar",
+                                "annotations",
+                                "anotacoes",
+                                "anotações",
+                                "pdf",
+                                "reset",
+                                "tudo",
+                            ),
+                            icon_name="trash",
+                        )
+                    )
         return cmds
 
     def open_quick_switcher(self, *, initial_query: str = "") -> None:

@@ -373,6 +373,7 @@ class PageStylePopover(QFrame):
     gridSpacingSelected = Signal(int)   # 32, 48, 64 (px lógicos)
     paperColorSelected = Signal(object) # str | None (None = padrão do tema)
     customColorRequested = Signal()
+    clearAnnotationsRequested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -503,12 +504,30 @@ class PageStylePopover(QFrame):
         swatch_row.addStretch(1)
         layout.addLayout(swatch_row)
 
+        self._clear_divider = QFrame(self)
+        self._clear_divider.setObjectName("ContextDockDivider")
+        self._clear_divider.setFrameShape(QFrame.Shape.NoFrame)
+        self._clear_divider.setFixedHeight(1)
+        layout.addWidget(self._clear_divider)
+
+        self.clear_annotations_btn = QPushButton("", self)
+        self.clear_annotations_btn.setObjectName("PageClearAnnotationsBtn")
+        self.clear_annotations_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clear_annotations_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.clear_annotations_btn.setEnabled(False)
+        self.clear_annotations_btn.clicked.connect(self.clearAnnotationsRequested.emit)
+        layout.addWidget(self.clear_annotations_btn)
+
         self.retranslate_ui()
         self.sync_state(
             self._current_pattern,
             self._current_paper_color,
             grid_spacing=self._current_grid_spacing,
         )
+
+    def set_clear_annotations_enabled(self, enabled: bool, *, tooltip: str = "") -> None:
+        self.clear_annotations_btn.setEnabled(bool(enabled))
+        self.clear_annotations_btn.setToolTip(tooltip)
 
     def retranslate_ui(self) -> None:
         self._title_label.setText(
@@ -526,6 +545,7 @@ class PageStylePopover(QFrame):
             btn.setToolTip(f"{lbl} ({spacing_val} px)")
 
         self._color_section_label.setText(i18n.tr("page.section.paper_color"))
+        self.clear_annotations_btn.setText(i18n.tr("draw.action.clear_all_annotations"))
         preset_tips = {
             "Tema": i18n.tr("page.color.theme_tooltip"),
             "Creme": i18n.tr("page.color.cream_tooltip", hex=PAPER_CREAM_GOODNOTES.upper()),

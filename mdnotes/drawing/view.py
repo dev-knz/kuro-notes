@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -460,6 +461,9 @@ class DrawingView(QWidget):
         self.pdf_nav_drawer.hide()
         self.pdf_nav_drawer.pageSelected.connect(self._on_nav_page_selected)
         self.pdf_nav_drawer.closed.connect(self._on_nav_drawer_closed)
+        self.pdf_nav_drawer.clearAllAnnotationsRequested.connect(
+            self.confirm_and_clear_all_annotations
+        )
 
         self._build_toolbar()
 
@@ -1439,6 +1443,9 @@ class DrawingView(QWidget):
         self.page_popover.gridSpacingSelected.connect(self.set_grid_spacing)
         self.page_popover.paperColorSelected.connect(self._on_paper_preset_selected)
         self.page_popover.customColorRequested.connect(self.open_paper_color_popover)
+        self.page_popover.clearAnnotationsRequested.connect(
+            self._on_page_popover_clear_annotations
+        )
 
     _TOOL_SHORTCUT_MAP: dict[Qt.Key, str] = {
         Qt.Key.Key_P: TOOL_PEN,
@@ -2210,6 +2217,7 @@ class DrawingView(QWidget):
             if hasattr(self, "context_tool_dock"):
                 self.context_tool_dock.set_mode("hidden")
         self._sync_canvas_left_padding()
+        self._sync_clear_annotations_actions()
 
     def _sync_toolbar_state(self) -> None:
         is_pen = self.canvas.tool == TOOL_PEN and not self.canvas.is_highlighter
@@ -3424,6 +3432,7 @@ class DrawingView(QWidget):
         self.invert_pdf_btn.blockSignals(False)
         if not has_pdf:
             self.close_pdf_search()
+        self._sync_clear_annotations_actions()
         self._reposition_toolbar()
 
     def set_invert_pdf_colors(self, invert: bool) -> None:
@@ -3533,12 +3542,125 @@ class DrawingView(QWidget):
         )
         self._refresh_nav_drawer_annotations()
         self._sync_pdf_controls()
+        self._sync_clear_annotations_actions()
         return ClearAnnotationsResult(
             pages_affected=pages_affected,
             strokes_removed=len(strokes),
             tapes_removed=len(tapes),
             images_removed=len(images),
         )
+
+    def _sync_clear_annotations_actions(self) -> None:
+        has_any = self.has_clearable_annotations(include_images=True)
+        enabled = (not self._read_only) and has_any
+        if self._read_only:
+            tip = i18n.tr("draw.action.clear_all_annotations_readonly")
+        elif not has_any:
+            tip = i18n.tr("draw.action.clear_all_annotations_empty")
+        else:
+            tip = i18n.tr("draw.action.clear_all_annotations")
+        if hasattr(self, "pdf_nav_drawer"):
+            self.pdf_nav_drawer.set_clear_annotations_enabled(enabled, tooltip=tip)
+        if hasattr(self, "page_popover"):
+            self.page_popover.set_clear_annotations_enabled(enabled, tooltip=tip)
+
+    def _on_page_popover_clear_annotations(self) -> None:
+        self.hide_page_popover()
+        self.confirm_and_clear_all_annotations()
+
+    def _build_clear_annotations_dialog(
+        self,
+        summary_no_img: ClearAnnotationsResult,
+        summary_with_img: ClearAnnotationsResult,
+    ) -> tuple[QMessageBox, object, object, QCheckBox | None]:
+        """Constrói o diálogo localizado de confirmação para limpar todas as anotações."""
+        is_pdf = self.canvas.has_pdf_pages
+        title_key = (
+            "dialog.clear_annotations.title_pdf"
+            if is_pdf
+            else "dialog.clear_annotations.title_notebook"
+        )
+        body_key = (
+            "dialog.clear_annotations.body_pdf"
+            if is_pdf
+            else "dialog.clear_annotations.body_notebook"
+        )
+
+        parts: list[str] = []
+        if summary_no_img.strokes_removed > 0:
+            parts.append(
+                i18n.tr("dialog.clear_annotations.count_strokes", n=summary_no_img.strokes_removed)
+            )
+        if summary_no_img.tapes_removed > 0:
+            parts.append(
+                i18n.tr("dialog.clear_annotations.count_tapes", n=summary_no_img.tapes_removed)
+            )
+        if not parts and summary_with_img.images_removed > 0:
+            parts.append(
+                i18n.tr("dialog.clear_annotations.count_images", n=summary_with_img.images_removed)
+            )
+        summary_text = ", ".join(parts)
+        pages_count = (
+            summary_no_img.pages_affected
+            if summary_no_img.has_changes
+            else summary_with_img.pages_affected
+        )
+
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(i18n.tr(title_key))
+        box.setText(i18n.tr(title_key))
+        box.setInformativeText(i18n.tr(body_key, summary=summary_text, pages=pages_count))
+
+        checkbox: QCheckBox | None = None
+        if summary_with_img.images_removed > 0:
+            checkbox = QCheckBox(
+                i18n.tr(
+                    "dialog.clear_annotations.include_images",
+                    n=summary_with_img.images_removed,
+                ),
+                box,
+            )
+            checkbox.setChecked(False)
+            box.setCheckBox(checkbox)
+
+        clear_btn = box.addButton(
+            i18n.tr("dialog.clear_annotations.btn_clear"),
+            QMessageBox.ButtonRole.DestructiveRole,
+        )
+        cancel_btn = box.addButton(
+            i18n.tr("dialog.clear_annotations.btn_cancel"),
+            QMessageBox.ButtonRole.RejectRole,
+        )
+        box.setDefaultButton(cancel_btn)
+        return (box, clear_btn, cancel_btn, checkbox)
+
+    def confirm_and_clear_all_annotations(self) -> ClearAnnotationsResult:
+        """Exibe confirmação localizada e limpa todas as anotações de forma reversível (Ctrl+Z)."""
+        if self._read_only:
+            return ClearAnnotationsResult()
+        summary_no_img = self.annotation_summary(include_images=False)
+        summary_with_img = self.annotation_summary(include_images=True)
+        if not summary_with_img.has_changes:
+            info = QMessageBox(self)
+            info.setIcon(QMessageBox.Icon.Information)
+            info.setWindowTitle(i18n.tr("dialog.clear_annotations.empty_title"))
+            info.setText(i18n.tr("dialog.clear_annotations.empty_body"))
+            info.addButton(
+                i18n.tr("dialog.clear_annotations.btn_cancel"),
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+            info.exec()
+            return ClearAnnotationsResult()
+
+        box, clear_btn, _cancel_btn, checkbox = self._build_clear_annotations_dialog(
+            summary_no_img, summary_with_img
+        )
+        box.exec()
+        if box.clickedButton() is not clear_btn:
+            return ClearAnnotationsResult()
+        include_images = bool(checkbox.isChecked()) if checkbox is not None else False
+        return self.clear_all_annotations(include_images=include_images)
 
     def export_to_pdf(self, target_path: Path) -> bool:
         """Exporta o caderno atual (páginas PDF + páginas em branco + imagens + traços) para `target_path`."""
@@ -3684,6 +3806,7 @@ class DrawingView(QWidget):
                 self._save_timer.start()
         self._invalidate_minimap_content()
         self._refresh_nav_drawer_annotations()
+        self._sync_clear_annotations_actions()
         self.metaChanged.emit(self.canvas.stroke_count, self.is_dirty)
 
     def _on_canvas_stroke_ended(self) -> None:
@@ -4272,5 +4395,6 @@ class DrawingView(QWidget):
         self.chalk_popover.retranslate_ui()
         self.page_popover.retranslate_ui()
         self.pdf_nav_drawer.retranslate_ui()
+        self._sync_clear_annotations_actions()
         self._update_bg_tooltip()
         self._reposition_toolbar()
