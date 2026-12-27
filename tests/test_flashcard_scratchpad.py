@@ -1233,6 +1233,77 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 widget.close()
                 widget.deleteLater()
 
+    def test_zoom_anchors_to_stylus_hover_and_press_and_switches_back_to_mouse(self) -> None:
+        pad = FlashcardScratchpad()
+        pad.resize(420, 260)
+        pad.show()
+        try:
+            self.assertTrue(pad.testAttribute(Qt.WidgetAttribute.WA_TabletTracking))
+            self.assertTrue(pad.hasMouseTracking())
+
+            # 1) Caneta em HOVER no canto inferior direito (340, 200) — sem criar traço
+            stylus_hover = QPointF(340.0, 200.0)
+            pad.tabletEvent(_tablet_event(QEvent.Type.TabletMove, stylus_hover, 0.0))
+            self.assertEqual(pad.stroke_count, 0)
+
+            logical_under_stylus = pad.widget_to_logical(stylus_hover)
+            # Roda Ctrl+Wheel com event.position() em outro lugar (20, 20), simulando mouse parado no Wayland
+            stale_mouse_wheel = _wheel_event(
+                QPointF(20.0, 20.0),
+                QPoint(0, 120),
+                modifiers=Qt.KeyboardModifier.ControlModifier,
+            )
+            pad.wheelEvent(stale_mouse_wheel)
+            self.assertGreater(pad.zoom, 1.0)
+            after_hover_zoom = pad.widget_to_logical(stylus_hover)
+            self.assertAlmostEqual(logical_under_stylus.x(), after_hover_zoom.x(), places=3)
+            self.assertAlmostEqual(logical_under_stylus.y(), after_hover_zoom.y(), places=3)
+
+            # 2) Caneta PRESSIONADA em (70, 50) + zoom_in() ancora na ponta da caneta
+            stylus_press = QPointF(70.0, 50.0)
+            pad.tabletEvent(_tablet_event(QEvent.Type.TabletPress, stylus_press, 0.6))
+            pad.tabletEvent(_tablet_event(QEvent.Type.TabletMove, QPointF(90.0, 55.0), 0.7))
+            pad.tabletEvent(_tablet_event(QEvent.Type.TabletRelease, QPointF(90.0, 55.0), 0.0))
+            tip_pos = QPointF(90.0, 55.0)
+            logical_before_in = pad.widget_to_logical(tip_pos)
+            pad.zoom_in()
+            logical_after_in = pad.widget_to_logical(tip_pos)
+            self.assertAlmostEqual(logical_before_in.x(), logical_after_in.x(), places=3)
+            self.assertAlmostEqual(logical_before_in.y(), logical_after_in.y(), places=3)
+
+            # clear() não apaga proximidade da caneta ainda sobre a tela
+            pad.clear()
+            logical_clear_tip = pad.widget_to_logical(tip_pos)
+            pad.zoom_in()
+            logical_clear_after = pad.widget_to_logical(tip_pos)
+            self.assertAlmostEqual(logical_clear_tip.x(), logical_clear_after.x(), places=3)
+            self.assertAlmostEqual(logical_clear_tip.y(), logical_clear_after.y(), places=3)
+
+            # 3) Mover o mouse real volta a ancorar o zoom no mouse
+            pad.reset_view()
+            mouse_pos = QPointF(260.0, 130.0)
+            pad.mouseMoveEvent(
+                _mouse_event(
+                    QEvent.Type.MouseMove,
+                    mouse_pos,
+                    Qt.MouseButton.NoButton,
+                    button=Qt.MouseButton.NoButton,
+                )
+            )
+            logical_mouse_before = pad.widget_to_logical(mouse_pos)
+            mouse_wheel = _wheel_event(
+                mouse_pos,
+                QPoint(0, 120),
+                modifiers=Qt.KeyboardModifier.ControlModifier,
+            )
+            pad.wheelEvent(mouse_wheel)
+            logical_mouse_after = pad.widget_to_logical(mouse_pos)
+            self.assertAlmostEqual(logical_mouse_before.x(), logical_mouse_after.x(), places=3)
+            self.assertAlmostEqual(logical_mouse_before.y(), logical_mouse_after.y(), places=3)
+        finally:
+            pad.close()
+            pad.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

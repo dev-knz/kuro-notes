@@ -6,7 +6,7 @@ import math
 import time
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QGuiApplication,
@@ -115,7 +115,8 @@ class FlashcardScratchpad(QWidget):
         self.setObjectName("FlashcardScratchpad")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StaticContents, False)
-        self.setMouseTracking(False)
+        self.setAttribute(Qt.WidgetAttribute.WA_TabletTracking, True)
+        self.setMouseTracking(True)
         # NoFocus evita roubar Space / 1–4 / D / Esc da tela de revisão de Flashcards
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -145,6 +146,12 @@ class FlashcardScratchpad(QWidget):
         self._pointer_down: bool = False
         self._panning_active: bool = False
         self._pan_last_pos: QPointF | None = None
+
+        self._last_tablet_pos: QPointF | None = None
+        self._last_tablet_ts: float = 0.0
+        self._tablet_in_proximity: bool = False
+        self._last_mouse_pos: QPointF | None = None
+        self._last_mouse_ts: float = 0.0
 
         self._filter = OneEuroStrokeFilter.from_smoothing(42.0)
         self._modulator = StrokeWidthModulator(sensitivity=62.0, curva_gamma=0.0)
@@ -253,11 +260,33 @@ class FlashcardScratchpad(QWidget):
         self.zoom_changed.emit(self._zoom)
         self.changed.emit()
 
+    def _zoom_anchor_pos(
+        self,
+        wheel_event: QWheelEvent | None = None,
+        *,
+        fallback_anchor: QPointF | None = None,
+    ) -> QPointF:
+        """Retorna a âncora de zoom priorizando a ponta da caneta quando em proximidade ou mais recente."""
+        if self._last_tablet_pos is not None and (
+            self._tablet_in_proximity or self._last_tablet_ts >= self._last_mouse_ts
+        ):
+            if self._last_tablet_ts >= self._last_mouse_ts:
+                return QPointF(self._last_tablet_pos)
+        if fallback_anchor is not None:
+            return QPointF(fallback_anchor)
+        if wheel_event is not None:
+            return QPointF(wheel_event.position())
+        if self._last_mouse_pos is not None:
+            return QPointF(self._last_mouse_pos)
+        return QPointF(self.width() * 0.5, self.height() * 0.5)
+
     def zoom_in(self, *, anchor: QPointF | None = None) -> None:
-        self.set_zoom(self._zoom * ZOOM_STEP_FACTOR, anchor=anchor)
+        target = anchor if anchor is not None else self._zoom_anchor_pos()
+        self.set_zoom(self._zoom * ZOOM_STEP_FACTOR, anchor=target)
 
     def zoom_out(self, *, anchor: QPointF | None = None) -> None:
-        self.set_zoom(self._zoom / ZOOM_STEP_FACTOR, anchor=anchor)
+        target = anchor if anchor is not None else self._zoom_anchor_pos()
+        self.set_zoom(self._zoom / ZOOM_STEP_FACTOR, anchor=target)
 
     def pan_by(self, dx: float, dy: float) -> None:
         """Desloca a folha em pixels de tela sem criar traços."""
@@ -501,10 +530,30 @@ class FlashcardScratchpad(QWidget):
                 return True
         return False
 
+    def event(self, event: QEvent) -> bool:
+        etype = event.type()
+        if etype == QEvent.Type.TabletEnterProximity:
+            self._tablet_in_proximity = True
+            self._last_tablet_ts = time.monotonic()
+            if isinstance(event, QTabletEvent):
+                self._last_tablet_pos = QPointF(event.position())
+        elif etype == QEvent.Type.TabletLeaveProximity:
+            self._tablet_in_proximity = False
+        return super().event(event)
+
     def tabletEvent(self, event: QTabletEvent) -> None:
         etype = event.type()
+        pos = QPointF(event.position())
+        now = time.monotonic()
+        if etype == QEvent.Type.TabletLeaveProximity:
+            self._tablet_in_proximity = False
+            super().tabletEvent(event)
+            return
+        self._tablet_in_proximity = True
+        self._last_tablet_pos = pos
+        self._last_tablet_ts = now
+
         is_eraser_tip = event.pointerType() == QPointingDevice.PointerType.Eraser
-        pos = event.position()
         pressure = max(0.0, min(1.0, float(event.pressure())))
         if etype == QTabletEvent.Type.TabletPress:
             self._tablet_active = True
@@ -516,6 +565,9 @@ class FlashcardScratchpad(QWidget):
                 self._move_input(pos, pressure)
                 event.accept()
                 return
+            # Hover da caneta: atualiza âncora sem criar traço
+            event.accept()
+            return
         elif etype == QTabletEvent.Type.TabletRelease:
             if self._tablet_active:
                 self._end_input()
@@ -528,6 +580,10 @@ class FlashcardScratchpad(QWidget):
         if self._tablet_active:
             event.accept()
             return
+        if event.source() == Qt.MouseEventSource.MouseEventNotSynthesized:
+            self._last_mouse_pos = QPointF(event.position())
+            self._last_mouse_ts = time.monotonic()
+            self._tablet_in_proximity = False
         if event.button() == Qt.MouseButton.MiddleButton:
             self._panning_active = True
             self._pan_last_pos = event.position()
@@ -544,6 +600,10 @@ class FlashcardScratchpad(QWidget):
         if self._tablet_active:
             event.accept()
             return
+        if event.source() == Qt.MouseEventSource.MouseEventNotSynthesized:
+            self._last_mouse_pos = QPointF(event.position())
+            self._last_mouse_ts = time.monotonic()
+            self._tablet_in_proximity = False
         if self._panning_active and (event.buttons() & Qt.MouseButton.MiddleButton):
             cur = event.position()
             if self._pan_last_pos is not None:
@@ -600,7 +660,7 @@ class FlashcardScratchpad(QWidget):
         if steps != 0.0:
             clamped_steps = max(-3.0, min(3.0, steps))
             factor = 1.15 ** clamped_steps
-            target_anchor = anchor if anchor is not None else event.position()
+            target_anchor = self._zoom_anchor_pos(event, fallback_anchor=anchor)
             self.set_zoom(self._zoom * factor, anchor=target_anchor)
         event.accept()
         return True
