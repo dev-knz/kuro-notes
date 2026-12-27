@@ -759,6 +759,100 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 widget.close()
                 widget.deleteLater()
 
+    def test_expand_fullscreen_focus_mode_desktop_geometry_and_two_stage_esc(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes import i18n
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        prev_lang = i18n.get_language()
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(1440, 900)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Física")
+                widget.store.create_card(deck.id, front="2ª Lei de Newton", back="F = m · a")
+                widget.store.create_card(deck.id, front="Energia cinética", back="Ec = 1/2 m v²")
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+
+                # Geometria real em desktop antes de expandir
+                normal_card_w = widget.study_card_frame.width()
+                normal_pad_w = widget.scratchpad.width()
+                normal_pad_h = widget.scratchpad.height()
+                self.assertTrue(widget.study_header_bar.isVisible())
+                self.assertLessEqual(normal_card_w, 1140)
+
+                # Rabisca um traço e aplica zoom 50% para validar renderização da pauta
+                self._draw_stroke(widget.scratchpad, y=48.0)
+                widget.scratchpad.set_zoom(0.5)
+                self.assertFalse(widget.scratchpad.grab().isNull())
+
+                # 1) Clicar em Expand aumenta DE FATO largura e altura renderizadas do scratchpad
+                widget.scratchpad_expand_btn.click()
+                QApplication.processEvents()
+
+                self.assertTrue(widget.is_scratchpad_expanded)
+                self.assertFalse(widget.study_header_bar.isVisible())
+                self.assertGreater(widget.study_card_frame.width(), normal_card_w)
+                self.assertGreater(widget.study_card_frame.width(), 1300)
+                self.assertGreater(widget.scratchpad.width(), normal_pad_w)
+                self.assertGreater(widget.scratchpad.height(), normal_pad_h)
+                self.assertTrue(widget.action_stack.isVisible())
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+
+                # 2) Primeiro Esc sai do modo expandido mantendo estudo ativo e traços intactos
+                esc1 = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(esc1)
+                QApplication.processEvents()
+
+                self.assertTrue(esc1.isAccepted())
+                self.assertTrue(widget.is_studying)
+                self.assertFalse(widget.is_scratchpad_expanded)
+                self.assertFalse(widget.scratchpad_expand_btn.isChecked())
+                self.assertTrue(widget.study_header_bar.isVisible())
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+                self.assertLessEqual(widget.study_card_frame.width(), 1140)
+                # Contadores do cabeçalho sem clipping
+                self.assertGreaterEqual(
+                    widget.study_new_label.width(), widget.study_new_label.sizeHint().width()
+                )
+                self.assertGreaterEqual(
+                    widget.study_learn_label.width(), widget.study_learn_label.sizeHint().width()
+                )
+                self.assertGreaterEqual(
+                    widget.study_review_label.width(), widget.study_review_label.sizeHint().width()
+                )
+
+                # 3) Segundo Esc (fora do modo expandido) volta para < Decks e limpa rascunho
+                esc2 = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(esc2)
+                QApplication.processEvents()
+
+                self.assertTrue(esc2.isAccepted())
+                self.assertFalse(widget.is_studying)
+                self.assertTrue(widget.scratchpad.is_empty)
+
+                # 4) Idiomas e 3 temas consistentes após o ciclo expand/minimize
+                for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
+                    i18n.set_language(lang)
+                    widget.retranslate_ui()
+                for theme_key in (LIGHT, DARK, BLUE):
+                    widget.apply_theme(PALETTES[theme_key])
+                    QApplication.processEvents()
+            finally:
+                i18n.set_language(prev_lang)
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

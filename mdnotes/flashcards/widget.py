@@ -350,31 +350,49 @@ class FlashcardsWidget(QWidget):
         page = QWidget(self)
         page.setObjectName("FlashcardsStudyPage")
         layout = QVBoxLayout(page)
+        self._study_page_layout = layout
         layout.setContentsMargins(28, 20, 28, 24)
         layout.setSpacing(16)
 
-        # Barra superior do estudo
-        top = QHBoxLayout()
-        top.setSpacing(10)
+        # Barra superior do estudo (ocultável no modo expandido do rascunho)
+        self.study_header_bar = QWidget(page)
+        self.study_header_bar.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        top = QHBoxLayout(self.study_header_bar)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(12)
 
-        self.back_btn = QPushButton("Baralhos", page)
+        self.back_btn = QPushButton("Baralhos", self.study_header_bar)
         self.back_btn.setObjectName("FlashcardsSecondaryBtn")
         self.back_btn.setIconSize(QSize(14, 14))
         self.back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.back_btn.setToolTip("Voltar para lista de baralhos  (Esc)")
         self.back_btn.clicked.connect(self.show_decks)
 
-        self.study_deck_label = QLabel("", page)
+        self.study_deck_label = QLabel("", self.study_header_bar)
         self.study_deck_label.setObjectName("FlashcardsTitle")
+        self.study_deck_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
 
-        self.study_new_label = QLabel("Novos: 0", page)
+        self.study_new_label = QLabel("Novos: 0", self.study_header_bar)
         self.study_new_label.setObjectName("FlashcardsCountNew")
-        self.study_learn_label = QLabel("Aprender: 0", page)
+        self.study_new_label.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self.study_learn_label = QLabel("Aprender: 0", self.study_header_bar)
         self.study_learn_label.setObjectName("FlashcardsCountLearn")
-        self.study_review_label = QLabel("Revisar: 0", page)
+        self.study_learn_label.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self.study_review_label = QLabel("Revisar: 0", self.study_header_bar)
         self.study_review_label.setObjectName("FlashcardsCountReview")
+        self.study_review_label.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
 
-        self.delete_card_btn = QToolButton(page)
+        self.delete_card_btn = QToolButton(self.study_header_bar)
         self.delete_card_btn.setIconSize(QSize(15, 15))
         self.delete_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.delete_card_btn.setToolTip("Excluir card atual")
@@ -386,7 +404,7 @@ class FlashcardsWidget(QWidget):
         top.addWidget(self.study_learn_label)
         top.addWidget(self.study_review_label)
         top.addWidget(self.delete_card_btn)
-        layout.addLayout(top)
+        layout.addWidget(self.study_header_bar)
 
         # Área central do cartão
         self._study_center_row = QHBoxLayout()
@@ -410,6 +428,7 @@ class FlashcardsWidget(QWidget):
         card_inner = QWidget()
         card_inner.setObjectName("FlashcardsCardInner")
         inner_layout = QVBoxLayout(card_inner)
+        self._card_inner_layout = inner_layout
         inner_layout.setContentsMargins(28, 22, 28, 24)
         inner_layout.setSpacing(12)
 
@@ -788,7 +807,27 @@ class FlashcardsWidget(QWidget):
 
     def _update_study_card_width(self) -> None:
         has_active_card = self.is_studying and self._current_card is not None
-        if has_active_card and self._scratchpad_enabled:
+        expanded = (
+            has_active_card and self._scratchpad_enabled and self.scratchpad.is_expanded
+        )
+        if expanded:
+            self.study_header_bar.setVisible(False)
+            self._study_page_layout.setContentsMargins(6, 6, 6, 6)
+            self._study_page_layout.setSpacing(6)
+            self._card_inner_layout.setContentsMargins(16, 12, 16, 10)
+            self._card_inner_layout.setSpacing(8)
+            self.action_stack.setFixedHeight(52)
+            self.study_card_frame.setMaximumWidth(16777215)
+            self._study_center_row.setStretch(0, 0)
+            self._study_center_row.setStretch(1, 1)
+            self._study_center_row.setStretch(2, 0)
+        elif has_active_card and self._scratchpad_enabled:
+            self.study_header_bar.setVisible(True)
+            self._study_page_layout.setContentsMargins(28, 20, 28, 24)
+            self._study_page_layout.setSpacing(16)
+            self._card_inner_layout.setContentsMargins(28, 22, 28, 24)
+            self._card_inner_layout.setSpacing(12)
+            self.action_stack.setFixedHeight(64)
             avail = self.width()
             target_max = int(max(780, min(1140, avail * 0.84))) if avail > 600 else 1140
             self.study_card_frame.setMaximumWidth(target_max)
@@ -796,6 +835,12 @@ class FlashcardsWidget(QWidget):
             self._study_center_row.setStretch(1, 14)
             self._study_center_row.setStretch(2, 1)
         else:
+            self.study_header_bar.setVisible(True)
+            self._study_page_layout.setContentsMargins(28, 20, 28, 24)
+            self._study_page_layout.setSpacing(16)
+            self._card_inner_layout.setContentsMargins(28, 22, 28, 24)
+            self._card_inner_layout.setSpacing(12)
+            self.action_stack.setFixedHeight(64)
             self.study_card_frame.setMaximumWidth(720)
             self._study_center_row.setStretch(0, 1)
             self._study_center_row.setStretch(1, 4)
@@ -832,6 +877,7 @@ class FlashcardsWidget(QWidget):
                 else "flashcards.scratchpad.expand_tooltip"
             )
         )
+        self._update_study_card_width()
         if self._answer_revealed and self.back_face_label.isVisible():
             self._study_card_scroll.ensureWidgetVisible(self.back_face_label, 0, 12)
 
@@ -873,6 +919,7 @@ class FlashcardsWidget(QWidget):
                     else "flashcards.scratchpad.expand_tooltip"
                 )
             )
+            self._update_study_card_width()
         self.scratchpad_zoom_reset_btn.setText(f"{round(self.scratchpad.zoom * 100)}%")
         self.scratchpad_undo_btn.setEnabled(self.scratchpad.can_undo)
         self.scratchpad_clear_btn.setEnabled(not self.scratchpad.is_empty)
@@ -985,6 +1032,7 @@ class FlashcardsWidget(QWidget):
         self._current_card = None
         self._answer_revealed = False
         self.scratchpad.clear()
+        self._update_study_card_width()
         self.stack.setCurrentWidget(self.decks_page)
         self.refresh()
         self.setFocus()
@@ -999,6 +1047,7 @@ class FlashcardsWidget(QWidget):
         self._current_card = None
         self._answer_revealed = False
         self.scratchpad.clear()
+        self._update_study_card_width()
         self.browser_page.open_for_deck(deck_id)
         self.stack.setCurrentWidget(self.browser_page)
 
@@ -1981,6 +2030,14 @@ class FlashcardsWidget(QWidget):
 
         # Modo de estudo ativo
         if key == Qt.Key.Key_Escape:
+            if (
+                self._current_card is not None
+                and self._scratchpad_enabled
+                and self.scratchpad.is_expanded
+            ):
+                self.set_scratchpad_expanded(False)
+                event.accept()
+                return
             self.show_decks()
             event.accept()
             return

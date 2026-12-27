@@ -637,17 +637,21 @@ class FlashcardScratchpad(QWidget):
     def _paint_dots(self, painter: QPainter) -> None:
         if not self._show_dots:
             return
+        low_zoom_boost = 16 if self._zoom < 0.85 else 0
         if self._palette.name == BLUE:
-            dot_col = QColor(190, 214, 242, 46)
+            dot_col = QColor(190, 214, 242, 48 + low_zoom_boost)
         elif is_dark_theme(self._palette):
-            dot_col = QColor(186, 196, 214, 42)
+            dot_col = QColor(186, 196, 214, 44 + low_zoom_boost)
         else:
-            dot_col = QColor(90, 88, 82, 44)
+            dot_col = QColor(90, 88, 82, 46 + low_zoom_boost)
         painter.save()
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(dot_col)
 
         step = float(DOT_GRID_SPACING)
+        if step * self._zoom < 14.0:
+            step *= 2.0
+
         left = -self._offset_x / self._zoom
         top = -self._offset_y / self._zoom
         right = (float(self.width()) - self._offset_x) / self._zoom
@@ -655,7 +659,8 @@ class FlashcardScratchpad(QWidget):
 
         start_x = math.floor(left / step) * step + step * 0.5
         start_y = math.floor(top / step) * step + step * 0.5
-        radius = max(0.65, min(1.25, 0.95 / math.sqrt(self._zoom)))
+        # Mantém raio mínimo em pixels de tela (~1.05px) para não sumir em zoom 50%
+        radius = max(1.05 / self._zoom, min(1.25, 0.95 / math.sqrt(self._zoom)))
 
         y = start_y
         while y <= bottom + step:
