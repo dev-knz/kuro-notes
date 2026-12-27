@@ -3891,6 +3891,19 @@ class MainWindow(QMainWindow):
         self._update_toggle_icon()
 
     def _zoom(self, delta: float | None) -> None:
+        if (
+            self._active_tab == TAB_FLASHCARDS
+            and self.flashcards_view.is_studying
+            and self.flashcards_view.current_card is not None
+            and self.flashcards_view.is_scratchpad_enabled
+        ):
+            if delta is None:
+                self.flashcards_view.scratchpad.reset_view()
+            elif delta > 0:
+                self.flashcards_view.scratchpad.zoom_in()
+            else:
+                self.flashcards_view.scratchpad.zoom_out()
+            return
         pane = self.active_pane
         if self._active_tab == TAB_NOTES and pane.is_drawing():
             if delta is None:

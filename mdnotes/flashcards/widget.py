@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -687,10 +687,13 @@ class FlashcardsWidget(QWidget):
         inner_layout.addLayout(source_footer_row)
 
         card_scroll.setWidget(card_inner)
+        self._study_card_inner = card_inner
         frame_layout = QVBoxLayout(self.study_card_frame)
         frame_layout.setContentsMargins(0, 0, 0, 0)
         frame_layout.addWidget(card_scroll)
         self.study_card_frame.installEventFilter(self)
+        card_scroll.viewport().installEventFilter(self)
+        card_inner.installEventFilter(self)
 
         self._study_center_row.addWidget(self.study_card_frame, 4)
         self._study_center_row.addStretch(1)
@@ -1943,6 +1946,29 @@ class FlashcardsWidget(QWidget):
                 self.front_image_label.refresh_pixmap(avail_w)
             if self.back_image_label.has_image():
                 self.back_image_label.refresh_pixmap(avail_w)
+        elif (
+            event.type() == QEvent.Type.Wheel
+            and self.is_studying
+            and self._current_card is not None
+            and self._scratchpad_enabled
+            and obj
+            in (
+                getattr(self, "study_card_frame", None),
+                self._study_card_scroll.viewport()
+                if hasattr(self, "_study_card_scroll")
+                else None,
+                getattr(self, "_study_card_inner", None),
+            )
+        ):
+            mapped = self.scratchpad.mapFrom(obj, event.position().toPoint())
+            pad_w = max(1, self.scratchpad.width())
+            pad_h = max(1, self.scratchpad.height())
+            if 0 <= mapped.x() <= pad_w and 0 <= mapped.y() <= pad_h:
+                anchor = QPointF(float(mapped.x()), float(mapped.y()))
+            else:
+                anchor = QPointF(pad_w * 0.5, pad_h * 0.5)
+            if self.scratchpad.handle_zoom_wheel(event, anchor=anchor):
+                return True
         elif (
             obj is getattr(self, "deck_table", None)
             and event.type() == QEvent.Type.KeyPress

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QGuiApplication,
     QKeyEvent,
     QMouseEvent,
     QPainter,
@@ -572,21 +573,48 @@ class FlashcardScratchpad(QWidget):
             return
         super().mouseReleaseEvent(event)
 
-    def wheelEvent(self, event: QWheelEvent) -> None:
-        mods = event.modifiers()
+    def handle_zoom_wheel(
+        self,
+        event: QWheelEvent,
+        *,
+        anchor: QPointF | None = None,
+    ) -> bool:
+        """Processa Ctrl+Wheel (incluindo corrida uinput/Wayland, ticks fracionados e pixelDelta)."""
+        effective_mods = event.modifiers() | QGuiApplication.keyboardModifiers()
+        if not bool(effective_mods & Qt.KeyboardModifier.ControlModifier):
+            return False
+
         angle = event.angleDelta()
         pixel = event.pixelDelta()
-        if mods & Qt.KeyboardModifier.ControlModifier:
-            delta_y = angle.y() if angle.y() != 0 else pixel.y()
-            if delta_y != 0:
-                steps = max(-3.0, min(3.0, float(delta_y) / 120.0))
-                factor = 1.15 ** steps
-                self.set_zoom(self._zoom * factor, anchor=event.position())
-            event.accept()
+        if angle.y() != 0:
+            steps = float(angle.y()) / 120.0
+        elif angle.x() != 0:
+            steps = float(angle.x()) / 120.0
+        elif pixel.y() != 0:
+            steps = float(pixel.y()) / 80.0
+        elif pixel.x() != 0:
+            steps = float(pixel.x()) / 80.0
+        else:
+            steps = 0.0
+
+        if steps != 0.0:
+            clamped_steps = max(-3.0, min(3.0, steps))
+            factor = 1.15 ** clamped_steps
+            target_anchor = anchor if anchor is not None else event.position()
+            self.set_zoom(self._zoom * factor, anchor=target_anchor)
+        event.accept()
+        return True
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        if self.handle_zoom_wheel(event):
             return
 
+        effective_mods = event.modifiers() | QGuiApplication.keyboardModifiers()
+        angle = event.angleDelta()
+        pixel = event.pixelDelta()
+
         # Pan suave com roda do mouse (Shift+Wheel faz pan horizontal)
-        if mods & Qt.KeyboardModifier.ShiftModifier:
+        if effective_mods & Qt.KeyboardModifier.ShiftModifier:
             raw = angle.y() if angle.y() != 0 else (angle.x() or pixel.y() or pixel.x())
             if raw != 0:
                 self.pan_by(float(raw) * 0.35, 0.0)

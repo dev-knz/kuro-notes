@@ -48,12 +48,13 @@ def _wheel_event(
     pos: QPointF,
     angle_delta: QPoint,
     *,
+    pixel_delta: QPoint | None = None,
     modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
 ) -> QWheelEvent:
     return QWheelEvent(
         pos,
         pos,
-        QPoint(0, 0),
+        pixel_delta if pixel_delta is not None else QPoint(0, 0),
         angle_delta,
         Qt.MouseButton.NoButton,
         modifiers,
@@ -849,6 +850,142 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                     QApplication.processEvents()
             finally:
                 i18n.set_language(prev_lang)
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
+    def test_kamvas_dial_wheel_zoom_uinput_race_card_forward_and_shortcuts(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(1200, 800)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Kamvas")
+                widget.store.create_card(deck.id, front="Pergunta", back="Resposta")
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+
+                pad = widget.scratchpad
+                self.assertEqual(pad.focusPolicy(), Qt.FocusPolicy.NoFocus)
+
+                # 1a) angleDelta padrão (±120)
+                ev_std = _wheel_event(
+                    QPointF(120, 80),
+                    QPoint(0, 120),
+                    modifiers=Qt.KeyboardModifier.ControlModifier,
+                )
+                pad.wheelEvent(ev_std)
+                self.assertTrue(ev_std.isAccepted())
+                self.assertGreater(pad.zoom, 1.0)
+                pad.reset_view()
+
+                # 1b) Passos fracionados menores que ±120 (±15 e ±40) não truncam para 0
+                ev_small_pos = _wheel_event(
+                    QPointF(120, 80),
+                    QPoint(0, 15),
+                    modifiers=Qt.KeyboardModifier.ControlModifier,
+                )
+                pad.wheelEvent(ev_small_pos)
+                self.assertTrue(ev_small_pos.isAccepted())
+                self.assertGreater(pad.zoom, 1.0)
+
+                z_after_15 = pad.zoom
+                ev_small_neg = _wheel_event(
+                    QPointF(120, 80),
+                    QPoint(0, -40),
+                    modifiers=Qt.KeyboardModifier.ControlModifier,
+                )
+                pad.wheelEvent(ev_small_neg)
+                self.assertLess(pad.zoom, z_after_15)
+                pad.reset_view()
+
+                # 1c) Fallback para pixelDelta quando angleDelta for (0, 0)
+                ev_pixel = _wheel_event(
+                    QPointF(120, 80),
+                    QPoint(0, 0),
+                    pixel_delta=QPoint(0, 40),
+                    modifiers=Qt.KeyboardModifier.ControlModifier,
+                )
+                pad.wheelEvent(ev_pixel)
+                self.assertTrue(ev_pixel.isAccepted())
+                self.assertGreater(pad.zoom, 1.0)
+                pad.reset_view()
+
+                # 2) Corrida uinput/Wayland: event.modifiers() vazio, mas QGuiApplication.keyboardModifiers() com Ctrl
+                ev_uinput = _wheel_event(
+                    QPointF(140, 90),
+                    QPoint(0, 120),
+                    modifiers=Qt.KeyboardModifier.NoModifier,
+                )
+                with patch(
+                    "mdnotes.flashcard_scratchpad.QGuiApplication.keyboardModifiers",
+                    return_value=Qt.KeyboardModifier.ControlModifier,
+                ):
+                    pad.wheelEvent(ev_uinput)
+                self.assertTrue(ev_uinput.isAccepted())
+                self.assertGreater(pad.zoom, 1.0)
+                pad.reset_view()
+
+                # 2b) Ctrl+Wheel sobre study_card_frame encaminha para o scratchpad
+                ev_card_wheel = _wheel_event(
+                    QPointF(60, 40),
+                    QPoint(0, 120),
+                    modifiers=Qt.KeyboardModifier.ControlModifier,
+                )
+                handled = widget.eventFilter(widget.study_card_frame, ev_card_wheel)
+                self.assertTrue(handled)
+                self.assertGreater(pad.zoom, 1.0)
+                pad.reset_view()
+
+                # 3) Atalhos Ctrl+=, Ctrl+-, Ctrl+0 funcionam com scratchpad em NoFocus
+                for key, expected_cmp in (
+                    (Qt.Key.Key_Equal, "gt"),
+                    (Qt.Key.Key_Minus, "eq1"),
+                    (Qt.Key.Key_Plus, "gt"),
+                    (Qt.Key.Key_0, "eq1"),
+                ):
+                    ev_k = QKeyEvent(
+                        QEvent.Type.KeyPress, key, Qt.KeyboardModifier.ControlModifier
+                    )
+                    widget.keyPressEvent(ev_k)
+                    self.assertTrue(ev_k.isAccepted())
+                    if expected_cmp == "gt":
+                        self.assertGreater(pad.zoom, 1.0)
+                    else:
+                        self.assertAlmostEqual(pad.zoom, 1.0, places=4)
+
+                # 4) Atalhos de estudo (Space, 1-4, D, Esc) permanecem preservados
+                ev_d = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_D, Qt.KeyboardModifier.NoModifier)
+                widget.keyPressEvent(ev_d)
+                self.assertFalse(widget.is_scratchpad_enabled)
+                widget.keyPressEvent(ev_d)
+                self.assertTrue(widget.is_scratchpad_enabled)
+
+                ev_space = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(ev_space)
+                self.assertTrue(widget.is_answer_revealed)
+
+                ev_rate = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_3, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(ev_rate)
+                self.assertTrue(ev_rate.isAccepted())
+
+                ev_esc = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(ev_esc)
+                self.assertFalse(widget.is_studying)
+            finally:
                 widget.cleanup()
                 widget.close()
                 widget.deleteLater()
