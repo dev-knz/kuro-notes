@@ -502,7 +502,7 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 self.assertEqual(widget.scratchpad.stroke_count, 1)
 
                 # Sem sobreposição com o texto da resposta (verso fica acima do scratchpad)
-                back_bottom = widget.back_label.geometry().bottom()
+                back_bottom = widget.back_section.geometry().bottom()
                 pad_top = widget.scratchpad_container.geometry().top()
                 self.assertGreaterEqual(pad_top, back_bottom)
 
@@ -724,7 +724,7 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 self.assertEqual(widget.scratchpad.stroke_count, 1)
                 self.assertGreaterEqual(
                     widget.scratchpad_container.geometry().top(),
-                    widget.back_label.geometry().bottom(),
+                    widget.back_section.geometry().bottom(),
                 )
                 self.assertTrue(widget.action_stack.isVisible())
 
@@ -1062,6 +1062,95 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 self.assertAlmostEqual(widget.scratchpad.zoom, 1.0, places=5)
                 self.assertEqual(widget.scratchpad.offset, (0.0, 0.0))
                 self.assertFalse(widget.is_scratchpad_expanded)
+            finally:
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
+    def test_expanded_mode_reveals_answer_and_long_resolution_via_button_and_space(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(1440, 900)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Cálculo")
+                long_resolution = "Resolução passo a passo:\n" + "\n".join(
+                    f"Passo {i}: integral de x^{i} dx = x^{i + 1} / {i + 1} + C"
+                    for i in range(1, 22)
+                )
+                widget.store.create_card(
+                    deck.id,
+                    front="Calcule a família de integrais polinomiais.",
+                    back=long_resolution,
+                )
+                widget.store.create_card(
+                    deck.id,
+                    front="Qual a derivada de sin(x)?",
+                    back="cos(x)",
+                )
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+
+                # Caso 1: modo expandido + resolução longa revelada pelo clique no botão Show answer
+                widget.scratchpad_expand_btn.click()
+                QApplication.processEvents()
+                self.assertTrue(widget.is_scratchpad_expanded)
+                self._draw_stroke(widget.scratchpad, y=45.0)
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+
+                widget.show_answer_btn.click()
+                QApplication.processEvents()
+
+                self.assertTrue(widget.is_answer_revealed)
+                self.assertTrue(widget.back_section.isVisible())
+                self.assertTrue(widget.back_label.isVisible())
+                self.assertGreater(widget.back_scroll_area.height(), 100)
+                self.assertGreater(widget.back_label.height(), 0)
+                self.assertIn("Passo 1:", widget.back_label.text())
+                self.assertGreaterEqual(
+                    widget.scratchpad_container.geometry().top(),
+                    widget.back_section.geometry().bottom(),
+                )
+                self.assertGreater(widget.scratchpad.height(), 200)
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+                self.assertEqual(widget.action_stack.currentIndex(), 1)
+                self.assertTrue(widget.action_stack.isVisible())
+
+                # Avança para o card 2 via tecla '3' (foco não foi roubado pelo clique no botão)
+                widget.keyPressEvent(
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_3, Qt.KeyboardModifier.NoModifier)
+                )
+                QApplication.processEvents()
+                self.assertFalse(widget.is_answer_revealed)
+                self.assertTrue(widget.scratchpad.is_empty)
+
+                # Caso 2: modo expandido + resposta revelada via tecla Space
+                widget.scratchpad_expand_btn.click()
+                QApplication.processEvents()
+                self._draw_stroke(widget.scratchpad, y=50.0)
+                space_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(space_ev)
+                QApplication.processEvents()
+
+                self.assertTrue(space_ev.isAccepted())
+                self.assertTrue(widget.is_answer_revealed)
+                self.assertTrue(widget.back_section.isVisible())
+                self.assertTrue(widget.back_label.isVisible())
+                self.assertGreater(widget.back_label.height(), 0)
+                self.assertEqual(widget.back_label.text(), "cos(x)")
+                self.assertGreaterEqual(
+                    widget.scratchpad_container.geometry().top(),
+                    widget.back_section.geometry().bottom(),
+                )
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
             finally:
                 widget.cleanup()
                 widget.close()

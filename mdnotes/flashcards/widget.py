@@ -486,19 +486,53 @@ class FlashcardsWidget(QWidget):
 
         self.front_image_label = _CardImageLabel(card_inner)
 
-        self.answer_divider = QFrame(card_inner)
+        self.back_section = QWidget(card_inner)
+        self.back_section.setObjectName("FlashcardsBackSection")
+        self.back_section.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        back_sec_lay = QVBoxLayout(self.back_section)
+        back_sec_lay.setContentsMargins(0, 0, 0, 0)
+        back_sec_lay.setSpacing(6)
+
+        self.answer_divider = QFrame(self.back_section)
         self.answer_divider.setObjectName("SidebarDivider")
+        back_sec_lay.addWidget(self.answer_divider)
 
-        self.back_face_label = QLabel("VERSO", card_inner)
+        self.back_face_label = QLabel("VERSO", self.back_section)
         self.back_face_label.setObjectName("FlashcardsCardFaceLabel")
+        back_sec_lay.addWidget(self.back_face_label)
 
-        self.back_label = QLabel("", card_inner)
+        self.back_scroll_area = QScrollArea(self.back_section)
+        self.back_scroll_area.setObjectName("FlashcardsBackScroll")
+        self.back_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.back_scroll_area.setWidgetResizable(True)
+        self.back_scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.back_scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.back_scroll_area.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+
+        self._back_scroll_content = QWidget()
+        self._back_scroll_content.setObjectName("FlashcardsCardInner")
+        back_content_lay = QVBoxLayout(self._back_scroll_content)
+        back_content_lay.setContentsMargins(0, 0, 4, 0)
+        back_content_lay.setSpacing(8)
+
+        self.back_label = QLabel("", self._back_scroll_content)
         self.back_label.setObjectName("FlashcardsCardAnswer")
         self.back_label.setWordWrap(True)
         self.back_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.back_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        back_content_lay.addWidget(self.back_label)
 
-        self.back_image_label = _CardImageLabel(card_inner)
+        self.back_image_label = _CardImageLabel(self._back_scroll_content)
+        back_content_lay.addWidget(self.back_image_label)
+        back_content_lay.addStretch(1)
+
+        self.back_scroll_area.setWidget(self._back_scroll_content)
+        back_sec_lay.addWidget(self.back_scroll_area)
+        self.back_section.hide()
 
         # Área de rascunho manuscrito efêmero (abaixo da frente e, após revelar, abaixo do verso)
         self.scratchpad_container = QFrame(card_inner)
@@ -678,10 +712,7 @@ class FlashcardsWidget(QWidget):
         inner_layout.addWidget(self.front_label)
         inner_layout.addWidget(self.front_image_label)
         inner_layout.addSpacing(6)
-        inner_layout.addWidget(self.answer_divider)
-        inner_layout.addWidget(self.back_face_label)
-        inner_layout.addWidget(self.back_label)
-        inner_layout.addWidget(self.back_image_label)
+        inner_layout.addWidget(self.back_section)
         inner_layout.addWidget(self.scratchpad_container, 1)
         inner_layout.addWidget(self._card_filler, 1)
         inner_layout.addWidget(self.done_label, 1)
@@ -714,6 +745,7 @@ class FlashcardsWidget(QWidget):
         self.show_answer_btn.setMinimumWidth(220)
         self.show_answer_btn.setMinimumHeight(42)
         self.show_answer_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.show_answer_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.show_answer_btn.clicked.connect(self.reveal_answer)
         show_layout.addWidget(self.show_answer_btn)
         show_layout.addStretch(1)
@@ -732,6 +764,7 @@ class FlashcardsWidget(QWidget):
             btn.setObjectName(_RATE_BTN_OBJECT_NAMES[rating])
             btn.setMinimumHeight(52)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setToolTip(f"{RATING_LABELS[rating]}  (atalho {int(rating)})")
             btn.clicked.connect(lambda _=False, r=rating: self.rate_current_card(r))
             self.rate_buttons[rating] = btn
@@ -809,6 +842,36 @@ class FlashcardsWidget(QWidget):
     def is_scratchpad_expanded(self) -> bool:
         return self.scratchpad.is_expanded
 
+    def _sync_back_section_height(self) -> None:
+        if not self._answer_revealed or not self.back_section.isVisible():
+            self.back_scroll_area.setMinimumHeight(0)
+            self.back_scroll_area.setMaximumHeight(16777215)
+            return
+        expanded = (
+            self.is_studying
+            and self._current_card is not None
+            and self._scratchpad_enabled
+            and self.scratchpad.is_expanded
+        )
+        if not expanded:
+            self.back_scroll_area.setMinimumHeight(0)
+            self.back_scroll_area.setMaximumHeight(16777215)
+            return
+
+        avail_w = max(260, self.study_card_frame.width() - 48)
+        content_h = 0
+        if self.back_label.isVisible():
+            h_for_w = self.back_label.heightForWidth(avail_w)
+            content_h += max(24, h_for_w if h_for_w > 0 else self.back_label.sizeHint().height())
+        if self.back_image_label.isVisible() and self.back_image_label.has_image():
+            content_h += self.back_image_label.sizeHint().height() + 8
+        content_h = max(32, content_h + 10)
+
+        max_back_h = max(140, int(max(420, self.height()) * 0.34))
+        target_h = min(max_back_h, content_h)
+        self.back_scroll_area.setMinimumHeight(target_h)
+        self.back_scroll_area.setMaximumHeight(max_back_h)
+
     def _update_study_card_width(self) -> None:
         has_active_card = self.is_studying and self._current_card is not None
         expanded = (
@@ -820,7 +883,8 @@ class FlashcardsWidget(QWidget):
             self._study_page_layout.setSpacing(6)
             self._card_inner_layout.setContentsMargins(16, 12, 16, 10)
             self._card_inner_layout.setSpacing(8)
-            self.action_stack.setFixedHeight(52)
+            self.action_stack.setFixedHeight(60)
+            self.scratchpad_container.setMinimumHeight(240 if self._answer_revealed else 380)
             self.study_card_frame.setMaximumWidth(16777215)
             self._study_center_row.setStretch(0, 0)
             self._study_center_row.setStretch(1, 1)
@@ -832,6 +896,7 @@ class FlashcardsWidget(QWidget):
             self._card_inner_layout.setContentsMargins(28, 22, 28, 24)
             self._card_inner_layout.setSpacing(12)
             self.action_stack.setFixedHeight(64)
+            self.scratchpad_container.setMinimumHeight(180)
             avail = self.width()
             target_max = int(max(780, min(1140, avail * 0.84))) if avail > 600 else 1140
             self.study_card_frame.setMaximumWidth(target_max)
@@ -849,6 +914,7 @@ class FlashcardsWidget(QWidget):
             self._study_center_row.setStretch(0, 1)
             self._study_center_row.setStretch(1, 4)
             self._study_center_row.setStretch(2, 1)
+        self._sync_back_section_height()
 
     def set_scratchpad_enabled(self, enabled: bool) -> None:
         flag = bool(enabled)
@@ -1874,6 +1940,7 @@ class FlashcardsWidget(QWidget):
             self.card_tags_label.hide()
 
         self._set_card_face_text(self.back_label, card.back, reveal_cloze=True)
+        self.back_section.setVisible(self._answer_revealed)
         self.answer_divider.setVisible(self._answer_revealed)
         self.back_face_label.setVisible(self._answer_revealed)
         self.back_label.setVisible(self._answer_revealed and bool(card.back))
@@ -1928,6 +1995,7 @@ class FlashcardsWidget(QWidget):
         self.front_label.hide()
         self.front_image_label.clear_image()
         self.front_image_label.hide()
+        self.back_section.hide()
         self.answer_divider.hide()
         self.back_face_label.hide()
         self.back_label.hide()
@@ -2049,13 +2117,21 @@ class FlashcardsWidget(QWidget):
                 return True
         return super().eventFilter(obj, event)
 
+    def _ensure_back_visible(self) -> None:
+        if not self._answer_revealed or not self.back_section.isVisible():
+            return
+        self._sync_back_section_height()
+        self._card_inner_layout.activate()
+        self._study_card_scroll.ensureWidgetVisible(self.back_section, 0, 12)
+        self.back_scroll_area.verticalScrollBar().setValue(0)
+
     def reveal_answer(self) -> None:
         if not self.is_studying or self._current_card is None or self._answer_revealed:
             return
         self._answer_revealed = True
         self._render_study_card()
-        if self.back_face_label.isVisible():
-            self._study_card_scroll.ensureWidgetVisible(self.back_face_label, 0, 12)
+        self._card_inner_layout.activate()
+        QTimer.singleShot(0, self._ensure_back_visible)
 
     def rate_current_card(self, rating: Rating | int, *, now: datetime | None = None) -> None:
         if not self.is_studying or self._current_card is None or not self._answer_revealed:
@@ -2066,6 +2142,7 @@ class FlashcardsWidget(QWidget):
         self.store.review_card(card_id, rate, now=ref)
         if self._is_difficult_study and rate == Rating.AGAIN and card_id not in self._study_queue:
             self._study_queue.append(card_id)
+        self._scratchpad_card_id = None
         self.scratchpad.clear()
         self._load_next_card(now=ref)
 

@@ -1609,7 +1609,7 @@ QFrame#FlashcardsStudyCard {{
     border: 1px solid {p.border};
     border-radius: 14px;
 }}
-QScrollArea#FlashcardsCardScroll, QWidget#FlashcardsCardInner, QWidget#FlashcardsActionsCell {{
+QScrollArea#FlashcardsCardScroll, QScrollArea#FlashcardsBackScroll, QWidget#FlashcardsBackSection, QWidget#FlashcardsCardInner, QWidget#FlashcardsActionsCell {{
     background: transparent;
     border: none;
 }}
