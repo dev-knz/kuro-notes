@@ -251,6 +251,21 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(255, 255, 255, 0.06)" if is_dark else "rgba(28, 28, 26, 0.07)")
     )
+    scratch_divider = (
+        "rgba(180, 212, 250, 0.16)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.08)" if is_dark else "rgba(24, 26, 31, 0.08)")
+    )
+    scratch_btn_hover = (
+        "rgba(180, 212, 250, 0.12)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.08)" if is_dark else "rgba(24, 26, 31, 0.06)")
+    )
+    scratch_btn_checked = (
+        "rgba(180, 212, 250, 0.22)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.14)" if is_dark else "rgba(24, 26, 31, 0.10)")
+    )
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -1597,6 +1612,53 @@ QFrame#FlashcardsStudyCard {{
 QScrollArea#FlashcardsCardScroll, QWidget#FlashcardsCardInner, QWidget#FlashcardsActionsCell {{
     background: transparent;
     border: none;
+}}
+QFrame#FlashcardsScratchpadBox, QFrame#FlashcardsScratchBar {{
+    background: transparent;
+    border: none;
+}}
+QFrame#FlashcardsScratchDivider {{
+    background: {scratch_divider};
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
+}}
+QPushButton#FlashcardsScratchToggleBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 6px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsScratchToggleBtn:hover {{
+    background: {scratch_btn_hover};
+    color: {p.text_strong};
+}}
+QPushButton#FlashcardsScratchToggleBtn:checked {{
+    background: {scratch_btn_checked};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QToolButton#FlashcardsScratchBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 5px;
+    padding: 3px;
+}}
+QToolButton#FlashcardsScratchBtn:hover {{
+    background: {scratch_btn_hover};
+    color: {p.text_strong};
+}}
+QToolButton#FlashcardsScratchBtn:checked {{
+    background: {scratch_btn_checked};
+    color: {p.text_strong};
+}}
+QToolButton#FlashcardsScratchBtn:disabled {{
+    background: transparent;
+    color: {p.border};
 }}
 QLabel#FlashcardsCardFaceLabel {{
     color: {p.muted};

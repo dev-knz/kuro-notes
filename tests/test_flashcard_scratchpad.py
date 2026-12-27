@@ -206,6 +206,62 @@ class TestFlashcardScratchpad(unittest.TestCase):
             pad.close()
             pad.deleteLater()
 
+    def test_embedded_scratchpad_toolbar_and_three_themes(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+        from mdnotes.theme import stylesheet
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(960, 720)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Anatomia")
+                widget.store.create_card(deck.id, front="Pergunta 1", back="Resposta 1")
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+
+                self.assertTrue(widget.is_scratchpad_enabled)
+                self.assertTrue(widget.scratchpad_container.isVisible())
+                self.assertFalse(widget.scratchpad_undo_btn.isEnabled())
+                self.assertFalse(widget.scratchpad_clear_btn.isEnabled())
+
+                # Micro-barra alterna ferramentas, cores e pauta
+                widget.scratchpad_eraser_btn.click()
+                self.assertEqual(widget.scratchpad.tool, TOOL_ERASER)
+                self.assertTrue(widget.scratchpad_eraser_btn.isChecked())
+                self.assertFalse(widget.scratchpad_pen_btn.isChecked())
+
+                widget.scratchpad_color_btns[COLOR_ACCENT].click()
+                self.assertEqual(widget.scratchpad.tool, TOOL_PEN)
+                self.assertEqual(widget.scratchpad.color_key, COLOR_ACCENT)
+                self.assertTrue(widget.scratchpad_pen_btn.isChecked())
+
+                widget.scratchpad_dots_btn.click()
+                self.assertFalse(widget.scratchpad.show_dots)
+
+                # Stylesheet nos 3 temas com Azul-ardósia distinto de Escuro
+                qss_light = stylesheet(PALETTES[LIGHT])
+                qss_dark = stylesheet(PALETTES[DARK])
+                qss_blue = stylesheet(PALETTES[BLUE])
+                for qss in (qss_light, qss_dark, qss_blue):
+                    self.assertIn("FlashcardsScratchToggleBtn", qss)
+                    self.assertIn("FlashcardsScratchBtn", qss)
+                    self.assertIn("FlashcardsScratchDivider", qss)
+                self.assertNotEqual(qss_blue, qss_dark)
+                self.assertIn("rgba(180, 212, 250, 0.22)", qss_blue)
+
+                for theme_key in (LIGHT, DARK, BLUE):
+                    widget.apply_theme(PALETTES[theme_key])
+                    QApplication.processEvents()
+            finally:
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

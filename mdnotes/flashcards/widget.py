@@ -28,7 +28,14 @@ from PySide6.QtWidgets import (
 )
 
 from .. import i18n, icons
-from ..theme import DARK, Palette, create_mono_font
+from ..flashcard_scratchpad import (
+    SCRATCHPAD_COLOR_KEYS,
+    TOOL_ERASER,
+    TOOL_PEN,
+    FlashcardScratchpad,
+    resolve_scratchpad_colors,
+)
+from ..theme import DARK, LIGHT, PALETTES, Palette, create_mono_font
 from .browser import CardBrowserWidget
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
@@ -155,6 +162,8 @@ class FlashcardsWidget(QWidget):
         self.overlay = FlashcardModalOverlay(self, store=self.store)
 
         self._build_ui()
+        self._update_scratchpad_color_swatches(PALETTES[LIGHT])
+        self._sync_scratchpad_toolbar()
         self.refresh()
 
     # ------------------------------------------------------------------ #
@@ -416,6 +425,18 @@ class FlashcardsWidget(QWidget):
         self.card_tags_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.card_tags_label.hide()
 
+        self._scratchpad_enabled: bool = True
+
+        self.scratchpad_toggle_btn = QPushButton("Sketch", card_inner)
+        self.scratchpad_toggle_btn.setObjectName("FlashcardsScratchToggleBtn")
+        self.scratchpad_toggle_btn.setCheckable(True)
+        self.scratchpad_toggle_btn.setChecked(True)
+        self.scratchpad_toggle_btn.setIconSize(QSize(13, 13))
+        self.scratchpad_toggle_btn.setFixedHeight(26)
+        self.scratchpad_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_toggle_btn.toggled.connect(self.set_scratchpad_enabled)
+
         self.edit_card_btn = QPushButton("Editar", card_inner)
         self.edit_card_btn.setObjectName("FlashcardsSecondaryBtn")
         self.edit_card_btn.setIconSize(QSize(13, 13))
@@ -428,6 +449,7 @@ class FlashcardsWidget(QWidget):
         card_hdr.addWidget(self.card_deck_badge, 0, Qt.AlignmentFlag.AlignLeft)
         card_hdr.addWidget(self.card_tags_label, 0, Qt.AlignmentFlag.AlignLeft)
         card_hdr.addStretch(1)
+        card_hdr.addWidget(self.scratchpad_toggle_btn, 0, Qt.AlignmentFlag.AlignRight)
         card_hdr.addWidget(self.edit_card_btn, 0, Qt.AlignmentFlag.AlignRight)
 
         self.front_face_label = QLabel("FRENTE", card_inner)
@@ -455,6 +477,109 @@ class FlashcardsWidget(QWidget):
 
         self.back_image_label = _CardImageLabel(card_inner)
 
+        # Área de rascunho manuscrito efêmero (abaixo da frente e, após revelar, abaixo do verso)
+        self.scratchpad_container = QFrame(card_inner)
+        self.scratchpad_container.setObjectName("FlashcardsScratchpadBox")
+        self.scratchpad_container.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        self.scratchpad_container.setMinimumHeight(180)
+        sp_lay = QVBoxLayout(self.scratchpad_container)
+        sp_lay.setContentsMargins(0, 8, 0, 0)
+        sp_lay.setSpacing(4)
+
+        self.scratchpad_divider = QFrame(self.scratchpad_container)
+        self.scratchpad_divider.setObjectName("FlashcardsScratchDivider")
+        self.scratchpad_divider.setFixedHeight(1)
+        sp_lay.addWidget(self.scratchpad_divider)
+
+        self.scratchpad = FlashcardScratchpad(self.scratchpad_container)
+        self.scratchpad.setMinimumHeight(140)
+        self.scratchpad.changed.connect(self._sync_scratchpad_toolbar)
+        sp_lay.addWidget(self.scratchpad, 1)
+
+        # Micro-barra silenciosa e flat no rodapé interno do rascunho
+        self.scratchpad_bar = QFrame(self.scratchpad_container)
+        self.scratchpad_bar.setObjectName("FlashcardsScratchBar")
+        sb_lay = QHBoxLayout(self.scratchpad_bar)
+        sb_lay.setContentsMargins(2, 2, 2, 0)
+        sb_lay.setSpacing(4)
+
+        self.scratchpad_pen_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_pen_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_pen_btn.setCheckable(True)
+        self.scratchpad_pen_btn.setChecked(True)
+        self.scratchpad_pen_btn.setAutoRaise(True)
+        self.scratchpad_pen_btn.setFixedSize(24, 24)
+        self.scratchpad_pen_btn.setIconSize(QSize(13, 13))
+        self.scratchpad_pen_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_pen_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_pen_btn.clicked.connect(lambda: self.scratchpad.set_tool(TOOL_PEN))
+        sb_lay.addWidget(self.scratchpad_pen_btn)
+
+        self.scratchpad_eraser_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_eraser_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_eraser_btn.setCheckable(True)
+        self.scratchpad_eraser_btn.setAutoRaise(True)
+        self.scratchpad_eraser_btn.setFixedSize(24, 24)
+        self.scratchpad_eraser_btn.setIconSize(QSize(13, 13))
+        self.scratchpad_eraser_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_eraser_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_eraser_btn.clicked.connect(lambda: self.scratchpad.set_tool(TOOL_ERASER))
+        sb_lay.addWidget(self.scratchpad_eraser_btn)
+
+        sb_lay.addSpacing(4)
+        self.scratchpad_color_btns: dict[str, QPushButton] = {}
+        for ckey in SCRATCHPAD_COLOR_KEYS:
+            cbtn = QPushButton("", self.scratchpad_bar)
+            cbtn.setObjectName("FlashcardsScratchColorBtn")
+            cbtn.setCheckable(True)
+            cbtn.setChecked(ckey == self.scratchpad.color_key)
+            cbtn.setFixedSize(16, 16)
+            cbtn.setCursor(Qt.CursorShape.PointingHandCursor)
+            cbtn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            cbtn.clicked.connect(lambda _c=False, k=ckey: self.scratchpad.set_color_key(k))
+            sb_lay.addWidget(cbtn)
+            self.scratchpad_color_btns[ckey] = cbtn
+
+        sb_lay.addStretch(1)
+
+        self.scratchpad_dots_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_dots_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_dots_btn.setCheckable(True)
+        self.scratchpad_dots_btn.setChecked(True)
+        self.scratchpad_dots_btn.setAutoRaise(True)
+        self.scratchpad_dots_btn.setFixedSize(24, 24)
+        self.scratchpad_dots_btn.setIconSize(QSize(13, 13))
+        self.scratchpad_dots_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_dots_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_dots_btn.toggled.connect(self.scratchpad.set_show_dots)
+        sb_lay.addWidget(self.scratchpad_dots_btn)
+
+        self.scratchpad_undo_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_undo_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_undo_btn.setAutoRaise(True)
+        self.scratchpad_undo_btn.setFixedSize(24, 24)
+        self.scratchpad_undo_btn.setIconSize(QSize(13, 13))
+        self.scratchpad_undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_undo_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_undo_btn.setEnabled(False)
+        self.scratchpad_undo_btn.clicked.connect(self.scratchpad.undo)
+        sb_lay.addWidget(self.scratchpad_undo_btn)
+
+        self.scratchpad_clear_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_clear_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_clear_btn.setAutoRaise(True)
+        self.scratchpad_clear_btn.setFixedSize(24, 24)
+        self.scratchpad_clear_btn.setIconSize(QSize(13, 13))
+        self.scratchpad_clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_clear_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_clear_btn.setEnabled(False)
+        self.scratchpad_clear_btn.clicked.connect(lambda: self.scratchpad.clear(keep_undo=True))
+        sb_lay.addWidget(self.scratchpad_clear_btn)
+
+        sp_lay.addWidget(self.scratchpad_bar)
+
         self.done_label = QLabel("", card_inner)
         self.done_label.setObjectName("FlashcardsCardPrompt")
         self.done_label.setWordWrap(True)
@@ -476,6 +601,10 @@ class FlashcardsWidget(QWidget):
         source_footer_row.addWidget(self.source_link_btn)
         source_footer_row.addStretch(1)
 
+        self._card_filler = QWidget(card_inner)
+        self._card_filler.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self._card_filler.hide()
+
         inner_layout.addLayout(card_hdr)
         inner_layout.addWidget(self.front_face_label)
         inner_layout.addWidget(self.front_label)
@@ -485,8 +614,9 @@ class FlashcardsWidget(QWidget):
         inner_layout.addWidget(self.back_face_label)
         inner_layout.addWidget(self.back_label)
         inner_layout.addWidget(self.back_image_label)
+        inner_layout.addWidget(self.scratchpad_container, 1)
+        inner_layout.addWidget(self._card_filler, 1)
         inner_layout.addWidget(self.done_label, 1)
-        inner_layout.addStretch(1)
         inner_layout.addLayout(source_footer_row)
 
         card_scroll.setWidget(card_inner)
@@ -600,6 +730,57 @@ class FlashcardsWidget(QWidget):
     def is_browsing(self) -> bool:
         return self.stack.currentWidget() is self.browser_page
 
+    @property
+    def is_scratchpad_enabled(self) -> bool:
+        return self._scratchpad_enabled
+
+    def set_scratchpad_enabled(self, enabled: bool) -> None:
+        flag = bool(enabled)
+        self._scratchpad_enabled = flag
+        if self.scratchpad_toggle_btn.isChecked() != flag:
+            self.scratchpad_toggle_btn.blockSignals(True)
+            self.scratchpad_toggle_btn.setChecked(flag)
+            self.scratchpad_toggle_btn.blockSignals(False)
+        has_active_card = self.is_studying and self._current_card is not None
+        self.scratchpad_container.setVisible(has_active_card and flag)
+        self._card_filler.setVisible(has_active_card and not flag)
+
+    def toggle_scratchpad(self) -> None:
+        self.set_scratchpad_enabled(not self._scratchpad_enabled)
+
+    def _sync_scratchpad_toolbar(self) -> None:
+        is_eraser = self.scratchpad.tool == TOOL_ERASER
+        self.scratchpad_pen_btn.setChecked(not is_eraser)
+        self.scratchpad_eraser_btn.setChecked(is_eraser)
+        for ckey, btn in self.scratchpad_color_btns.items():
+            btn.setChecked(not is_eraser and self.scratchpad.color_key == ckey)
+        if self.scratchpad_dots_btn.isChecked() != self.scratchpad.show_dots:
+            self.scratchpad_dots_btn.blockSignals(True)
+            self.scratchpad_dots_btn.setChecked(self.scratchpad.show_dots)
+            self.scratchpad_dots_btn.blockSignals(False)
+        self.scratchpad_undo_btn.setEnabled(self.scratchpad.can_undo)
+        self.scratchpad_clear_btn.setEnabled(not self.scratchpad.is_empty)
+
+    def _update_scratchpad_color_swatches(self, p: Palette) -> None:
+        colors = resolve_scratchpad_colors(p)
+        ring = p.accent
+        for ckey, btn in self.scratchpad_color_btns.items():
+            hex_color = colors.get(ckey, p.text_strong)
+            btn.setStyleSheet(
+                "QPushButton#FlashcardsScratchColorBtn {"
+                f"  background: {hex_color};"
+                f"  border: 1.5px solid {p.border};"
+                "  border-radius: 8px;"
+                "  padding: 0px;"
+                "}"
+                "QPushButton#FlashcardsScratchColorBtn:hover {"
+                f"  border-color: {p.text_strong};"
+                "}"
+                "QPushButton#FlashcardsScratchColorBtn:checked {"
+                f"  border: 2px solid {ring};"
+                "}"
+            )
+
     def set_workspace(self, workspace: Path | None) -> None:
         """Alterna o banco SQLite para o workspace atual e retorna à visão de baralhos."""
         self.overlay.dismiss()
@@ -610,6 +791,7 @@ class FlashcardsWidget(QWidget):
         self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
+        self.scratchpad.clear()
         self.stack.setCurrentWidget(self.decks_page)
         self.refresh()
 
@@ -632,6 +814,14 @@ class FlashcardsWidget(QWidget):
         self.edit_card_btn.setIcon(icons.icon("pencil", p.muted))
         self.delete_card_btn.setIcon(icons.icon("trash", p.muted))
         self.source_link_btn.setIcon(icons.icon("file", p.muted, size=13))
+        self.scratchpad_toggle_btn.setIcon(icons.icon("pen", p.muted, size=13))
+        self.scratchpad_pen_btn.setIcon(icons.icon("pen", p.text, size=13))
+        self.scratchpad_eraser_btn.setIcon(icons.icon("eraser", p.text, size=13))
+        self.scratchpad_dots_btn.setIcon(icons.icon("grid", p.muted, size=13))
+        self.scratchpad_undo_btn.setIcon(icons.icon("undo", p.muted, size=13))
+        self.scratchpad_clear_btn.setIcon(icons.icon("trash", p.muted, size=13))
+        self.scratchpad.apply_theme(p)
+        self._update_scratchpad_color_swatches(p)
         self.overlay.apply_theme(p)
         self.browser_page.apply_theme(p)
         self.refresh()
@@ -673,6 +863,7 @@ class FlashcardsWidget(QWidget):
         self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
+        self.scratchpad.clear()
         self.stack.setCurrentWidget(self.decks_page)
         self.refresh()
         self.setFocus()
@@ -686,6 +877,7 @@ class FlashcardsWidget(QWidget):
         self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
+        self.scratchpad.clear()
         self.browser_page.open_for_deck(deck_id)
         self.stack.setCurrentWidget(self.browser_page)
 
@@ -1141,6 +1333,7 @@ class FlashcardsWidget(QWidget):
 
         def _do_delete() -> None:
             self.store.delete_card(card_id)
+            self.scratchpad.clear()
             self._load_next_card()
 
         self.overlay.open_confirm(
@@ -1177,6 +1370,7 @@ class FlashcardsWidget(QWidget):
         self._is_difficult_study = False
         self._study_queue = []
         self._active_deck_id = deck_id
+        self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=now or self._study_now)
         self.setFocus()
@@ -1217,6 +1411,7 @@ class FlashcardsWidget(QWidget):
         self._active_deck_id = None
         self._session_preserve_priority = preserve_priority
         self._study_queue = [card.id for card in due]
+        self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=ref, rng=use_rng)
         self.setFocus()
@@ -1239,6 +1434,7 @@ class FlashcardsWidget(QWidget):
         self._is_difficult_study = True
         self._active_deck_id = None
         self._study_queue = [card.id for card in selected]
+        self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=ref)
         self.setFocus()
@@ -1483,6 +1679,10 @@ class FlashcardsWidget(QWidget):
             self._current_source_target = None
             self.source_link_btn.hide()
 
+        self.scratchpad_toggle_btn.setVisible(True)
+        self.scratchpad_toggle_btn.setEnabled(True)
+        self.scratchpad_container.setVisible(self._scratchpad_enabled)
+        self._card_filler.setVisible(not self._scratchpad_enabled)
         self.edit_card_btn.setVisible(True)
         self.edit_card_btn.setEnabled(True)
         self.delete_card_btn.setEnabled(True)
@@ -1507,6 +1707,11 @@ class FlashcardsWidget(QWidget):
         self.back_label.hide()
         self.back_image_label.clear_image()
         self.back_image_label.hide()
+        self.scratchpad.clear()
+        self.scratchpad_toggle_btn.setVisible(False)
+        self.scratchpad_toggle_btn.setEnabled(False)
+        self.scratchpad_container.hide()
+        self._card_filler.hide()
         self.edit_card_btn.setVisible(False)
         self.edit_card_btn.setEnabled(False)
         self.delete_card_btn.setEnabled(False)
@@ -1608,6 +1813,7 @@ class FlashcardsWidget(QWidget):
         self.store.review_card(card_id, rate, now=ref)
         if self._is_difficult_study and rate == Rating.AGAIN and card_id not in self._study_queue:
             self._study_queue.append(card_id)
+        self.scratchpad.clear()
         self._load_next_card(now=ref)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -1662,6 +1868,18 @@ class FlashcardsWidget(QWidget):
                 self.prompt_edit_current_card()
                 event.accept()
                 return
+            if no_mods and key == Qt.Key.Key_D:
+                self.toggle_scratchpad()
+                event.accept()
+                return
+            if (
+                bool(mods & Qt.KeyboardModifier.ControlModifier)
+                and key == Qt.Key.Key_Z
+                and self._scratchpad_enabled
+            ):
+                if self.scratchpad.undo():
+                    event.accept()
+                    return
             if not self._answer_revealed and key in (
                 Qt.Key.Key_Space,
                 Qt.Key.Key_Return,
