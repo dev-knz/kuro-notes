@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path, PureWindowsPath
 
@@ -2275,12 +2276,17 @@ class MainWindow(QMainWindow):
     def _resolve_note_link(self, raw_href: str, pane: DocumentPane | None = None) -> Path | None:
         if not self.folder:
             return None
-        href = raw_href.strip()
+        href = re.sub(r"\\([_*~#|!()\-])", r"\1", raw_href.strip())
         if not href:
             return None
 
         target_pane = pane if pane is not None else self.active_pane
-        base_dir = target_pane.current.parent if target_pane.current else self.folder
+        base_dir = (
+            target_pane.current.parent
+            if (target_pane.current is not None and not is_graph_tab_path(target_pane.current))
+            else self.folder
+        )
+        allowed_suffixes = {storage.NOTE_SUFFIX, storage.PDF_SUFFIX, storage.DRAWING_SUFFIX}
         candidates: list[Path] = []
         for root in (base_dir, self.folder):
             resolved = resolve_portable_path(href, base_dir=root)
@@ -2289,20 +2295,32 @@ class MainWindow(QMainWindow):
             c = resolved.resolve()
             if c not in candidates:
                 candidates.append(c)
-            if c.suffix.lower() != storage.NOTE_SUFFIX:
-                with_md = c.with_suffix(storage.NOTE_SUFFIX)
-                if with_md not in candidates:
-                    candidates.append(with_md)
+            if not c.suffix:
+                for suf in (storage.NOTE_SUFFIX, storage.PDF_SUFFIX, storage.DRAWING_SUFFIX):
+                    with_suf = c.with_suffix(suf)
+                    if with_suf not in candidates:
+                        candidates.append(with_suf)
 
         for cand in candidates:
-            if cand.is_file() and cand.suffix.lower() == storage.NOTE_SUFFIX:
+            if (
+                cand.is_file()
+                and cand.suffix.lower() in allowed_suffixes
+                and not storage.is_companion_notebook(cand)
+            ):
                 return cand
 
-        # Busca por nome (stem) case-insensitive em toda a pasta de notas
-        target_stem = PureWindowsPath(href).stem.casefold()
-        for note in storage.list_notes(self.folder, recursive=True):
-            if note.suffix.lower() == storage.NOTE_SUFFIX and note.stem.casefold() == target_stem:
-                return note
+        # Busca por nome completo ou stem (case-insensitive) em toda a pasta de notas
+        href_path = PureWindowsPath(href)
+        target_name = href_path.name.casefold()
+        target_stem = href_path.stem.casefold()
+        has_explicit_ext = bool(href_path.suffix)
+        for item in storage.list_notes(self.folder, recursive=True):
+            if item.suffix.lower() not in allowed_suffixes or storage.is_companion_notebook(item):
+                continue
+            if item.name.casefold() == target_name:
+                return item
+            if not has_explicit_ext and item.suffix.lower() == storage.NOTE_SUFFIX and item.stem.casefold() == target_stem:
+                return item
 
         return None
 
@@ -2310,14 +2328,29 @@ class MainWindow(QMainWindow):
         if not self.folder:
             return
         self.set_active_pane(pane, sync_sidebar=False)
-        resolved = self._resolve_note_link(raw_href, pane=pane)
+        clean_href = re.sub(r"\\([_*~#|!()\-])", r"\1", raw_href.strip())
+        resolved = self._resolve_note_link(clean_href, pane=pane)
         if resolved is not None and resolved.is_file():
             self.open_note(resolved, focus=True, pane=pane)
             return
 
+        # Não finge que um .pdf / .taedraw inexistente é uma nota Markdown
+        href_suffix = PureWindowsPath(clean_href).suffix.lower()
+        if href_suffix and href_suffix != storage.NOTE_SUFFIX:
+            missing_name = PureWindowsPath(clean_href).name or clean_href
+            self._modal_overlay.open_notice(
+                i18n.tr("dialog.missing_file.title"),
+                i18n.tr("dialog.missing_file.body", name=missing_name),
+            )
+            return
+
         # Se a nota referenciada não existir, oferece criá-la
-        base_dir = pane.current.parent if pane.current else self.folder
-        raw_name = PureWindowsPath(raw_href.strip()).stem or raw_href.strip()
+        base_dir = (
+            pane.current.parent
+            if (pane.current is not None and not is_graph_tab_path(pane.current))
+            else self.folder
+        )
+        raw_name = PureWindowsPath(clean_href).stem or clean_href
         try:
             clean_name = storage.validate_name(raw_name)
         except storage.NoteError:

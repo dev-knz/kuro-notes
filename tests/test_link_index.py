@@ -183,6 +183,32 @@ class TestLinkIndexVault(unittest.TestCase):
         idx.remove_file(n2_new)
         self.assertFalse(idx.outgoing("Origem.md")[0].resolved)
 
+    def test_leading_digits_underscores_and_escaped_punctuation_in_wikilinks(self) -> None:
+        (self.root / "93_-Resolucao.pdf").write_bytes(b"%PDF-1.4\n")
+        self._write("01_introducao.md", "Introdução\n")
+        self._write("2026-12-27 nota.md", "Diário\n")
+        self._write(
+            "Indice.md",
+            (
+                "[[93_-Resolucao.pdf]] fr\n"
+                "[[93\\_-Resolucao.pdf]]\n"
+                "[[01_introducao]]\n"
+                "[[01\\_introducao]]\n"
+                "[[2026-12-27 nota]]\n"
+                "[[99_-Faltando.pdf]]\n"
+            ),
+        )
+        idx = LinkIndex(self.root)
+        outgoing = idx.outgoing("Indice.md")
+        resolved_ids = [e.target_id for e in outgoing if e.resolved]
+        self.assertEqual(resolved_ids.count("93_-Resolucao.pdf"), 2)
+        self.assertEqual(resolved_ids.count("01_introducao.md"), 2)
+        self.assertIn("2026-12-27 nota.md", resolved_ids)
+
+        unresolved = [e for e in outgoing if not e.resolved]
+        self.assertEqual(len(unresolved), 1)
+        self.assertEqual(unresolved[0].target_title, "99_-Faltando.pdf")
+
 
 if __name__ == "__main__":
     unittest.main()

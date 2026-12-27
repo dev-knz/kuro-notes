@@ -178,7 +178,7 @@ let loadToken = 0;        // evita corrida entre carregamentos consecutivos
 /* ------------------------------------------------------------------ */
 
 function unescapeWikilinks(md) {
-  if (!md || !md.includes('\\[\\[')) return md;
+  if (!md || !md.includes('[')) return md;
   const lines = md.split('\n');
   let inFence = false;
   let fenceChar = '';
@@ -194,13 +194,16 @@ function unescapeWikilinks(md) {
       fenceChar = '';
       continue;
     }
-    if (inFence || !lines[i].includes('\\[\\[')) continue;
+    if (inFence || !lines[i].includes('[')) continue;
     // Preserva trechos em código inline (`...`) intactos
     const parts = lines[i].split(/(`+[^`]*`+)/g);
     for (let j = 0; j < parts.length; j += 2) {
       parts[j] = parts[j].replace(
-        /\\\[\\\[([^\[\]\r\n]+?)\\?\]\\?\]/g,
-        '[[$1]]',
+        /(?:\\?\[\\?\[)([^\[\]\r\n]+?)(?:\\?\]\\?\])/g,
+        (_full, inner) => {
+          const cleanInner = inner.replace(/\\([_*~#|!()\-])/g, '$1');
+          return `[[${cleanInner}]]`;
+        },
       );
     }
     lines[i] = parts.join('');

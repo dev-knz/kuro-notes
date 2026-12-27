@@ -663,6 +663,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "palette.cmd.graph_side": "Open Graph to Side",
         "palette.cmd.toggle_backlinks": "Toggle Backlinks Panel",
         "palette.cmd.tag_filter": "Filter Graph by #{tag}",
+        "dialog.missing_file.title": "File not found",
+        "dialog.missing_file.body": "The referenced file “{name}” was not found in this vault.",
     },
     LANG_PT_BR: {
         # Navegação principal
@@ -1308,6 +1310,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "palette.cmd.graph_side": "Abrir Grafo ao Lado",
         "palette.cmd.toggle_backlinks": "Alternar Painel de Backlinks",
         "palette.cmd.tag_filter": "Filtrar Grafo por #{tag}",
+        "dialog.missing_file.title": "Arquivo não encontrado",
+        "dialog.missing_file.body": "O arquivo referenciado “{name}” não foi encontrado neste vault.",
     },
 }
 

@@ -193,13 +193,17 @@ def _make_snippet(line: str, start: int, end: int, *, max_len: int = 110) -> str
     return piece
 
 
+_WIKILINK_MD_ESCAPE_RE = re.compile(r"\\([_*~#|!()\-])")
+
+
 def _parse_wikilink_inner(inner: str) -> tuple[str, str, str] | None:
     """Interpreta `Alvo#Seção|Alias` -> `(target, section, alias)`."""
-    if "|" in inner:
-        left, alias = inner.split("|", 1)
+    unescaped = _WIKILINK_MD_ESCAPE_RE.sub(r"\1", inner)
+    if "|" in unescaped:
+        left, alias = unescaped.split("|", 1)
         alias = alias.strip()
     else:
-        left, alias = inner, ""
+        left, alias = unescaped, ""
     if "#" in left:
         target, section = left.split("#", 1)
         target = target.strip()

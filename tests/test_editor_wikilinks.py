@@ -79,16 +79,17 @@ class TestEditorWikilinksAndConsoleGuard(unittest.TestCase):
                     [
                         {"id": "Nota Existente.md", "title": "Nota Existente", "target": "Nota Existente", "type": "md"},
                         {"id": "Apostila.pdf", "title": "Apostila", "target": "Apostila.pdf", "type": "pdf"},
+                        {"id": "93_-Resolucao.pdf", "title": "93_-Resolucao", "target": "93_-Resolucao.pdf", "type": "pdf"},
                     ]
                 )
 
-                sample_md = "Veja [[Nota Existente]] e [[Faltando]] com #estudo e cor: #fff.\n"
+                sample_md = "Veja [[Nota Existente]], [[93_-Resolucao.pdf]] fr e [[Faltando]] com #estudo e cor: #fff.\n"
                 editor.load_document(note_path, sample_md)
                 self.assertTrue(
                     self._wait_until(
                         lambda: self._eval_js(
                             editor,
-                            "document.querySelectorAll('.kuro-wikilink').length >= 2",
+                            "document.querySelectorAll('.kuro-wikilink').length >= 3",
                         )
                         is True,
                         timeout_s=6.0,
@@ -110,14 +111,16 @@ class TestEditorWikilinksAndConsoleGuard(unittest.TestCase):
                         })())""",
                     )
                 )
-                self.assertEqual(len(dom_info["wls"]), 2)
+                self.assertEqual(len(dom_info["wls"]), 3)
                 self.assertEqual(dom_info["wls"][0]["target"], "Nota Existente")
                 self.assertFalse(dom_info["wls"][0]["unresolved"])
-                self.assertEqual(dom_info["wls"][1]["target"], "Faltando")
-                self.assertTrue(dom_info["wls"][1]["unresolved"])
+                self.assertEqual(dom_info["wls"][1]["target"], "93_-Resolucao.pdf")
+                self.assertFalse(dom_info["wls"][1]["unresolved"])
+                self.assertEqual(dom_info["wls"][2]["target"], "Faltando")
+                self.assertTrue(dom_info["wls"][2]["unresolved"])
                 self.assertEqual(dom_info["tags"], ["estudo"])
 
-                # Alterna para Markdown puro e volta, preservando [[...]] e #tag limpos
+                # Alterna para Markdown puro e volta, preservando [[...]] e #tag limpos (sem escape \_)
                 editor.set_source_mode(True)
                 self.assertTrue(
                     self._wait_until(
@@ -127,6 +130,8 @@ class TestEditorWikilinksAndConsoleGuard(unittest.TestCase):
                 )
                 src_val = self._eval_js(editor, "document.getElementById('source-editor').value")
                 self.assertIn("[[Nota Existente]]", src_val)
+                self.assertIn("[[93_-Resolucao.pdf]]", src_val)
+                self.assertNotIn("93\\_-Resolucao.pdf", src_val)
                 self.assertIn("#estudo", src_val)
                 self.assertNotIn("kuro-wikilink", src_val)
 
