@@ -630,6 +630,135 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 widget.close()
                 widget.deleteLater()
 
+    def test_widen_sketch_card_zoom_controls_expand_and_i18n(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes import i18n
+        from mdnotes.flashcards.widget import FlashcardsWidget
+        from mdnotes.theme import stylesheet
+
+        prev_lang = i18n.get_language()
+        zoom_expand_keys = (
+            "flashcards.scratchpad.zoom_out_tooltip",
+            "flashcards.scratchpad.zoom_in_tooltip",
+            "flashcards.scratchpad.zoom_reset_tooltip",
+            "flashcards.scratchpad.expand_tooltip",
+            "flashcards.scratchpad.collapse_tooltip",
+        )
+        en_dict = i18n.TRANSLATIONS[i18n.LANG_EN]
+        pt_dict = i18n.TRANSLATIONS[i18n.LANG_PT_BR]
+        for key in zoom_expand_keys:
+            self.assertIn(key, en_dict)
+            self.assertIn(key, pt_dict)
+            for pt_word in ("expandir", "restaurar", "diminuir", "aumentar", "redefinir", "escrita"):
+                self.assertNotIn(pt_word, en_dict[key].lower())
+        self.assertEqual(set(en_dict.keys()), set(pt_dict.keys()))
+
+        for theme_key in (LIGHT, DARK, BLUE):
+            qss = stylesheet(PALETTES[theme_key])
+            self.assertIn("FlashcardsScratchZoomBtn", qss)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(1280, 820)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Direito Administrativo")
+                widget.store.create_card(deck.id, front="O que é LIMPE?", back="Legalidade, Impessoalidade, Moralidade, Publicidade e Eficiência.")
+                widget.store.create_card(deck.id, front="Art. 37 CF?", back="Princípios da Administração Pública.")
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+
+                # 1) Card mais largo com Sketch ligado vs desligado
+                width_with_sketch = widget.study_card_frame.width()
+                self.assertGreater(widget.study_card_frame.maximumWidth(), 720)
+
+                widget.set_scratchpad_enabled(False)
+                QApplication.processEvents()
+                width_without_sketch = widget.study_card_frame.width()
+                self.assertEqual(widget.study_card_frame.maximumWidth(), 720)
+                self.assertGreater(width_with_sketch, width_without_sketch)
+
+                widget.set_scratchpad_enabled(True)
+                QApplication.processEvents()
+                self.assertGreater(widget.study_card_frame.width(), width_without_sketch)
+
+                # 2) Controles de zoom (+, -, 100%) atualizam o indicador ao vivo
+                self.assertEqual(widget.scratchpad_zoom_reset_btn.text(), "100%")
+                widget.scratchpad_zoom_in_btn.click()
+                self.assertEqual(widget.scratchpad_zoom_reset_btn.text(), "120%")
+                widget.scratchpad_zoom_out_btn.click()
+                self.assertEqual(widget.scratchpad_zoom_reset_btn.text(), "100%")
+
+                # Ctrl+= via keyPressEvent
+                ctrl_plus = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Equal, Qt.KeyboardModifier.ControlModifier
+                )
+                widget.keyPressEvent(ctrl_plus)
+                self.assertTrue(ctrl_plus.isAccepted())
+                self.assertGreater(widget.scratchpad.zoom, 1.0)
+                self.assertNotEqual(widget.scratchpad_zoom_reset_btn.text(), "100%")
+
+                # Clique no rótulo 100% reseta zoom/pan
+                widget.scratchpad.pan_by(35.0, -25.0)
+                widget.scratchpad_zoom_reset_btn.click()
+                self.assertEqual(widget.scratchpad_zoom_reset_btn.text(), "100%")
+                self.assertEqual(widget.scratchpad.offset, (0.0, 0.0))
+
+                # 3) Modo Expand aumenta área útil e mantém BACK + botões de ação acessíveis
+                compact_min_h = widget.scratchpad_container.minimumHeight()
+                self._draw_stroke(widget.scratchpad, y=44.0)
+                widget.scratchpad_expand_btn.click()
+                QApplication.processEvents()
+                self.assertTrue(widget.is_scratchpad_expanded)
+                self.assertGreater(widget.scratchpad_container.minimumHeight(), compact_min_h)
+                self.assertTrue(widget.action_stack.isVisible())
+
+                widget.reveal_answer()
+                QApplication.processEvents()
+                self.assertTrue(widget.back_label.isVisible())
+                self.assertTrue(widget.scratchpad_container.isVisible())
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+                self.assertGreaterEqual(
+                    widget.scratchpad_container.geometry().top(),
+                    widget.back_label.geometry().bottom(),
+                )
+                self.assertTrue(widget.action_stack.isVisible())
+
+                # 4) Avançar para o próximo card reseta zoom, pan, expansão e traços
+                widget.scratchpad_zoom_in_btn.click()
+                widget.scratchpad.pan_by(20.0, 15.0)
+                rate_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_3, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(rate_ev)
+                QApplication.processEvents()
+
+                self.assertTrue(widget.scratchpad.is_empty)
+                self.assertAlmostEqual(widget.scratchpad.zoom, 1.0, places=5)
+                self.assertEqual(widget.scratchpad_zoom_reset_btn.text(), "100%")
+                self.assertEqual(widget.scratchpad.offset, (0.0, 0.0))
+                self.assertFalse(widget.is_scratchpad_expanded)
+                self.assertFalse(widget.scratchpad_expand_btn.isChecked())
+
+                # 5) Retranslate en <-> pt_BR
+                i18n.set_language(i18n.LANG_EN)
+                widget.retranslate_ui()
+                self.assertEqual(widget.scratchpad_expand_btn.toolTip(), "Expand writing area")
+                self.assertIn("Zoom in", widget.scratchpad_zoom_in_btn.toolTip())
+
+                i18n.set_language(i18n.LANG_PT_BR)
+                widget.retranslate_ui()
+                self.assertEqual(widget.scratchpad_expand_btn.toolTip(), "Expandir área de escrita")
+                self.assertIn("Aumentar zoom", widget.scratchpad_zoom_in_btn.toolTip())
+            finally:
+                i18n.set_language(prev_lang)
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

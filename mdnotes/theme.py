@@ -1660,6 +1660,25 @@ QToolButton#FlashcardsScratchBtn:disabled {{
     background: transparent;
     color: {p.border};
 }}
+QPushButton#FlashcardsScratchZoomBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 5px;
+    padding: 0 5px;
+    min-width: 38px;
+    font-family: {MONO_FONT};
+    font-size: 11px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsScratchZoomBtn:hover {{
+    background: {scratch_btn_hover};
+    color: {p.text_strong};
+}}
+QPushButton#FlashcardsScratchZoomBtn:pressed {{
+    background: {scratch_btn_checked};
+    color: {p.text_strong};
+}}
 QLabel#FlashcardsCardFaceLabel {{
     color: {p.muted};
     font-size: 11px;

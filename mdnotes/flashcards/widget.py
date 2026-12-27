@@ -11,6 +11,7 @@ from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -388,8 +389,8 @@ class FlashcardsWidget(QWidget):
         layout.addLayout(top)
 
         # Área central do cartão
-        center_row = QHBoxLayout()
-        center_row.addStretch(1)
+        self._study_center_row = QHBoxLayout()
+        self._study_center_row.addStretch(1)
 
         self.study_card_frame = QFrame(page)
         self.study_card_frame.setObjectName("FlashcardsStudyCard")
@@ -400,6 +401,7 @@ class FlashcardsWidget(QWidget):
         )
 
         card_scroll = QScrollArea(self.study_card_frame)
+        self._study_card_scroll = card_scroll
         card_scroll.setObjectName("FlashcardsCardScroll")
         card_scroll.setFrameShape(QFrame.Shape.NoFrame)
         card_scroll.setWidgetResizable(True)
@@ -497,6 +499,7 @@ class FlashcardsWidget(QWidget):
         self.scratchpad = FlashcardScratchpad(self.scratchpad_container)
         self.scratchpad.setMinimumHeight(140)
         self.scratchpad.changed.connect(self._sync_scratchpad_toolbar)
+        self.scratchpad.zoom_changed.connect(self._on_scratchpad_zoom_changed)
         sp_lay.addWidget(self.scratchpad, 1)
 
         # Micro-barra silenciosa e flat no rodapé interno do rascunho
@@ -544,6 +547,50 @@ class FlashcardsWidget(QWidget):
             self.scratchpad_color_btns[ckey] = cbtn
 
         sb_lay.addStretch(1)
+
+        # Controles discretos de zoom (− / 100% / +) e expansão de página
+        self.scratchpad_zoom_out_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_zoom_out_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_zoom_out_btn.setAutoRaise(True)
+        self.scratchpad_zoom_out_btn.setFixedSize(24, 24)
+        self.scratchpad_zoom_out_btn.setIconSize(QSize(12, 12))
+        self.scratchpad_zoom_out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_zoom_out_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_zoom_out_btn.clicked.connect(self.scratchpad.zoom_out)
+        sb_lay.addWidget(self.scratchpad_zoom_out_btn)
+
+        self.scratchpad_zoom_reset_btn = QPushButton("100%", self.scratchpad_bar)
+        self.scratchpad_zoom_reset_btn.setObjectName("FlashcardsScratchZoomBtn")
+        self.scratchpad_zoom_reset_btn.setFlat(True)
+        self.scratchpad_zoom_reset_btn.setFixedHeight(24)
+        self.scratchpad_zoom_reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_zoom_reset_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_zoom_reset_btn.clicked.connect(self._on_scratchpad_zoom_label_clicked)
+        sb_lay.addWidget(self.scratchpad_zoom_reset_btn)
+
+        self.scratchpad_zoom_in_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_zoom_in_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_zoom_in_btn.setAutoRaise(True)
+        self.scratchpad_zoom_in_btn.setFixedSize(24, 24)
+        self.scratchpad_zoom_in_btn.setIconSize(QSize(12, 12))
+        self.scratchpad_zoom_in_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_zoom_in_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_zoom_in_btn.clicked.connect(self.scratchpad.zoom_in)
+        sb_lay.addWidget(self.scratchpad_zoom_in_btn)
+
+        self.scratchpad_expand_btn = QToolButton(self.scratchpad_bar)
+        self.scratchpad_expand_btn.setObjectName("FlashcardsScratchBtn")
+        self.scratchpad_expand_btn.setCheckable(True)
+        self.scratchpad_expand_btn.setChecked(False)
+        self.scratchpad_expand_btn.setAutoRaise(True)
+        self.scratchpad_expand_btn.setFixedSize(24, 24)
+        self.scratchpad_expand_btn.setIconSize(QSize(13, 13))
+        self.scratchpad_expand_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scratchpad_expand_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scratchpad_expand_btn.toggled.connect(self.set_scratchpad_expanded)
+        sb_lay.addWidget(self.scratchpad_expand_btn)
+
+        sb_lay.addSpacing(4)
 
         self.scratchpad_dots_btn = QToolButton(self.scratchpad_bar)
         self.scratchpad_dots_btn.setObjectName("FlashcardsScratchBtn")
@@ -626,9 +673,9 @@ class FlashcardsWidget(QWidget):
         frame_layout.addWidget(card_scroll)
         self.study_card_frame.installEventFilter(self)
 
-        center_row.addWidget(self.study_card_frame, 4)
-        center_row.addStretch(1)
-        layout.addLayout(center_row, 1)
+        self._study_center_row.addWidget(self.study_card_frame, 4)
+        self._study_center_row.addStretch(1)
+        layout.addLayout(self._study_center_row, 1)
 
         # Área inferior de ações (Mostrar resposta / 4 botões de avaliação / Concluído)
         self.action_stack = QStackedWidget(page)
@@ -735,6 +782,25 @@ class FlashcardsWidget(QWidget):
     def is_scratchpad_enabled(self) -> bool:
         return self._scratchpad_enabled
 
+    @property
+    def is_scratchpad_expanded(self) -> bool:
+        return self.scratchpad.is_expanded
+
+    def _update_study_card_width(self) -> None:
+        has_active_card = self.is_studying and self._current_card is not None
+        if has_active_card and self._scratchpad_enabled:
+            avail = self.width()
+            target_max = int(max(780, min(1140, avail * 0.84))) if avail > 600 else 1140
+            self.study_card_frame.setMaximumWidth(target_max)
+            self._study_center_row.setStretch(0, 1)
+            self._study_center_row.setStretch(1, 14)
+            self._study_center_row.setStretch(2, 1)
+        else:
+            self.study_card_frame.setMaximumWidth(720)
+            self._study_center_row.setStretch(0, 1)
+            self._study_center_row.setStretch(1, 4)
+            self._study_center_row.setStretch(2, 1)
+
     def set_scratchpad_enabled(self, enabled: bool) -> None:
         flag = bool(enabled)
         self._scratchpad_enabled = flag
@@ -745,9 +811,43 @@ class FlashcardsWidget(QWidget):
         has_active_card = self.is_studying and self._current_card is not None
         self.scratchpad_container.setVisible(has_active_card and flag)
         self._card_filler.setVisible(has_active_card and not flag)
+        self._update_study_card_width()
 
     def toggle_scratchpad(self) -> None:
         self.set_scratchpad_enabled(not self._scratchpad_enabled)
+
+    def set_scratchpad_expanded(self, expanded: bool) -> None:
+        flag = bool(expanded)
+        self.scratchpad.set_expanded(flag)
+        self.scratchpad_container.setMinimumHeight(380 if flag else 180)
+        if self.scratchpad_expand_btn.isChecked() != flag:
+            self.scratchpad_expand_btn.blockSignals(True)
+            self.scratchpad_expand_btn.setChecked(flag)
+            self.scratchpad_expand_btn.blockSignals(False)
+        self._update_scratchpad_expand_icon()
+        self.scratchpad_expand_btn.setToolTip(
+            i18n.tr(
+                "flashcards.scratchpad.collapse_tooltip"
+                if flag
+                else "flashcards.scratchpad.expand_tooltip"
+            )
+        )
+        if self._answer_revealed and self.back_face_label.isVisible():
+            self._study_card_scroll.ensureWidgetVisible(self.back_face_label, 0, 12)
+
+    def _update_scratchpad_expand_icon(self) -> None:
+        p = self._palette or PALETTES[LIGHT]
+        icon_name = "minimize" if self.scratchpad.is_expanded else "maximize"
+        self.scratchpad_expand_btn.setIcon(icons.icon(icon_name, p.muted, size=13))
+
+    def _on_scratchpad_zoom_changed(self, zoom: float) -> None:
+        self.scratchpad_zoom_reset_btn.setText(f"{round(zoom * 100)}%")
+
+    def _on_scratchpad_zoom_label_clicked(self) -> None:
+        if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.scratchpad.fit_to_strokes()
+        else:
+            self.scratchpad.reset_view()
 
     def _sync_scratchpad_toolbar(self) -> None:
         is_eraser = self.scratchpad.tool == TOOL_ERASER
@@ -759,6 +859,21 @@ class FlashcardsWidget(QWidget):
             self.scratchpad_dots_btn.blockSignals(True)
             self.scratchpad_dots_btn.setChecked(self.scratchpad.show_dots)
             self.scratchpad_dots_btn.blockSignals(False)
+        expanded = self.scratchpad.is_expanded
+        self.scratchpad_container.setMinimumHeight(380 if expanded else 180)
+        if self.scratchpad_expand_btn.isChecked() != expanded:
+            self.scratchpad_expand_btn.blockSignals(True)
+            self.scratchpad_expand_btn.setChecked(expanded)
+            self.scratchpad_expand_btn.blockSignals(False)
+            self._update_scratchpad_expand_icon()
+            self.scratchpad_expand_btn.setToolTip(
+                i18n.tr(
+                    "flashcards.scratchpad.collapse_tooltip"
+                    if expanded
+                    else "flashcards.scratchpad.expand_tooltip"
+                )
+            )
+        self.scratchpad_zoom_reset_btn.setText(f"{round(self.scratchpad.zoom * 100)}%")
         self.scratchpad_undo_btn.setEnabled(self.scratchpad.can_undo)
         self.scratchpad_clear_btn.setEnabled(not self.scratchpad.is_empty)
 
@@ -818,6 +933,9 @@ class FlashcardsWidget(QWidget):
         self.scratchpad_toggle_btn.setIcon(icons.icon("pen", p.muted, size=13))
         self.scratchpad_pen_btn.setIcon(icons.icon("pen", p.text, size=13))
         self.scratchpad_eraser_btn.setIcon(icons.icon("eraser", p.text, size=13))
+        self.scratchpad_zoom_out_btn.setIcon(icons.icon("minus", p.muted, size=12))
+        self.scratchpad_zoom_in_btn.setIcon(icons.icon("plus", p.muted, size=12))
+        self._update_scratchpad_expand_icon()
         self.scratchpad_dots_btn.setIcon(icons.icon("grid", p.muted, size=13))
         self.scratchpad_undo_btn.setIcon(icons.icon("undo", p.muted, size=13))
         self.scratchpad_clear_btn.setIcon(icons.icon("trash", p.muted, size=13))
@@ -853,6 +971,8 @@ class FlashcardsWidget(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        if self.is_studying:
+            self._update_study_card_width()
         if not self.toast_frame.isHidden():
             self._position_toast()
 
@@ -1684,6 +1804,7 @@ class FlashcardsWidget(QWidget):
         self.scratchpad_toggle_btn.setEnabled(True)
         self.scratchpad_container.setVisible(self._scratchpad_enabled)
         self._card_filler.setVisible(not self._scratchpad_enabled)
+        self._update_study_card_width()
         self.edit_card_btn.setVisible(True)
         self.edit_card_btn.setEnabled(True)
         self.delete_card_btn.setEnabled(True)
@@ -1713,6 +1834,7 @@ class FlashcardsWidget(QWidget):
         self.scratchpad_toggle_btn.setEnabled(False)
         self.scratchpad_container.hide()
         self._card_filler.hide()
+        self._update_study_card_width()
         self.edit_card_btn.setVisible(False)
         self.edit_card_btn.setEnabled(False)
         self.delete_card_btn.setEnabled(False)
@@ -1804,6 +1926,8 @@ class FlashcardsWidget(QWidget):
             return
         self._answer_revealed = True
         self._render_study_card()
+        if self.back_face_label.isVisible():
+            self._study_card_scroll.ensureWidgetVisible(self.back_face_label, 0, 12)
 
     def rate_current_card(self, rating: Rating | int, *, now: datetime | None = None) -> None:
         if not self.is_studying or self._current_card is None or not self._answer_revealed:
@@ -1873,12 +1997,21 @@ class FlashcardsWidget(QWidget):
                 self.toggle_scratchpad()
                 event.accept()
                 return
-            if (
-                bool(mods & Qt.KeyboardModifier.ControlModifier)
-                and key == Qt.Key.Key_Z
-                and self._scratchpad_enabled
-            ):
-                if self.scratchpad.undo():
+            if bool(mods & Qt.KeyboardModifier.ControlModifier) and self._scratchpad_enabled:
+                if key == Qt.Key.Key_Z:
+                    if self.scratchpad.undo():
+                        event.accept()
+                        return
+                elif key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+                    self.scratchpad.zoom_in()
+                    event.accept()
+                    return
+                elif key == Qt.Key.Key_Minus:
+                    self.scratchpad.zoom_out()
+                    event.accept()
+                    return
+                elif key == Qt.Key.Key_0:
+                    self.scratchpad.reset_view()
                     event.accept()
                     return
             if not self._answer_revealed and key in (
@@ -1907,6 +2040,18 @@ class FlashcardsWidget(QWidget):
         self.scratchpad_toggle_btn.setToolTip(i18n.tr("flashcards.scratchpad.toggle_tooltip"))
         self.scratchpad_pen_btn.setToolTip(i18n.tr("flashcards.scratchpad.pen_tooltip"))
         self.scratchpad_eraser_btn.setToolTip(i18n.tr("flashcards.scratchpad.eraser_tooltip"))
+        self.scratchpad_zoom_out_btn.setToolTip(i18n.tr("flashcards.scratchpad.zoom_out_tooltip"))
+        self.scratchpad_zoom_reset_btn.setToolTip(
+            i18n.tr("flashcards.scratchpad.zoom_reset_tooltip")
+        )
+        self.scratchpad_zoom_in_btn.setToolTip(i18n.tr("flashcards.scratchpad.zoom_in_tooltip"))
+        self.scratchpad_expand_btn.setToolTip(
+            i18n.tr(
+                "flashcards.scratchpad.collapse_tooltip"
+                if self.scratchpad.is_expanded
+                else "flashcards.scratchpad.expand_tooltip"
+            )
+        )
         self.scratchpad_dots_btn.setToolTip(i18n.tr("flashcards.scratchpad.dots_tooltip"))
         self.scratchpad_undo_btn.setToolTip(i18n.tr("flashcards.scratchpad.undo_tooltip"))
         self.scratchpad_clear_btn.setToolTip(i18n.tr("flashcards.scratchpad.clear_tooltip"))

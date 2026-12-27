@@ -622,6 +622,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flashcards.scratchpad.color.ink": "Ink",
         "flashcards.scratchpad.color.accent": "Blue ink",
         "flashcards.scratchpad.color.warm": "Highlight ink",
+        "flashcards.scratchpad.zoom_out_tooltip": "Zoom out (Ctrl+-)",
+        "flashcards.scratchpad.zoom_in_tooltip": "Zoom in (Ctrl++)",
+        "flashcards.scratchpad.zoom_reset_tooltip": "Reset zoom (Ctrl+0) · Shift+Click to fit strokes",
+        "flashcards.scratchpad.expand_tooltip": "Expand writing area",
+        "flashcards.scratchpad.collapse_tooltip": "Restore compact writing area",
         # Graph view & connected knowledge
         "graph.title": "Graph",
         "graph.local_title": "Local Graph",
@@ -1289,6 +1294,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flashcards.scratchpad.color.ink": "Tinta",
         "flashcards.scratchpad.color.accent": "Tinta azul",
         "flashcards.scratchpad.color.warm": "Tinta destaque",
+        "flashcards.scratchpad.zoom_out_tooltip": "Diminuir zoom (Ctrl+-)",
+        "flashcards.scratchpad.zoom_in_tooltip": "Aumentar zoom (Ctrl++)",
+        "flashcards.scratchpad.zoom_reset_tooltip": "Redefinir zoom (Ctrl+0) · Shift+Clique para enquadrar traços",
+        "flashcards.scratchpad.expand_tooltip": "Expandir área de escrita",
+        "flashcards.scratchpad.collapse_tooltip": "Restaurar área de escrita compacta",
         # Grafo e conhecimento conectado
         "graph.title": "Grafo",
         "graph.local_title": "Grafo Local",
