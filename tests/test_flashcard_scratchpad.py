@@ -1156,6 +1156,83 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 widget.close()
                 widget.deleteLater()
 
+    def test_exit_to_decks_button_in_normal_and_expanded_modes(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes import i18n
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        prev_lang = i18n.get_language()
+        self.assertIn("flashcards.decks_tooltip", i18n.TRANSLATIONS[i18n.LANG_EN])
+        self.assertIn("flashcards.decks_tooltip", i18n.TRANSLATIONS[i18n.LANG_PT_BR])
+        self.assertEqual(
+            set(i18n.TRANSLATIONS[i18n.LANG_EN].keys()),
+            set(i18n.TRANSLATIONS[i18n.LANG_PT_BR].keys()),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(1440, 900)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("História")
+                c1 = widget.store.create_card(deck.id, front="Q1", back="A1")
+                widget.store.create_card(deck.id, front="Q2", back="A2")
+                widget.start_unified_study()
+                QApplication.processEvents()
+
+                # Modo normal: back_btn visível, expanded_back_btn oculto
+                self.assertTrue(widget.back_btn.isVisible())
+                self.assertFalse(widget.expanded_back_btn.isVisible())
+                self._draw_stroke(widget.scratchpad, y=40.0)
+                widget.back_btn.click()
+                QApplication.processEvents()
+                self.assertFalse(widget.is_studying)
+                self.assertTrue(widget.scratchpad.is_empty)
+
+                # Inicia novamente, avalia 1 card, entra em modo expandido e sai via expanded_back_btn
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+                widget.reveal_answer()
+                widget.rate_current_card(3)
+                QApplication.processEvents()
+                self.assertNotEqual(widget.current_card.id, c1.id)
+
+                widget.scratchpad_expand_btn.click()
+                QApplication.processEvents()
+                self.assertTrue(widget.is_scratchpad_expanded)
+                self.assertFalse(widget.study_header_bar.isVisible())
+                self.assertTrue(widget.expanded_back_btn.isVisible())
+                self._draw_stroke(widget.scratchpad, y=50.0)
+
+                # Retranslate en <-> pt_BR
+                i18n.set_language(i18n.LANG_EN)
+                widget.retranslate_ui()
+                self.assertEqual(widget.expanded_back_btn.text(), "Decks")
+                self.assertIn("decks", widget.expanded_back_btn.toolTip().lower())
+
+                i18n.set_language(i18n.LANG_PT_BR)
+                widget.retranslate_ui()
+                self.assertEqual(widget.expanded_back_btn.text(), "Baralhos")
+                self.assertIn("baralhos", widget.expanded_back_btn.toolTip().lower())
+
+                # 1 clique em expanded_back_btn sai da revisão, restaura cabeçalho e limpa rascunho
+                widget.expanded_back_btn.click()
+                QApplication.processEvents()
+                self.assertFalse(widget.is_studying)
+                self.assertFalse(widget.is_scratchpad_expanded)
+                self.assertTrue(widget.scratchpad.is_empty)
+                # Revisão anterior de c1 permanece salva no banco
+                refreshed_c1 = widget.store.get_card(c1.id)
+                self.assertTrue(refreshed_c1.repetitions > 0 or refreshed_c1.state != "new")
+            finally:
+                i18n.set_language(prev_lang)
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

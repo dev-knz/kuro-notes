@@ -368,7 +368,8 @@ class FlashcardsWidget(QWidget):
         self.back_btn.setObjectName("FlashcardsSecondaryBtn")
         self.back_btn.setIconSize(QSize(14, 14))
         self.back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.back_btn.setToolTip("Voltar para lista de baralhos  (Esc)")
+        self.back_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.back_btn.setToolTip(i18n.tr("flashcards.decks_tooltip"))
         self.back_btn.clicked.connect(self.show_decks)
 
         self.study_deck_label = QLabel("", self.study_header_bar)
@@ -396,6 +397,7 @@ class FlashcardsWidget(QWidget):
         self.delete_card_btn = QToolButton(self.study_header_bar)
         self.delete_card_btn.setIconSize(QSize(15, 15))
         self.delete_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.delete_card_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.delete_card_btn.setToolTip("Excluir card atual")
         self.delete_card_btn.clicked.connect(self.delete_current_card)
 
@@ -433,10 +435,20 @@ class FlashcardsWidget(QWidget):
         inner_layout.setContentsMargins(28, 22, 28, 24)
         inner_layout.setSpacing(12)
 
-        # Cabeçalho discreto do cartão (Baralho de origem [sessão unificada] + Tags à esquerda + botão Editar (E) à direita)
+        # Cabeçalho discreto do cartão (Voltar no modo expandido + Baralho + Tags à esquerda; Sketch + Editar à direita)
         card_hdr = QHBoxLayout()
         card_hdr.setContentsMargins(0, 0, 0, 0)
         card_hdr.setSpacing(8)
+
+        self.expanded_back_btn = QPushButton(i18n.tr("flashcards.decks"), card_inner)
+        self.expanded_back_btn.setObjectName("FlashcardsScratchToggleBtn")
+        self.expanded_back_btn.setIconSize(QSize(13, 13))
+        self.expanded_back_btn.setFixedHeight(26)
+        self.expanded_back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.expanded_back_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.expanded_back_btn.setToolTip(i18n.tr("flashcards.decks_tooltip"))
+        self.expanded_back_btn.clicked.connect(self.show_decks)
+        self.expanded_back_btn.hide()
 
         self.card_deck_badge = QLabel("", card_inner)
         self.card_deck_badge.setObjectName("FlashcardsDeckBadge")
@@ -469,6 +481,7 @@ class FlashcardsWidget(QWidget):
         self.edit_card_btn.setToolTip("Editar card atual  (E)")
         self.edit_card_btn.clicked.connect(self.prompt_edit_current_card)
 
+        card_hdr.addWidget(self.expanded_back_btn, 0, Qt.AlignmentFlag.AlignLeft)
         card_hdr.addWidget(self.card_deck_badge, 0, Qt.AlignmentFlag.AlignLeft)
         card_hdr.addWidget(self.card_tags_label, 0, Qt.AlignmentFlag.AlignLeft)
         card_hdr.addStretch(1)
@@ -879,6 +892,7 @@ class FlashcardsWidget(QWidget):
         )
         if expanded:
             self.study_header_bar.setVisible(False)
+            self.expanded_back_btn.setVisible(True)
             self._study_page_layout.setContentsMargins(6, 6, 6, 6)
             self._study_page_layout.setSpacing(6)
             self._card_inner_layout.setContentsMargins(16, 12, 16, 10)
@@ -891,6 +905,7 @@ class FlashcardsWidget(QWidget):
             self._study_center_row.setStretch(2, 0)
         elif has_active_card and self._scratchpad_enabled:
             self.study_header_bar.setVisible(True)
+            self.expanded_back_btn.setVisible(False)
             self._study_page_layout.setContentsMargins(28, 20, 28, 24)
             self._study_page_layout.setSpacing(16)
             self._card_inner_layout.setContentsMargins(28, 22, 28, 24)
@@ -905,6 +920,7 @@ class FlashcardsWidget(QWidget):
             self._study_center_row.setStretch(2, 1)
         else:
             self.study_header_bar.setVisible(True)
+            self.expanded_back_btn.setVisible(False)
             self._study_page_layout.setContentsMargins(28, 20, 28, 24)
             self._study_page_layout.setSpacing(16)
             self._card_inner_layout.setContentsMargins(28, 22, 28, 24)
@@ -1044,6 +1060,7 @@ class FlashcardsWidget(QWidget):
         self.new_deck_btn.setIcon(icons.icon("plus", p.muted))
         self.new_card_btn.setIcon(icons.icon("plus", p.input_bg))
         self.back_btn.setIcon(icons.icon("chevron_left", p.muted))
+        self.expanded_back_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
         self.edit_card_btn.setIcon(icons.icon("pencil", p.muted))
         self.delete_card_btn.setIcon(icons.icon("trash", p.muted))
         self.source_link_btn.setIcon(icons.icon("file", p.muted, size=13))
@@ -2295,6 +2312,9 @@ class FlashcardsWidget(QWidget):
             ]
         )
         self.back_btn.setText(i18n.tr("flashcards.decks"))
+        self.back_btn.setToolTip(i18n.tr("flashcards.decks_tooltip"))
+        self.expanded_back_btn.setText(i18n.tr("flashcards.decks"))
+        self.expanded_back_btn.setToolTip(i18n.tr("flashcards.decks_tooltip"))
         self.edit_card_btn.setText(i18n.tr("flashcards.edit"))
         self.front_face_label.setText(i18n.tr("flashcards.front"))
         self.back_face_label.setText(i18n.tr("flashcards.back"))
