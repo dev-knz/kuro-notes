@@ -2835,17 +2835,12 @@ QGraphicsView#GraphCanvas {{
 }}
 QFrame#GraphControlBar {{
     background: transparent;
-    border: none;
+    border-bottom: 1px solid {p.border};
 }}
-QFrame#GraphControlPill {{
-    background: {'#243B5C' if is_blue else ('#1A1D24' if is_dark else '#F2F0EA')};
+QFrame#GraphFilterPopover {{
+    background: {'#243B5C' if is_blue else ('#20242D' if is_dark else '#FAF9F5')};
     border: 1px solid {p.border};
-    border-radius: 10px;
-}}
-QFrame#GraphSegGroup {{
-    background: {'#1D314D' if is_blue else ('#14171D' if is_dark else '#E7E4DC')};
-    border: 1px solid {p.border};
-    border-radius: 7px;
+    border-radius: 8px;
 }}
 QFrame#GraphPreviewHeader {{
     background: {'#243B5C' if is_blue else ('#1A1D24' if is_dark else '#F2F0EA')};
@@ -2864,72 +2859,95 @@ QLabel#GraphEmptyLabel {{
     font-size: 12px;
     background: transparent;
 }}
-QPushButton#GraphSegBtn {{
+QLabel#GraphIsolatedHint {{
+    color: {'rgba(196, 214, 236, 0.58)' if is_blue else ('rgba(170, 179, 194, 0.52)' if is_dark else 'rgba(90, 92, 96, 0.58)')};
+    font-size: 11.5px;
+    background: transparent;
+}}
+QPushButton#GraphModeTab {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0px;
+    padding: 5px 4px 4px 4px;
+    min-width: 0px;
+    font-size: 12px;
+    font-weight: 500;
+    outline: none;
+}}
+QPushButton#GraphModeTab:hover {{
+    color: {p.text_strong};
+}}
+QPushButton#GraphModeTab:checked {{
+    color: {p.text_strong};
+    font-weight: 600;
+    border-bottom: 2px solid {p.accent};
+}}
+QPushButton#GraphDepthBtn {{
     background: transparent;
     color: {p.muted};
     border: none;
     border-radius: 5px;
-    padding: 3px 9px;
+    padding: 2px 4px;
     min-width: 0px;
     font-size: 11px;
     font-weight: 500;
+    outline: none;
 }}
-QPushButton#GraphSegBtn:hover {{
-    color: {p.text_strong};
-}}
-QPushButton#GraphSegBtn:checked {{
-    background: {'#385A8A' if is_blue else ('#2C313D' if is_dark else '#FFFFFF')};
-    color: {p.text_strong};
-    font-weight: 600;
-}}
-QPushButton#GraphDepthBtn,
-QPushButton#GraphToggleBtn,
-QPushButton#GraphActionBtn {{
-    background: transparent;
-    color: {p.muted};
-    border: 1px solid {p.border};
-    border-radius: 6px;
-    padding: 3px 8px;
-    min-width: 0px;
-    font-size: 11px;
-    font-weight: 500;
-}}
-QPushButton#GraphDepthBtn {{
-    padding: 3px 4px;
-}}
-QPushButton#GraphDepthBtn:hover,
-QPushButton#GraphToggleBtn:hover,
-QPushButton#GraphActionBtn:hover {{
+QPushButton#GraphDepthBtn:hover {{
     background: {p.hover};
     color: {p.text_strong};
 }}
-QPushButton#GraphDepthBtn:checked,
-QPushButton#GraphToggleBtn:checked {{
-    background: {'#385A8A' if is_blue else ('#2C313D' if is_dark else '#E4E1D7')};
-    border-color: {p.accent};
+QPushButton#GraphDepthBtn:checked {{
+    background: {'rgba(116, 176, 234, 0.24)' if is_blue else ('rgba(123, 152, 186, 0.22)' if is_dark else 'rgba(43, 91, 132, 0.13)')};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
+QPushButton#GraphPopoverToggle {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 5px;
+    padding: 4px 8px;
+    min-width: 128px;
+    text-align: left;
+    font-size: 11.5px;
+    font-weight: 500;
+    outline: none;
+}}
+QPushButton#GraphPopoverToggle:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+}}
+QPushButton#GraphPopoverToggle:checked {{
+    background: {'rgba(116, 176, 234, 0.22)' if is_blue else ('rgba(123, 152, 186, 0.20)' if is_dark else 'rgba(43, 91, 132, 0.12)')};
     color: {p.text_strong};
     font-weight: 600;
 }}
 QLineEdit#GraphFilterInput {{
-    background: {p.input_bg};
+    background: transparent;
     color: {p.text};
-    border: 1px solid {p.border};
-    border-radius: 6px;
-    padding: 3px 8px;
+    border: none;
+    border-bottom: 1px solid {p.border};
+    border-radius: 0px;
+    padding: 3px 4px;
     font-size: 11.5px;
 }}
 QLineEdit#GraphFilterInput:focus {{
-    border-color: {p.accent};
+    border-bottom: 1px solid {p.accent};
 }}
+QToolButton#GraphGhostIconBtn,
 QToolButton#GraphIconBtn {{
     background: transparent;
-    border: 1px solid transparent;
-    border-radius: 4px;
+    border: none;
+    border-radius: 5px;
     padding: 2px;
+    outline: none;
 }}
+QToolButton#GraphGhostIconBtn:hover,
 QToolButton#GraphIconBtn:hover {{
     background: {p.hover};
-    border-color: {p.border};
 }}
 QWidget#BacklinksPanel,
 QScrollArea#BacklinksScroll,

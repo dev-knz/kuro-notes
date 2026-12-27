@@ -98,28 +98,50 @@ class TestGraphView(unittest.TestCase):
                 self.assertEqual(opened, ["B.md"])
                 self.assertEqual(ghosts, [("unresolved:fantasma", "Fantasma")])
 
-                # 3 temas sem conflito (Slate Blue distinto do Dark)
+                # 3 temas sem conflito (Slate Blue distinto do Dark; controles flat/ghost)
                 qss_blue = stylesheet(PALETTES[BLUE])
                 qss_dark = stylesheet(PALETTES[DARK])
                 qss_light = stylesheet(PALETTES[LIGHT])
-                self.assertIn("GraphControlBar", qss_blue)
+                self.assertIn("QPushButton#GraphModeTab", qss_blue)
+                self.assertIn("QFrame#GraphFilterPopover", qss_blue)
                 self.assertIn("#243B5C", qss_blue)
-                self.assertIn("#1A1D24", qss_dark)
-                self.assertIn("#F2F0EA", qss_light)
+                self.assertIn("#20242D", qss_dark)
+                self.assertIn("#FAF9F5", qss_light)
 
                 for theme_key in (LIGHT, DARK, BLUE):
                     view.apply_theme(PALETTES[theme_key])
 
-                # Retranslate en / pt_BR
+                # Popover de filtros contém Depth, Orphans, Unresolved e Pin
+                view.show()
+                view._toggle_filters_popover()
+                self.assertTrue(view._filters_popover.isVisible())
+                self.assertIs(view._orphans_btn.parentWidget(), view._filters_popover)
+                self.assertIs(view._unresolved_btn.parentWidget(), view._filters_popover)
+                self.assertIs(view._lock_btn.parentWidget(), view._filters_popover)
+                self.assertIs(view._depth_wrap.parentWidget(), view._filters_popover)
+                view._toggle_filters_popover()
+                self.assertFalse(view._filters_popover.isVisible())
+
+                # Nó isolado em Local Graph exibe dica discreta
+                view.set_center_node("Orfa.md")
+                self.assertFalse(view._isolated_hint_label.isHidden())
+                view.set_center_node("A.md")
+                self.assertTrue(view._isolated_hint_label.isHidden())
+
+                # Retranslate en / pt_BR (Fit agora é ícone discreto com tooltip)
                 i18n.set_language("en")
                 view.retranslate_ui()
-                self.assertEqual(view._fit_btn.text(), "Fit")
+                self.assertEqual(view._fit_btn.text(), "")
+                self.assertIn("Fit", view._fit_btn.toolTip())
                 self.assertEqual(view._orphans_btn.text(), "Orphans")
+                self.assertIn("No links yet", view._isolated_hint_label.text())
 
                 i18n.set_language("pt_BR")
                 view.retranslate_ui()
-                self.assertEqual(view._fit_btn.text(), "Ajustar")
+                self.assertEqual(view._fit_btn.text(), "")
+                self.assertIn("Ajustar", view._fit_btn.toolTip())
                 self.assertEqual(view._orphans_btn.text(), "Órfãos")
+                self.assertIn("Sem conexões ainda", view._isolated_hint_label.text())
 
                 # Modo preview compacto
                 mini = GraphView(preview=True)
