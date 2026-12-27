@@ -2286,7 +2286,7 @@ class MainWindow(QMainWindow):
             if (target_pane.current is not None and not is_graph_tab_path(target_pane.current))
             else self.folder
         )
-        allowed_suffixes = {storage.NOTE_SUFFIX, storage.PDF_SUFFIX, storage.DRAWING_SUFFIX}
+        allowed_suffixes = {storage.NOTE_SUFFIX, storage.PDF_SUFFIX, storage.DRAW_SUFFIX}
         candidates: list[Path] = []
         for root in (base_dir, self.folder):
             resolved = resolve_portable_path(href, base_dir=root)
@@ -2296,7 +2296,7 @@ class MainWindow(QMainWindow):
             if c not in candidates:
                 candidates.append(c)
             if not c.suffix:
-                for suf in (storage.NOTE_SUFFIX, storage.PDF_SUFFIX, storage.DRAWING_SUFFIX):
+                for suf in (storage.NOTE_SUFFIX, storage.PDF_SUFFIX, storage.DRAW_SUFFIX):
                     with_suf = c.with_suffix(suf)
                     if with_suf not in candidates:
                         candidates.append(with_suf)
@@ -2338,13 +2338,17 @@ class MainWindow(QMainWindow):
         href_suffix = PureWindowsPath(clean_href).suffix.lower()
         if href_suffix and href_suffix != storage.NOTE_SUFFIX:
             missing_name = PureWindowsPath(clean_href).name or clean_href
-            self._modal_overlay.open_notice(
-                i18n.tr("dialog.missing_file.title"),
-                i18n.tr("dialog.missing_file.body", name=missing_name),
+            QTimer.singleShot(
+                0,
+                lambda: self._modal_overlay.open_notice(
+                    i18n.tr("dialog.missing_file.title"),
+                    i18n.tr("dialog.missing_file.body", name=missing_name),
+                    on_close=pane.focus_surface,
+                ),
             )
             return
 
-        # Se a nota referenciada não existir, oferece criá-la
+        # Se a nota referenciada não existir, oferece criá-la no ModalOverlay temático (não-bloqueante)
         base_dir = (
             pane.current.parent
             if (pane.current is not None and not is_graph_tab_path(pane.current))
@@ -2356,34 +2360,35 @@ class MainWindow(QMainWindow):
         except storage.NoteError:
             return
 
-        box = QMessageBox(self)
-        box.setWindowTitle(i18n.tr("dialog.missing_note.title"))
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setText(i18n.tr("dialog.missing_note.body", name=clean_name))
-        create_btn = box.addButton(
-            i18n.tr("dialog.missing_note.create"), QMessageBox.ButtonRole.AcceptRole
-        )
-        box.addButton(i18n.tr("dialog.cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(create_btn)
-        box.exec()
-        if box.clickedButton() is not create_btn:
-            return
-
         def _create_linked() -> None:
+            if not self.folder:
+                return
             try:
                 new_path = storage.create_note(base_dir, clean_name)
             except (storage.NoteError, OSError) as exc:
-                QMessageBox.warning(
-                    self, __app_name__, i18n.tr("dialog.err.create_note", error=exc)
+                self._modal_overlay.open_notice(
+                    __app_name__,
+                    i18n.tr("dialog.err.create_note", error=exc),
+                    on_close=pane.focus_surface,
                 )
                 return
+            self.link_index.update_file(new_path, content="")
             self.sidebar.set_notes(
                 storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
                 new_path,
             )
             self._load(new_path, focus=True, pane=pane)
 
-        self._flush_then(_create_linked)
+        QTimer.singleShot(
+            0,
+            lambda: self._modal_overlay.open_confirm(
+                i18n.tr("dialog.missing_note.title"),
+                i18n.tr("dialog.missing_note.body", name=clean_name),
+                confirm_label=i18n.tr("dialog.missing_note.create"),
+                on_confirm=lambda: self._flush_then(_create_linked),
+                on_cancel=pane.focus_surface,
+            ),
+        )
 
     # ------------------------------------------------------------------ #
     # Pasta e monitoramento de arquivos                                  #

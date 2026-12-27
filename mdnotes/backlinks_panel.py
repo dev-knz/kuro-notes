@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -29,6 +29,7 @@ def _clear_layout(layout: QLayout) -> None:
             continue
         w = item.widget()
         if w is not None:
+            w.hide()
             w.deleteLater()
         sub = item.layout()
         if sub is not None:
@@ -48,13 +49,19 @@ class BacklinksPanel(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("BacklinksPanel")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.setMinimumWidth(0)
         self._palette: Palette = PALETTES[LIGHT]
         self._node_id: str | None = None
         self._index: LinkIndex | None = None
+        self._last_render_key: tuple[str | None, int] | None = None
 
         self._build_ui()
         self.apply_theme(self._palette)
         self.retranslate_ui()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, 0)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -67,9 +74,12 @@ class BacklinksPanel(QWidget):
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self._scroll.setMinimumWidth(0)
 
         self._body = QWidget(self._scroll)
         self._body.setObjectName("BacklinksBody")
+        self._body.setMinimumWidth(0)
         self._body_lay = QVBoxLayout(self._body)
         self._body_lay.setContentsMargins(10, 8, 10, 10)
         self._body_lay.setSpacing(10)
@@ -143,7 +153,11 @@ class BacklinksPanel(QWidget):
     # Atualização de dados                                               #
     # ------------------------------------------------------------------ #
 
-    def set_document(self, node_id: str | None, index: LinkIndex | None) -> None:
+    def set_document(self, node_id: str | None, index: LinkIndex | None, *, force: bool = False) -> None:
+        key = (node_id, index.version if index is not None else -1)
+        if not force and key == self._last_render_key:
+            return
+        self._last_render_key = key
         self._node_id = node_id
         self._index = index
         self._rebuild()
@@ -160,8 +174,7 @@ class BacklinksPanel(QWidget):
         self._outgoing_section.setVisible(has_doc)
 
         if not has_doc or self._index is None or not self._node_id:
-            self.mini_graph.set_index(self._index)
-            self.mini_graph.set_center_node(None, force=True)
+            self.mini_graph.set_index_and_center(self._index, None, force=True)
             return
 
         tags = self._index.tags_for(self._node_id)
@@ -173,8 +186,7 @@ class BacklinksPanel(QWidget):
         self._populate_backlinks(backlinks)
         self._populate_outgoing(outgoing)
 
-        self.mini_graph.set_index(self._index)
-        self.mini_graph.set_center_node(self._node_id, force=True)
+        self.mini_graph.set_index_and_center(self._index, self._node_id, force=True)
 
     def _update_section_headers(self, n_tags: int, n_bl: int, n_out: int) -> None:
         self._tags_header.setText(f"{i18n.tr('connections.section.tags')} ({n_tags})")
@@ -200,7 +212,9 @@ class BacklinksPanel(QWidget):
             btn.setObjectName("ConnectionsTagPill")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-            btn.clicked.connect(lambda _c=False, t=tag: self.tagClicked.emit(t))
+            btn.clicked.connect(
+                lambda _c=False, t=tag: QTimer.singleShot(0, lambda tag_val=t: self.tagClicked.emit(tag_val))
+            )
             assert row_lay is not None
             row_lay.addWidget(btn)
             if idx % 3 == 2 or idx == len(tags) - 1:
@@ -216,6 +230,8 @@ class BacklinksPanel(QWidget):
         for entry in backlinks:
             card = QFrame(self._backlinks_section)
             card.setObjectName("ConnectionsItemCard")
+            card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            card.setMinimumWidth(0)
             c_lay = QVBoxLayout(card)
             c_lay.setContentsMargins(7, 5, 6, 5)
             c_lay.setSpacing(2)
@@ -227,8 +243,13 @@ class BacklinksPanel(QWidget):
             title_btn = QPushButton(entry.source_title, card)
             title_btn.setObjectName("ConnectionsLinkBtn")
             title_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            title_btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            title_btn.setMinimumWidth(0)
+            title_btn.setToolTip(entry.source_title)
             title_btn.clicked.connect(
-                lambda _c=False, nid=entry.source_id: self.nodeOpenRequested.emit(nid)
+                lambda _c=False, nid=entry.source_id: QTimer.singleShot(
+                    0, lambda target=nid: self.nodeOpenRequested.emit(target)
+                )
             )
             top.addWidget(title_btn, 1)
 
@@ -239,7 +260,9 @@ class BacklinksPanel(QWidget):
             side_btn.setIcon(icons.icon("split_horizontal", self._palette.muted, 12))
             side_btn.setToolTip(i18n.tr("connections.open_side_tooltip"))
             side_btn.clicked.connect(
-                lambda _c=False, nid=entry.source_id: self.nodeOpenToSideRequested.emit(nid)
+                lambda _c=False, nid=entry.source_id: QTimer.singleShot(
+                    0, lambda target=nid: self.nodeOpenToSideRequested.emit(target)
+                )
             )
             top.addWidget(side_btn)
             c_lay.addLayout(top)
@@ -248,6 +271,7 @@ class BacklinksPanel(QWidget):
                 snip = QLabel(entry.snippet, card)
                 snip.setObjectName("ConnectionsSnippetLabel")
                 snip.setWordWrap(True)
+                snip.setMinimumWidth(0)
                 c_lay.addWidget(snip)
 
             self._backlinks_list.addWidget(card)
@@ -267,6 +291,8 @@ class BacklinksPanel(QWidget):
 
             row = QFrame(self._outgoing_section)
             row.setObjectName("ConnectionsItemCard")
+            row.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            row.setMinimumWidth(0)
             r_lay = QHBoxLayout(row)
             r_lay.setContentsMargins(7, 4, 6, 4)
             r_lay.setSpacing(4)
@@ -275,15 +301,20 @@ class BacklinksPanel(QWidget):
             btn = QPushButton(label, row)
             btn.setObjectName("ConnectionsLinkBtn")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            btn.setMinimumWidth(0)
+            btn.setToolTip(label)
             if entry.resolved:
                 btn.clicked.connect(
-                    lambda _c=False, nid=entry.target_id: self.nodeOpenRequested.emit(nid)
+                    lambda _c=False, nid=entry.target_id: QTimer.singleShot(
+                        0, lambda target=nid: self.nodeOpenRequested.emit(target)
+                    )
                 )
             else:
                 btn.setProperty("unresolved", True)
                 btn.clicked.connect(
-                    lambda _c=False, nid=entry.target_id, title=entry.target_title: self.ghostCreateRequested.emit(
-                        nid, title
+                    lambda _c=False, nid=entry.target_id, title=entry.target_title: QTimer.singleShot(
+                        0, lambda t_id=nid, t_title=title: self.ghostCreateRequested.emit(t_id, t_title)
                     )
                 )
             r_lay.addWidget(btn, 1)
@@ -300,7 +331,9 @@ class BacklinksPanel(QWidget):
                 side_btn.setIcon(icons.icon("split_horizontal", self._palette.muted, 12))
                 side_btn.setToolTip(i18n.tr("connections.open_side_tooltip"))
                 side_btn.clicked.connect(
-                    lambda _c=False, nid=entry.target_id: self.nodeOpenToSideRequested.emit(nid)
+                    lambda _c=False, nid=entry.target_id: QTimer.singleShot(
+                        0, lambda target=nid: self.nodeOpenToSideRequested.emit(target)
+                    )
                 )
                 r_lay.addWidget(side_btn)
 
@@ -313,9 +346,11 @@ class BacklinksPanel(QWidget):
     def apply_theme(self, palette: Palette) -> None:
         self._palette = palette
         self.mini_graph.apply_theme(palette)
+        self._last_render_key = None
         self._rebuild()
 
     def retranslate_ui(self) -> None:
         self._empty_doc_label.setText(i18n.tr("connections.empty.no_note"))
         self.mini_graph.retranslate_ui()
+        self._last_render_key = None
         self._rebuild()

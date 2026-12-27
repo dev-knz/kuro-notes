@@ -356,8 +356,13 @@ class LinkIndex:
         self._backlinks: dict[str, list[BacklinkEntry]] = {}
         self._unresolved_titles: dict[str, str] = {}
         self._tag_to_nodes: dict[str, list[str]] = {}
+        self._version: int = 0
         if self._root is not None:
             self.refresh()
+
+    @property
+    def version(self) -> int:
+        return self._version
 
     @property
     def root(self) -> Path | None:
@@ -646,6 +651,7 @@ class LinkIndex:
         self._outgoing = outgoing
         self._backlinks = backlinks
         self._unresolved_titles = unresolved_titles
+        self._version += 1
 
     # ------------------------------------------------------------------ #
     # API de consulta                                                    #

@@ -212,6 +212,82 @@ class TestGraphAndBacklinksIntegration(unittest.TestCase):
         finally:
             i18n.set_language(prev_lang)
 
+    def test_right_sidebar_tab_stability_and_themed_missing_note_modal(self) -> None:
+        from mdnotes.right_sidebar import TOOL_CALCULATOR, TOOL_TASKS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            vault = base / "vault"
+            cfg = base / "cfg"
+            vault.mkdir()
+            cfg.mkdir()
+
+            import pymupdf
+
+            long_pdf = (vault / "93_-Resolucao_Extremamente_Longa_Para_Testar_Largura_Da_Sidebar.pdf").resolve()
+            doc = pymupdf.open()
+            doc.new_page()
+            doc.save(str(long_pdf))
+            doc.close()
+            a_path = (vault / "NotaA.md").resolve()
+            b_path = (vault / "NotaB.md").resolve()
+            a_path.write_text(
+                f"[[{long_pdf.name}]] [[NotaInexistente]] [[Ausente.pdf]]\n",
+                encoding="utf-8",
+            )
+            b_path.write_text("Link para [[NotaA]]\n", encoding="utf-8")
+
+            win = self._make_window(vault, cfg)
+            win.show()
+            try:
+                win.open_note(a_path)
+                win._set_right_sidebar_visible(True)
+                self._app.processEvents()
+                baseline_sizes = list(win.splitter.sizes())
+
+                # Troca rápida entre todas as 4 abas não deve distorcer largura/splitter
+                for tool in (TOOL_POMODORO, TOOL_TASKS, TOOL_CALCULATOR, TOOL_CONNECTIONS, TOOL_POMODORO, TOOL_CONNECTIONS):
+                    win.right_sidebar.set_active_tool(tool)
+                    self._app.processEvents()
+                    cur_sizes = list(win.splitter.sizes())
+                    self.assertLessEqual(abs(cur_sizes[2] - baseline_sizes[2]), 4)
+
+                # Troca de notas com BacklinksPanel aberto sem erro
+                win.open_note(b_path)
+                self._app.processEvents()
+                self.assertEqual(win.right_sidebar.backlinks_panel.mini_graph.center_node_id, "NotaB.md")
+                win.open_note(a_path)
+                self._app.processEvents()
+                self.assertEqual(win.right_sidebar.backlinks_panel.mini_graph.center_node_id, "NotaA.md")
+
+                # Clicar em PDF existente resolve e abre sem oferecer criar nota
+                resolved_pdf = win._resolve_note_link(long_pdf.name, pane=win.left_pane)
+                self.assertEqual(resolved_pdf.resolve(), long_pdf)
+
+                # Clicar em PDF inexistente exibe ModalOverlay de aviso (sem criar .md)
+                win._on_note_link_clicked(win.left_pane, "Ausente.pdf")
+                self._app.processEvents()
+                self.assertTrue(win._modal_overlay.isVisible())
+                self.assertFalse(win._modal_overlay.confirm_cancel_btn.isVisible())
+                self.assertIn("Ausente.pdf", win._modal_overlay.confirm_message_label.text())
+                win._modal_overlay.confirm_ok_btn.click()
+                self._app.processEvents()
+                self.assertFalse((vault / "Ausente.md").exists())
+
+                # Clicar em nota .md inexistente abre ModalOverlay temático de confirmação (não QMessageBox)
+                win._on_note_link_clicked(win.left_pane, "NotaInexistente")
+                self._app.processEvents()
+                self.assertTrue(win._modal_overlay.isVisible())
+                self.assertTrue(win._modal_overlay.confirm_cancel_btn.isVisible())
+                self.assertIn("NotaInexistente", win._modal_overlay.confirm_message_label.text())
+                win._modal_overlay.confirm_ok_btn.click()
+                self._app.processEvents()
+                self.assertTrue((vault / "NotaInexistente.md").exists())
+                self.assertEqual(win.left_pane.current.resolve(), (vault / "NotaInexistente.md").resolve())
+            finally:
+                win.close()
+                win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from typing import Callable
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -324,7 +325,9 @@ class _NodeItem(QGraphicsItem):
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             if event.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
-                self._callbacks["on_open"](self.node)
+                node = self.node
+                cb = self._callbacks["on_open"]
+                QTimer.singleShot(0, lambda: cb(node))
                 event.accept()
                 return
             self._dragging = True
@@ -339,7 +342,9 @@ class _NodeItem(QGraphicsItem):
 
     def mouseDoubleClickEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._callbacks["on_open"](self.node)
+            node = self.node
+            cb = self._callbacks["on_open"]
+            QTimer.singleShot(0, lambda: cb(node))
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
@@ -375,7 +380,15 @@ class _GraphCanvas(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.setMinimumSize(0, 0)
         self._zoom = 1.0
+
+    def sizeHint(self) -> QSize:
+        return QSize(220, 220)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, 0)
 
     @property
     def zoom_level(self) -> float:
@@ -426,6 +439,8 @@ class GraphView(QWidget):
     def __init__(self, preview: bool = False, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("GraphViewPreview" if preview else "GraphView")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.setMinimumWidth(0)
         self._preview = bool(preview)
         self._palette: Palette = PALETTES[LIGHT]
         self._colors = _GraphColors(self._palette)
@@ -639,6 +654,18 @@ class GraphView(QWidget):
 
     def set_index(self, index: LinkIndex | None) -> None:
         self._index = index
+        self.refresh(recompute_layout=True)
+
+    def set_index_and_center(
+        self,
+        index: LinkIndex | None,
+        center_id: str | None,
+        *,
+        force: bool = False,
+    ) -> None:
+        self._index = index
+        if not self._locked or force:
+            self._center_id = center_id
         self.refresh(recompute_layout=True)
 
     def set_mode(self, mode: str) -> None:
