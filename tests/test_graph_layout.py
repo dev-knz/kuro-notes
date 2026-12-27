@@ -82,6 +82,30 @@ class TestGraphLayout(unittest.TestCase):
             self.assertTrue(math.isfinite(x) and math.isfinite(y))
         self.assertLess(elapsed, 3.0, f"Layout de 200 nós levou {elapsed:.2f}s (limite 3.0s)")
 
+    def test_forty_orphans_wide_spread_and_no_severe_label_overlap(self) -> None:
+        nodes = [f"orphan_{i:02d}.md" for i in range(40)]
+        pos = compute_layout(nodes, [])
+        self.assertEqual(len(pos), 40)
+
+        xs = [x for x, _ in pos.values()]
+        ys = [y for _, y in pos.values()]
+        span_x = max(xs) - min(xs)
+        span_y = max(ys) - min(ys)
+        # Deve aproveitar a largura horizontal (formato paisagem) e ter folga ampla
+        self.assertGreater(span_x, 520.0)
+        self.assertGreater(span_x, span_y * 1.15)
+
+        # Nenhum par de órfãos deve ter sobreposição severa de rótulo (caixa < 95x34)
+        coords = list(pos.values())
+        severe_overlaps = 0
+        for i in range(len(coords)):
+            x1, y1 = coords[i]
+            for j in range(i + 1, len(coords)):
+                x2, y2 = coords[j]
+                if abs(x2 - x1) < 95.0 and abs(y2 - y1) < 34.0:
+                    severe_overlaps += 1
+        self.assertEqual(severe_overlaps, 0, f"Detectadas {severe_overlaps} sobreposições severas de rótulo")
+
 
 if __name__ == "__main__":
     unittest.main()

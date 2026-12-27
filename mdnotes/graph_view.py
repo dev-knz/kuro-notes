@@ -66,11 +66,11 @@ def _graph_label_font(pixel_size: int = 11) -> QFont:
     return font
 
 
-def _truncate_label(text: str, max_len: int = 24) -> str:
+def _truncate_label(text: str, max_len: int = 20) -> str:
     clean = (text or "").strip()
     if len(clean) <= max_len:
         return clean
-    return clean[: max_len - 1].rstrip() + "…"
+    return clean[: max_len - 3].rstrip() + "..."
 
 
 class _GraphColors:
@@ -178,7 +178,8 @@ class _NodeItem(QGraphicsItem):
         self._dimmed = False
         self._dragging = False
         self._zoom_level = 1.0
-        self._label_text = _truncate_label(node.title, 24)
+        self._label_text = _truncate_label(node.title, 20)
+        self._full_label = (node.title or "").strip()
         self._font = _graph_label_font(11)
 
         self.setAcceptHoverEvents(True)
@@ -188,7 +189,7 @@ class _NodeItem(QGraphicsItem):
         )
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setZValue(4.0 if is_center else 2.0)
-        self.setToolTip(node.title)
+        self.setToolTip(self._full_label)
 
     def set_colors(self, colors: _GraphColors) -> None:
         self._colors = colors
@@ -205,13 +206,13 @@ class _NodeItem(QGraphicsItem):
         self._hovered = hovered
         self._neighbor = neighbor
         self._dimmed = dimmed
-        self.setZValue(6.0 if hovered else (4.5 if self.is_center else (3.0 if neighbor else 2.0)))
+        self.setZValue(10.0 if hovered else (4.5 if self.is_center else (3.0 if neighbor else 2.0)))
         self.update()
 
     def boundingRect(self) -> QRectF:
         r = self._radius + 4.0
-        # Inclui espaço abaixo para o rótulo
-        return QRectF(-max(r, 82.0), -r, max(r, 82.0) * 2.0, r * 2.0 + 22.0)
+        half_w = 120.0 if self._hovered else 82.0
+        return QRectF(-max(r, half_w), -r, max(r, half_w) * 2.0, r * 2.0 + 22.0)
 
     def shape(self) -> QPainterPath:
         path = QPainterPath()
@@ -290,12 +291,16 @@ class _NodeItem(QGraphicsItem):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(QPointF(0.0, 0.0), r + 3.5, r + 3.5)
 
-        # Rótulo com fade suave em zoom muito afastado
-        show_label = self._hovered or self.is_center or self._neighbor or self._zoom_level >= 0.42
+        # Rótulo com fade suave em zoom afastado; exibe nome completo no hover
+        show_label = self._hovered or self.is_center or self._neighbor or self._zoom_level >= 0.40
         if show_label:
             label_alpha = 1.0
-            if not (self._hovered or self.is_center or self._neighbor) and self._zoom_level < 0.65:
-                label_alpha = max(0.0, min(1.0, (self._zoom_level - 0.42) / 0.23))
+            if not (self._hovered or self.is_center or self._neighbor):
+                if self._zoom_level < 0.78:
+                    t_fade = max(0.0, min(1.0, (self._zoom_level - 0.40) / 0.38))
+                    label_alpha = 0.28 + 0.56 * t_fade
+                else:
+                    label_alpha = 0.86
             if label_alpha > 0.05:
                 col = QColor(
                     self._colors.label
@@ -305,11 +310,13 @@ class _NodeItem(QGraphicsItem):
                 col.setAlphaF(col.alphaF() * label_alpha)
                 painter.setPen(col)
                 painter.setFont(self._font)
-                label_rect = QRectF(-80.0, r + 4.0, 160.0, 16.0)
+                shown_text = self._full_label if self._hovered else self._label_text
+                half_w = 116.0 if self._hovered else 78.0
+                label_rect = QRectF(-half_w, r + 4.0, half_w * 2.0, 16.0)
                 painter.drawText(
                     label_rect,
                     Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-                    self._label_text,
+                    shown_text,
                 )
 
         painter.restore()
@@ -516,28 +523,47 @@ class GraphView(QWidget):
         else:
             self._toolbar = QFrame(self)
             self._toolbar.setObjectName("GraphControlBar")
-            t_lay = QHBoxLayout(self._toolbar)
-            t_lay.setContentsMargins(10, 6, 10, 6)
+            outer_lay = QHBoxLayout(self._toolbar)
+            outer_lay.setContentsMargins(10, 8, 10, 6)
+            outer_lay.setSpacing(0)
+            outer_lay.addStretch(1)
+
+            self._toolbar_pill = QFrame(self._toolbar)
+            self._toolbar_pill.setObjectName("GraphControlPill")
+            self._toolbar_pill.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+            t_lay = QHBoxLayout(self._toolbar_pill)
+            t_lay.setContentsMargins(6, 4, 6, 4)
             t_lay.setSpacing(6)
 
-            # Alternador Local / Global
-            self._local_btn = QPushButton(self._toolbar)
+            # Segmented control Local / Global
+            self._seg_group = QFrame(self._toolbar_pill)
+            self._seg_group.setObjectName("GraphSegGroup")
+            seg_lay = QHBoxLayout(self._seg_group)
+            seg_lay.setContentsMargins(2, 2, 2, 2)
+            seg_lay.setSpacing(2)
+
+            self._local_btn = QPushButton(self._seg_group)
             self._local_btn.setObjectName("GraphSegBtn")
             self._local_btn.setCheckable(True)
             self._local_btn.setChecked(True)
+            self._local_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self._local_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._local_btn.clicked.connect(lambda: self.set_mode(MODE_LOCAL))
-            t_lay.addWidget(self._local_btn)
+            seg_lay.addWidget(self._local_btn)
 
-            self._global_btn = QPushButton(self._toolbar)
+            self._global_btn = QPushButton(self._seg_group)
             self._global_btn.setObjectName("GraphSegBtn")
             self._global_btn.setCheckable(True)
+            self._global_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self._global_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._global_btn.clicked.connect(lambda: self.set_mode(MODE_GLOBAL))
-            t_lay.addWidget(self._global_btn)
+            seg_lay.addWidget(self._global_btn)
+            t_lay.addWidget(self._seg_group)
 
             # Profundidade 1 · 2 · 3 (apenas no modo Local)
-            self._depth_wrap = QWidget(self._toolbar)
+            self._depth_wrap = QWidget(self._toolbar_pill)
             d_lay = QHBoxLayout(self._depth_wrap)
-            d_lay.setContentsMargins(4, 0, 2, 0)
+            d_lay.setContentsMargins(2, 0, 2, 0)
             d_lay.setSpacing(2)
             self._depth_label = QLabel(self._depth_wrap)
             self._depth_label.setObjectName("GraphBarLabel")
@@ -549,46 +575,58 @@ class GraphView(QWidget):
                 btn.setObjectName("GraphDepthBtn")
                 btn.setCheckable(True)
                 btn.setChecked(d == 1)
-                btn.setFixedWidth(24)
+                btn.setFixedWidth(22)
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn.clicked.connect(lambda _c=False, depth=d: self.set_depth(depth))
                 d_lay.addWidget(btn)
                 self._depth_btns[d] = btn
             t_lay.addWidget(self._depth_wrap)
 
-            # Filtro de busca / #tag
-            self._filter_edit = QLineEdit(self._toolbar)
+            # Filtro de busca / #tag com largura confortável
+            self._filter_edit = QLineEdit(self._toolbar_pill)
             self._filter_edit.setObjectName("GraphFilterInput")
             self._filter_edit.setClearButtonEnabled(True)
-            self._filter_edit.setMaximumWidth(200)
+            self._filter_edit.setFixedWidth(180)
             self._filter_edit.textChanged.connect(self._on_filter_text_changed)
-            t_lay.addWidget(self._filter_edit, 1)
+            t_lay.addWidget(self._filter_edit)
 
-            # Toggles discretos
-            self._orphans_btn = QPushButton(self._toolbar)
+            # Toggles compactos
+            self._orphans_btn = QPushButton(self._toolbar_pill)
             self._orphans_btn.setObjectName("GraphToggleBtn")
             self._orphans_btn.setCheckable(True)
             self._orphans_btn.setChecked(True)
+            self._orphans_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self._orphans_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._orphans_btn.toggled.connect(self.set_show_orphans)
             t_lay.addWidget(self._orphans_btn)
 
-            self._unresolved_btn = QPushButton(self._toolbar)
+            self._unresolved_btn = QPushButton(self._toolbar_pill)
             self._unresolved_btn.setObjectName("GraphToggleBtn")
             self._unresolved_btn.setCheckable(True)
             self._unresolved_btn.setChecked(True)
+            self._unresolved_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self._unresolved_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._unresolved_btn.toggled.connect(self.set_show_unresolved)
             t_lay.addWidget(self._unresolved_btn)
 
-            self._lock_btn = QPushButton(self._toolbar)
+            self._lock_btn = QPushButton(self._toolbar_pill)
             self._lock_btn.setObjectName("GraphToggleBtn")
             self._lock_btn.setCheckable(True)
             self._lock_btn.setChecked(False)
+            self._lock_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self._lock_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._lock_btn.toggled.connect(self.set_locked)
             t_lay.addWidget(self._lock_btn)
 
-            self._fit_btn = QPushButton(self._toolbar)
+            self._fit_btn = QPushButton(self._toolbar_pill)
             self._fit_btn.setObjectName("GraphActionBtn")
+            self._fit_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self._fit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._fit_btn.clicked.connect(self.fit_to_graph)
             t_lay.addWidget(self._fit_btn)
+
+            outer_lay.addWidget(self._toolbar_pill)
+            outer_lay.addStretch(1)
 
             root.addWidget(self._toolbar)
 

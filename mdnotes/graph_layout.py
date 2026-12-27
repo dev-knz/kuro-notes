@@ -174,8 +174,8 @@ def compute_layout(
     orphan_ids = [nid for nid in unique_ids if nid not in set(connected_ids)]
 
     rng = random.Random(_deterministic_seed(unique_ids))
-    k = max(56.0, min(118.0, 76.0 * max(0.5, float(area_scale))))
-    init_radius = max(70.0, k * math.sqrt(max(1, len(connected_ids))) * 0.6)
+    k = max(84.0, min(148.0, 108.0 * max(0.5, float(area_scale))))
+    init_radius = max(96.0, k * math.sqrt(max(1, len(connected_ids))) * 0.72)
 
     pos = _initial_positions(
         connected_ids,
@@ -198,7 +198,7 @@ def compute_layout(
         pinned=pinned,
         k=k,
         iterations=max(1, eff_iters),
-        initial_temp=max(26.0, k * 0.65),
+        initial_temp=max(32.0, k * 0.72),
     )
 
     # Centraliza suavemente a massa conectada quando não há nó central fixado
@@ -209,32 +209,122 @@ def compute_layout(
             pos[nid][0] -= cx
             pos[nid][1] -= cy
 
+    # Afastamento leve considerando caixas aproximadas de rótulos dos nós conectados
+    if 1 < len(connected_ids) <= 220:
+        _separate_label_boxes(pos, connected_ids, pinned=pinned, min_dx=118.0, min_dy=44.0, passes=6)
+
     result: dict[str, tuple[float, float]] = {
         nid: (round(pos[nid][0], 2), round(pos[nid][1], 2)) for nid in connected_ids
     }
 
-    # Organiza nós órfãos (isolados) em anel externo discreto sem sobreposição
+    # Organiza nós órfãos (isolados) em anéis elípticos amplos aproveitando a largura horizontal
     if orphan_ids:
-        max_r = max(
-            (math.hypot(x, y) for x, y in result.values()),
-            default=0.0,
-        )
-        base_ring = max(95.0, max_r + k * 0.95) if result else max(70.0, k * 0.9)
-        per_ring = max(12, int(round((2.0 * math.pi * base_ring) / 56.0)))
-        for idx, nid in enumerate(orphan_ids):
-            if initial_positions is not None and nid in initial_positions:
-                x, y = initial_positions[nid]
-                if math.isfinite(x) and math.isfinite(y):
-                    result[nid] = (round(float(x), 2), round(float(y), 2))
-                    continue
-            ring_idx = idx // per_ring
-            slot = idx % per_ring
-            ring_count = min(per_ring, len(orphan_ids) - ring_idx * per_ring)
-            r = base_ring + ring_idx * 54.0
-            angle = (2.0 * math.pi * slot) / max(1, ring_count) + ring_idx * 0.35
-            result[nid] = (round(math.cos(angle) * r, 2), round(math.sin(angle) * r, 2))
+        max_rx = max((abs(x) for x, _y in result.values()), default=0.0)
+        max_ry = max((abs(y) for _x, y in result.values()), default=0.0)
+        aspect_x = 1.48
+        ring_step_y = 78.0
+        arc_spacing = 136.0
+
+        base_ry = max(125.0, max_ry + 92.0, (max_rx + 120.0) / aspect_x) if result else 92.0
+        placed = 0
+        ring_idx = 0
+        orphan_pos: dict[str, list[float]] = {}
+        orphan_pinned: set[str] = set()
+
+        while placed < len(orphan_ids):
+            ry = base_ry + ring_idx * ring_step_y
+            rx = ry * aspect_x
+            # Perímetro aproximado da elipse (Ramanujan simplificado)
+            perim = math.pi * (3.0 * (rx + ry) - math.sqrt(max(1.0, (3.0 * rx + ry) * (rx + 3.0 * ry))))
+            capacity = max(6, int(perim // arc_spacing))
+            count = min(capacity, len(orphan_ids) - placed)
+            angle_offset = (ring_idx % 2) * (math.pi / max(1, count))
+            for slot in range(count):
+                nid = orphan_ids[placed + slot]
+                if initial_positions is not None and nid in initial_positions:
+                    ix, iy = initial_positions[nid]
+                    if math.isfinite(ix) and math.isfinite(iy):
+                        orphan_pos[nid] = [float(ix), float(iy)]
+                        orphan_pinned.add(nid)
+                        continue
+                angle = (2.0 * math.pi * slot) / max(1, count) + angle_offset
+                orphan_pos[nid] = [math.cos(angle) * rx, math.sin(angle) * ry]
+            placed += count
+            ring_idx += 1
+
+        if 1 < len(orphan_ids) <= 220:
+            _separate_label_boxes(
+                orphan_pos,
+                orphan_ids,
+                pinned=orphan_pinned,
+                min_dx=126.0,
+                min_dy=48.0,
+                passes=6,
+            )
+
+        for nid in orphan_ids:
+            ox, oy = orphan_pos[nid]
+            result[nid] = (round(ox, 2), round(oy, 2))
 
     return result
+
+
+def _separate_label_boxes(
+    pos: dict[str, list[float]],
+    ids: Sequence[str],
+    *,
+    pinned: set[str],
+    min_dx: float = 122.0,
+    min_dy: float = 46.0,
+    passes: int = 6,
+) -> None:
+    """Relaxamento leve para evitar sobreposição de rótulos horizontais entre nós vizinhos."""
+    n = len(ids)
+    for _ in range(passes):
+        moved = False
+        for i in range(n):
+            a = ids[i]
+            ax, ay = pos[a]
+            a_pin = a in pinned
+            for j in range(i + 1, n):
+                b = ids[j]
+                bx, by = pos[b]
+                dx = bx - ax
+                dy = by - ay
+                adx = abs(dx)
+                ady = abs(dy)
+                if adx >= min_dx or ady >= min_dy:
+                    continue
+                b_pin = b in pinned
+                if a_pin and b_pin:
+                    continue
+                # Empurra no eixo de menor penetração relativa
+                pen_x = (min_dx - adx) / min_dx
+                pen_y = (min_dy - ady) / min_dy
+                if pen_x < pen_y:
+                    push = (min_dx - adx) * 0.52
+                    sx = 1.0 if dx >= 0.0 else -1.0
+                    if not a_pin and not b_pin:
+                        pos[a][0] -= sx * push * 0.5
+                        pos[b][0] += sx * push * 0.5
+                    elif a_pin:
+                        pos[b][0] += sx * push
+                    else:
+                        pos[a][0] -= sx * push
+                else:
+                    push = (min_dy - ady) * 0.52
+                    sy = 1.0 if dy >= 0.0 else -1.0
+                    if not a_pin and not b_pin:
+                        pos[a][1] -= sy * push * 0.5
+                        pos[b][1] += sy * push * 0.5
+                    elif a_pin:
+                        pos[b][1] += sy * push
+                    else:
+                        pos[a][1] -= sy * push
+                ax, ay = pos[a]
+                moved = True
+        if not moved:
+            break
 
 
 def step_layout(
