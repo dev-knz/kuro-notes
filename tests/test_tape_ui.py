@@ -122,7 +122,18 @@ class TestTapeToolbarAndDockUI(unittest.TestCase):
             self.assertTrue(dock.isVisible())
             self.assertLessEqual(dock.height(), 360)
 
-            # 3 espessuras de fita sincronizam com o canvas
+            # 3 espessuras de fita sincronizam com o canvas e ícones P < M < G sem clipping
+            bar_heights = []
+            for key in ("small", "medium", "large"):
+                img = dock.tape_size_btns[key].icon().pixmap(QSize(18, 18)).toImage()
+                box = _alpha_bbox(img)
+                self.assertIsNotNone(box)
+                self.assertGreater(box[1], 0)
+                self.assertLess(box[3], img.height() - 1)
+                bar_heights.append(box[3] - box[1] + 1)
+            self.assertLess(bar_heights[0], bar_heights[1])
+            self.assertLess(bar_heights[1], bar_heights[2])
+
             dock.tape_size_btns["large"].click()
             self._app.processEvents()
             self.assertAlmostEqual(view.canvas.tape_width, TAPE_WIDTH_PRESETS["large"], delta=0.1)

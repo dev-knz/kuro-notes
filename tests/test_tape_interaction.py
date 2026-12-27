@@ -314,6 +314,68 @@ class TestTapeInteractionAndRendering(unittest.TestCase):
                 view.close()
                 view.deleteLater()
 
+    def test_large_tape_rendering_edge_click_and_pdf_export(self) -> None:
+        import pymupdf
+
+        from mdnotes.drawing.tape import TAPE_WIDTH_PRESETS
+
+        large_w = TAPE_WIDTH_PRESETS["large"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            pdf_out = (root / "large_tape.pdf").resolve()
+
+            view = self._make_view()
+            try:
+                canvas = view.canvas
+                # Dois traços paralelos separados por 40px (simulando escrita alta / linha dupla)
+                for y_line in (180.0, 220.0):
+                    canvas.add_stroke(
+                        Stroke(
+                            id=new_stroke_id(),
+                            color="#e11d48",
+                            width=8.0,
+                            highlighter=False,
+                            points=[(120.0, y_line, 0.5), (300.0, y_line, 0.5)],
+                        )
+                    )
+                canvas.add_tape(
+                    OcclusionTape(
+                        id="t_large",
+                        p0=(100.0, 200.0),
+                        p1=(320.0, 200.0),
+                        width=large_w,
+                        color="#2563eb",
+                        revealed=False,
+                    )
+                )
+
+                # Clique próximo à borda superior (y=180) ainda acerta a fita Grande e alterna revealed
+                edge_scene = canvas._pages[0].mapToScene(QPointF(210.0, 180.0))
+                self.assertIsNotNone(canvas.tape_at(edge_scene))
+                self.assertTrue(view.export_to_pdf(pdf_out))
+
+                doc = pymupdf.open(str(pdf_out))
+                try:
+                    pix = doc[0].get_pixmap(dpi=72)
+                    qimg = QImage(
+                        pix.samples,
+                        pix.width,
+                        pix.height,
+                        pix.stride,
+                        QImage.Format.Format_RGB888,
+                    ).copy()
+                    sx = pix.width / canvas._pages[0].page.width
+                    sy = pix.height / canvas._pages[0].page.height
+                    # Ambas as linhas (y=180 e y=220) devem estar cobertas de azul opaco
+                    for y_line in (180.0, 220.0):
+                        c = QColor(qimg.pixel(int(210 * sx), int(y_line * sy)))
+                        self.assertGreater(c.blue(), c.red() + 60)
+                finally:
+                    doc.close()
+            finally:
+                view.close()
+                view.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

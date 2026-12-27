@@ -96,7 +96,7 @@ def _tape_width_bar_icon(bar_height: float, color: str) -> QIcon:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(color))
-    bh = max(2.2, min(10.0, float(bar_height)))
+    bh = max(2.2, min(12.0, float(bar_height)))
     y = (size - bh) * 0.5
     painter.drawRoundedRect(QRectF(2.5, y, size - 5.0, bh), min(2.0, bh * 0.4), min(2.0, bh * 0.4))
     painter.end()
@@ -928,7 +928,7 @@ class ContextualToolDock(QFrame):
             )
         self.shape_color_btn.setIcon(_swatch_dot_icon(self._shape_color_hex, border))
 
-        tape_bar_heights = {"small": 3.0, "medium": 5.5, "large": 8.5}
+        tape_bar_heights = {"small": 2.5, "medium": 5.5, "large": 11.0}
         for key, btn in self.tape_size_btns.items():
             btn.setIcon(
                 _tape_width_bar_icon(

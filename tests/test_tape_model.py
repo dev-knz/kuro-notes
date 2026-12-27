@@ -163,6 +163,45 @@ class TestTapeModelAndGeometry(unittest.TestCase):
         self.assertTrue(tape_intersects_circle(tape, (160.0, 140.0), 8.0))
         self.assertFalse(tape_intersects_circle(tape, (220.0, 100.0), 8.0))
 
+    def test_large_preset_progression_hit_testing_and_saved_width_preservation(self) -> None:
+        from mdnotes.drawing.tape import TAPE_WIDTH_PRESETS
+
+        small = TAPE_WIDTH_PRESETS["small"]
+        medium = TAPE_WIDTH_PRESETS["medium"]
+        large = TAPE_WIDTH_PRESETS["large"]
+
+        self.assertLess(small, medium)
+        self.assertGreaterEqual(large, 52.0)
+        self.assertGreaterEqual(large, medium * 2.0)
+
+        # Hit-testing e polígono serrilhado na largura Grande cobrem folgadamente ±26px do eixo
+        wide_tape = OcclusionTape(
+            id="t_wide",
+            p0=(80.0, 200.0),
+            p1=(320.0, 200.0),
+            width=large,
+        )
+        poly = tape_serrated_polygon(wide_tape.p0, wide_tape.p1, wide_tape.width)
+        self.assertGreaterEqual(len(poly), 20)
+        min_x, min_y, max_x, max_y = tape_bounding_box(wide_tape.p0, wide_tape.p1, wide_tape.width)
+        self.assertAlmostEqual(max_y - min_y, large, delta=1.0)
+        self.assertTrue(tape_contains_point(wide_tape, (200.0, 200.0 - large * 0.45), tolerance=0.5))
+        self.assertTrue(tape_contains_point(wide_tape, (200.0, 200.0 + large * 0.45), tolerance=0.5))
+        self.assertFalse(tape_contains_point(wide_tape, (200.0, 200.0 + large * 0.65), tolerance=1.0))
+
+        # Fitas já salvas em .taedraw com larguras antigas mantêm exatamente a largura gravada
+        legacy_saved = dumps_document(
+            pages=[
+                DrawingPage(
+                    page_id="p1",
+                    type=PAGE_TYPE_BLANK,
+                    tapes=[OcclusionTape(id="t_old", p0=(10.0, 20.0), p1=(120.0, 20.0), width=34.0)],
+                )
+            ]
+        )
+        reloaded = loads_document(legacy_saved)
+        self.assertEqual(reloaded.pages[0].tapes[0].width, 34.0)
+
 
 class TestTapePersistenceAcrossPagesAndSidecar(unittest.TestCase):
     @classmethod

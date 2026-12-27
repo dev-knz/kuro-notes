@@ -438,7 +438,7 @@ class DrawingImage:
             raise DrawingFormatError(f"Imagem inválida: {exc}") from exc
 
 
-DEFAULT_TAPE_WIDTH = 22.0
+DEFAULT_TAPE_WIDTH = 28.0
 MIN_TAPE_WIDTH = 8.0
 MAX_TAPE_WIDTH = 120.0
 DEFAULT_TAPE_COLOR = "#d9ccb4"

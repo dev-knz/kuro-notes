@@ -21,11 +21,11 @@ from ..drawing_model import (
 # Comprimento mínimo em px de cena para criar uma nova fita (abaixo disso trata-se como clique curto)
 TAPE_MIN_DRAG_PX: float = 10.0
 
-# 3 espessuras úteis: texto de PDF (P), linha padrão (M), fórmulas/blocos (G)
+# 3 espessuras úteis: texto fino de PDF (P), linha padrão (M), escrita alta/fórmulas/linhas duplas (G)
 TAPE_WIDTH_PRESETS: dict[str, float] = {
     "small": 14.0,
-    "medium": 22.0,
-    "large": 34.0,
+    "medium": 28.0,
+    "large": 60.0,
 }
 
 # 5 cores foscas pensadas para estudo (areia/creme, grafite suave, azul suave, verde-sálvia, âmbar)
@@ -101,9 +101,9 @@ def tape_serrated_polygon(
     ux, uy, nx, ny = tape_axis(p0, p1)
     w = max(MIN_TAPE_WIDTH, float(width))
     hw = w * 0.5
-    # Dentes sutis nas extremidades (limitados para nunca cruzar o meio de fitas curtas)
-    count = max(2, int(tooth_count)) if tooth_count is not None else max(3, min(7, int(round(w / 6.0))))
-    raw_depth = float(tooth_depth) if tooth_depth is not None else max(1.8, min(4.0, w * 0.14))
+    # Dentes proporcionais nas extremidades (limitados para nunca cruzar o meio de fitas curtas)
+    count = max(2, int(tooth_count)) if tooth_count is not None else max(3, min(9, int(round(w / 6.5))))
+    raw_depth = float(tooth_depth) if tooth_depth is not None else max(1.8, min(5.5, w * 0.12))
     depth = min(raw_depth, length * 0.22)
 
     pts: list[tuple[float, float]] = []
