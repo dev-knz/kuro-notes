@@ -1,0 +1,284 @@
+"""Solver determinístico de layout força-dirigida (Fruchterman-Reingold, Python puro)."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import random
+from collections.abc import Iterable, Mapping, Sequence
+
+
+def _deterministic_seed(node_ids: Sequence[str]) -> int:
+    h = hashlib.blake2b(digest_size=8)
+    for nid in sorted(node_ids):
+        h.update(nid.encode("utf-8"))
+        h.update(b"\x00")
+    return int.from_bytes(h.digest(), "big")
+
+
+def _initial_positions(
+    connected_ids: list[str],
+    *,
+    center_id: str | None,
+    initial_positions: Mapping[str, tuple[float, float]] | None,
+    radius: float,
+    rng: random.Random,
+) -> dict[str, list[float]]:
+    pos: dict[str, list[float]] = {}
+    n = len(connected_ids)
+    for idx, nid in enumerate(connected_ids):
+        if nid == center_id:
+            pos[nid] = [0.0, 0.0]
+            continue
+        if initial_positions is not None and nid in initial_positions:
+            x, y = initial_positions[nid]
+            if math.isfinite(x) and math.isfinite(y):
+                pos[nid] = [float(x), float(y)]
+                continue
+        # Distribuição inicial determinística em espiral suave para evitar colisões exatas
+        angle = (2.0 * math.pi * idx) / max(1, n) + rng.uniform(-0.12, 0.12)
+        r = radius * (0.45 + 0.55 * math.sqrt((idx + 1) / max(1, n)))
+        pos[nid] = [math.cos(angle) * r, math.sin(angle) * r]
+    return pos
+
+
+def _run_fr_steps(
+    pos: dict[str, list[float]],
+    connected_ids: list[str],
+    edge_pairs: list[tuple[str, str]],
+    *,
+    pinned: set[str],
+    k: float,
+    iterations: int,
+    initial_temp: float,
+) -> None:
+    n = len(connected_ids)
+    if n <= 1 or iterations <= 0:
+        return
+
+    k2 = k * k
+    inv_k = 1.0 / max(k, 1e-6)
+    gravity = 0.055
+    # Repulsão de longo alcance limitada para manter O(N²) rápido em 200+ nós
+    cutoff = k * 5.5
+    cutoff2 = cutoff * cutoff
+
+    idx_map = {nid: i for i, nid in enumerate(connected_ids)}
+    xs = [pos[nid][0] for nid in connected_ids]
+    ys = [pos[nid][1] for nid in connected_ids]
+    is_pinned = [nid in pinned for nid in connected_ids]
+    edge_indices = [
+        (idx_map[a], idx_map[b])
+        for a, b in edge_pairs
+        if a in idx_map and b in idx_map and a != b
+    ]
+
+    for step in range(iterations):
+        temp = initial_temp * max(0.08, 1.0 - (step / max(1, iterations)))
+        dx_acc = [0.0] * n
+        dy_acc = [0.0] * n
+
+        # 1) Repulsão entre pares
+        for i in range(n):
+            xi = xs[i]
+            yi = ys[i]
+            for j in range(i + 1, n):
+                dx = xi - xs[j]
+                dy = yi - ys[j]
+                dist2 = dx * dx + dy * dy
+                if dist2 > cutoff2:
+                    continue
+                if dist2 < 1.0:
+                    # Perturbação determinística mínima se dois nós estiverem exatamente sobrepostos
+                    dx = 0.7 if ((i + j) % 2 == 0) else -0.7
+                    dy = 0.7 if (i % 2 == 0) else -0.7
+                    dist2 = dx * dx + dy * dy
+                dist = math.sqrt(dist2)
+                force = k2 / dist
+                fx = (dx / dist) * force
+                fy = (dy / dist) * force
+                dx_acc[i] += fx
+                dy_acc[i] += fy
+                dx_acc[j] -= fx
+                dy_acc[j] -= fy
+
+        # 2) Atração nas arestas
+        for i, j in edge_indices:
+            dx = xs[i] - xs[j]
+            dy = ys[i] - ys[j]
+            dist = math.hypot(dx, dy)
+            if dist < 1e-4:
+                continue
+            force = (dist * dist) * inv_k
+            fx = (dx / dist) * force
+            fy = (dy / dist) * force
+            dx_acc[i] -= fx
+            dy_acc[i] -= fy
+            dx_acc[j] += fx
+            dy_acc[j] += fy
+
+        # 3) Gravidade suave para o centro + amortecimento por temperatura
+        for i in range(n):
+            if is_pinned[i]:
+                continue
+            fx = dx_acc[i] - xs[i] * gravity
+            fy = dy_acc[i] - ys[i] * gravity
+            disp = math.hypot(fx, fy)
+            if disp > 1e-6:
+                scale = min(disp, temp) / disp
+                xs[i] += fx * scale
+                ys[i] += fy * scale
+
+    for i, nid in enumerate(connected_ids):
+        pos[nid][0] = xs[i]
+        pos[nid][1] = ys[i]
+
+
+def compute_layout(
+    node_ids: Sequence[str],
+    edges: Sequence[tuple[str, str]],
+    *,
+    center_id: str | None = None,
+    initial_positions: Mapping[str, tuple[float, float]] | None = None,
+    pinned_ids: Iterable[str] | None = None,
+    iterations: int = 70,
+    area_scale: float = 1.0,
+) -> dict[str, tuple[float, float]]:
+    """Calcula posições `(x, y)` determinísticas para os nós de um grafo local ou global."""
+    unique_ids = sorted(dict.fromkeys(node_ids))
+    if not unique_ids:
+        return {}
+    if len(unique_ids) == 1:
+        only = unique_ids[0]
+        if initial_positions is not None and only in initial_positions and only != center_id:
+            x, y = initial_positions[only]
+            if math.isfinite(x) and math.isfinite(y):
+                return {only: (round(float(x), 2), round(float(y), 2))}
+        return {only: (0.0, 0.0)}
+
+    valid_set = set(unique_ids)
+    clean_edges = [(a, b) for a, b in edges if a in valid_set and b in valid_set and a != b]
+
+    degree: dict[str, int] = {nid: 0 for nid in unique_ids}
+    for a, b in clean_edges:
+        degree[a] += 1
+        degree[b] += 1
+
+    pinned = set(pinned_ids or ())
+    if center_id is not None and center_id in valid_set:
+        pinned.add(center_id)
+
+    connected_ids = [
+        nid for nid in unique_ids if degree[nid] > 0 or nid == center_id or nid in pinned
+    ]
+    orphan_ids = [nid for nid in unique_ids if nid not in set(connected_ids)]
+
+    rng = random.Random(_deterministic_seed(unique_ids))
+    k = max(56.0, min(118.0, 76.0 * max(0.5, float(area_scale))))
+    init_radius = max(70.0, k * math.sqrt(max(1, len(connected_ids))) * 0.6)
+
+    pos = _initial_positions(
+        connected_ids,
+        center_id=center_id,
+        initial_positions=initial_positions,
+        radius=init_radius,
+        rng=rng,
+    )
+
+    eff_iters = int(iterations)
+    if len(connected_ids) > 140:
+        eff_iters = min(eff_iters, 36)
+    elif len(connected_ids) > 80:
+        eff_iters = min(eff_iters, 52)
+
+    _run_fr_steps(
+        pos,
+        connected_ids,
+        clean_edges,
+        pinned=pinned,
+        k=k,
+        iterations=max(1, eff_iters),
+        initial_temp=max(26.0, k * 0.65),
+    )
+
+    # Centraliza suavemente a massa conectada quando não há nó central fixado
+    if connected_ids and center_id is None and not pinned:
+        cx = sum(pos[nid][0] for nid in connected_ids) / len(connected_ids)
+        cy = sum(pos[nid][1] for nid in connected_ids) / len(connected_ids)
+        for nid in connected_ids:
+            pos[nid][0] -= cx
+            pos[nid][1] -= cy
+
+    result: dict[str, tuple[float, float]] = {
+        nid: (round(pos[nid][0], 2), round(pos[nid][1], 2)) for nid in connected_ids
+    }
+
+    # Organiza nós órfãos (isolados) em anel externo discreto sem sobreposição
+    if orphan_ids:
+        max_r = max(
+            (math.hypot(x, y) for x, y in result.values()),
+            default=0.0,
+        )
+        base_ring = max(95.0, max_r + k * 0.95) if result else max(70.0, k * 0.9)
+        per_ring = max(12, int(round((2.0 * math.pi * base_ring) / 56.0)))
+        for idx, nid in enumerate(orphan_ids):
+            if initial_positions is not None and nid in initial_positions:
+                x, y = initial_positions[nid]
+                if math.isfinite(x) and math.isfinite(y):
+                    result[nid] = (round(float(x), 2), round(float(y), 2))
+                    continue
+            ring_idx = idx // per_ring
+            slot = idx % per_ring
+            ring_count = min(per_ring, len(orphan_ids) - ring_idx * per_ring)
+            r = base_ring + ring_idx * 54.0
+            angle = (2.0 * math.pi * slot) / max(1, ring_count) + ring_idx * 0.35
+            result[nid] = (round(math.cos(angle) * r, 2), round(math.sin(angle) * r, 2))
+
+    return result
+
+
+def step_layout(
+    positions: Mapping[str, tuple[float, float]],
+    node_ids: Sequence[str],
+    edges: Sequence[tuple[str, str]],
+    *,
+    center_id: str | None = None,
+    pinned_ids: Iterable[str] | None = None,
+    temperature: float = 10.0,
+    steps: int = 3,
+    area_scale: float = 1.0,
+) -> dict[str, tuple[float, float]]:
+    """Executa poucos passos incrementais de relaxamento (ideal ao arrastar um nó com o mouse)."""
+    unique_ids = sorted(dict.fromkeys(node_ids))
+    if not unique_ids:
+        return {}
+    valid_set = set(unique_ids)
+    clean_edges = [(a, b) for a, b in edges if a in valid_set and b in valid_set and a != b]
+    pinned = set(pinned_ids or ())
+    if center_id is not None and center_id in valid_set:
+        pinned.add(center_id)
+
+    rng = random.Random(_deterministic_seed(unique_ids))
+    k = max(56.0, min(118.0, 76.0 * max(0.5, float(area_scale))))
+    pos = _initial_positions(
+        unique_ids,
+        center_id=center_id,
+        initial_positions=positions,
+        radius=k,
+        rng=rng,
+    )
+    # Preserva exatamente a posição do centro/pinados se já estavam em positions
+    for pid in pinned:
+        if pid in positions:
+            pos[pid] = [float(positions[pid][0]), float(positions[pid][1])]
+
+    _run_fr_steps(
+        pos,
+        unique_ids,
+        clean_edges,
+        pinned=pinned,
+        k=k,
+        iterations=max(1, int(steps)),
+        initial_temp=max(2.0, float(temperature)),
+    )
+    return {nid: (round(pos[nid][0], 2), round(pos[nid][1], 2)) for nid in unique_ids}
