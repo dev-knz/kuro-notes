@@ -266,6 +266,11 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(255, 255, 255, 0.14)" if is_dark else "rgba(24, 26, 31, 0.10)")
     )
+    scratch_minimap_bg = (
+        "rgba(43, 70, 108, 0.94)"
+        if is_blue
+        else ("rgba(34, 38, 48, 0.94)" if is_dark else "rgba(250, 249, 245, 0.95)")
+    )
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -1677,6 +1682,38 @@ QPushButton#FlashcardsScratchZoomBtn:hover {{
 }}
 QPushButton#FlashcardsScratchZoomBtn:pressed {{
     background: {scratch_btn_checked};
+    color: {p.text_strong};
+}}
+QFrame#FlashcardsScratchMinimap {{
+    background: {scratch_minimap_bg};
+    border: 1px solid {p.border};
+    border-radius: 10px;
+}}
+QToolButton#FlashcardsScratchMinimapToggle {{
+    background: {scratch_minimap_bg};
+    color: {p.muted};
+    border: 1px solid {p.border};
+    border-radius: 7px;
+    padding: 3px;
+}}
+QToolButton#FlashcardsScratchMinimapToggle:hover {{
+    background: {scratch_btn_hover};
+    color: {p.text_strong};
+}}
+QToolButton#FlashcardsScratchMinimapToggle:checked {{
+    background: {scratch_btn_checked};
+    color: {p.text_strong};
+    border-color: {p.accent};
+}}
+QToolButton#FlashcardsScratchMinimapZoomBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid {p.border};
+    border-radius: 5px;
+    padding: 1px;
+}}
+QToolButton#FlashcardsScratchMinimapZoomBtn:hover {{
+    background: {scratch_btn_hover};
     color: {p.text_strong};
 }}
 QLabel#FlashcardsCardFaceLabel {{

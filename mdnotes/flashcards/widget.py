@@ -2287,6 +2287,7 @@ class FlashcardsWidget(QWidget):
         self.scratchpad_clear_btn.setToolTip(i18n.tr("flashcards.scratchpad.clear_tooltip"))
         for ckey, btn in self.scratchpad_color_btns.items():
             btn.setToolTip(i18n.tr(f"flashcards.scratchpad.color.{ckey}"))
+        self.scratchpad.retranslate_ui()
 
     def retranslate_ui(self) -> None:
         self.title_label.setText(i18n.tr("flashcards.title"))

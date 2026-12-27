@@ -1304,6 +1304,121 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
             pad.close()
             pad.deleteLater()
 
+    def test_collapsible_corner_minimap_pan_zoom_themes_and_i18n(self) -> None:
+        from mdnotes import i18n
+        from mdnotes.theme import stylesheet
+
+        prev_lang = i18n.get_language()
+        minimap_keys = (
+            "flashcards.scratchpad.minimap_toggle_tooltip",
+            "flashcards.scratchpad.minimap_show_tooltip",
+            "flashcards.scratchpad.minimap_hide_tooltip",
+        )
+        en_dict = i18n.TRANSLATIONS[i18n.LANG_EN]
+        pt_dict = i18n.TRANSLATIONS[i18n.LANG_PT_BR]
+        for key in minimap_keys:
+            self.assertIn(key, en_dict)
+            self.assertIn(key, pt_dict)
+            for pt_word in ("minimapa", "mostrar", "ocultar", "alternar"):
+                self.assertNotIn(pt_word, en_dict[key].lower())
+        self.assertEqual(set(en_dict.keys()), set(pt_dict.keys()))
+
+        qss_light = stylesheet(PALETTES[LIGHT])
+        qss_dark = stylesheet(PALETTES[DARK])
+        qss_blue = stylesheet(PALETTES[BLUE])
+        for qss in (qss_light, qss_dark, qss_blue):
+            self.assertIn("FlashcardsScratchMinimap", qss)
+            self.assertIn("FlashcardsScratchMinimapToggle", qss)
+            self.assertIn("FlashcardsScratchMinimapZoomBtn", qss)
+        self.assertIn("rgba(43, 70, 108, 0.94)", qss_blue)
+        self.assertNotEqual(qss_blue, qss_dark)
+
+        pad = FlashcardScratchpad()
+        pad.resize(640, 360)
+        pad.show()
+        try:
+            # Começa recolhido por padrão e com NoFocus
+            self.assertFalse(pad.is_minimap_visible)
+            self.assertFalse(pad.minimap_panel.isVisible())
+            self.assertEqual(pad.minimap_toggle_btn.focusPolicy(), Qt.FocusPolicy.NoFocus)
+            self.assertEqual(pad.minimap_panel.focusPolicy(), Qt.FocusPolicy.NoFocus)
+
+            # Alterna abertura pelo botão de mapa
+            pad.minimap_toggle_btn.click()
+            QApplication.processEvents()
+            self.assertTrue(pad.is_minimap_visible)
+            self.assertTrue(pad.minimap_panel.isVisible())
+
+            # Botões + / - dentro do minimapa alteram zoom e retângulo proporcional do viewport
+            vp_1x = pad.minimap_viewport_rect()
+            pad.minimap_panel.zoom_in_btn.click()
+            pad.minimap_panel.zoom_in_btn.click()
+            QApplication.processEvents()
+            self.assertGreater(pad.zoom, 1.3)
+            vp_zoomed = pad.minimap_viewport_rect()
+            self.assertLess(vp_zoomed.width(), vp_1x.width())
+            self.assertLess(vp_zoomed.height(), vp_1x.height())
+
+            pad.minimap_panel.zoom_out_btn.click()
+            self.assertLess(pad.zoom, 1.44)
+
+            # Clique e arraste dentro do minimapa altera pan (offset) sem criar traços
+            offset_before = pad.offset
+            pad.minimap_panel.mousePressEvent(
+                _mouse_event(
+                    QEvent.Type.MouseButtonPress,
+                    QPointF(26.0, 22.0),
+                    Qt.MouseButton.LeftButton,
+                )
+            )
+            pad.minimap_panel.mouseMoveEvent(
+                _mouse_event(
+                    QEvent.Type.MouseMove,
+                    QPointF(104.0, 82.0),
+                    Qt.MouseButton.LeftButton,
+                )
+            )
+            pad.minimap_panel.mouseReleaseEvent(
+                _mouse_event(
+                    QEvent.Type.MouseButtonRelease,
+                    QPointF(104.0, 82.0),
+                    Qt.MouseButton.NoButton,
+                )
+            )
+            self.assertEqual(pad.stroke_count, 0)
+            self.assertNotEqual(pad.offset, offset_before)
+
+            # Desenha traço, renderiza nos 3 temas (normal e expandido) e apaga
+            self._draw_stroke(pad, y=60.0)
+            self.assertEqual(pad.stroke_count, 1)
+            for expanded in (False, True):
+                pad.set_expanded(expanded)
+                for theme_key in (LIGHT, DARK, BLUE):
+                    pad.apply_theme(PALETTES[theme_key])
+                    self.assertFalse(pad.minimap_panel.grab().isNull())
+
+            pad.undo()
+            self.assertEqual(pad.stroke_count, 0)
+            self.assertFalse(pad.minimap_panel.grab().isNull())
+
+            # Retranslate en <-> pt_BR
+            i18n.set_language(i18n.LANG_EN)
+            pad.retranslate_ui()
+            self.assertEqual(pad.minimap_toggle_btn.toolTip(), "Hide minimap")
+
+            i18n.set_language(i18n.LANG_PT_BR)
+            pad.retranslate_ui()
+            self.assertEqual(pad.minimap_toggle_btn.toolTip(), "Ocultar minimapa")
+
+            # Recolhe novamente
+            pad.minimap_toggle_btn.click()
+            self.assertFalse(pad.is_minimap_visible)
+            self.assertFalse(pad.minimap_panel.isVisible())
+        finally:
+            i18n.set_language(prev_lang)
+            pad.close()
+            pad.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

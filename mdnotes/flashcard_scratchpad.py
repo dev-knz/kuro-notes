@@ -6,7 +6,7 @@ import math
 import time
 from dataclasses import dataclass, field
 
-from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QGuiApplication,
@@ -19,8 +19,9 @@ from PySide6.QtGui import (
     QTabletEvent,
     QWheelEvent,
 )
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtWidgets import QFrame, QSizePolicy, QToolButton, QWidget
 
+from . import i18n, icons
 from .drawing_model import (
     OneEuroStrokeFilter,
     StrokeWidthModulator,
@@ -45,6 +46,9 @@ ZOOM_STEP_FACTOR = 1.2
 DEFAULT_MIN_HEIGHT = 140
 EXPANDED_MIN_HEIGHT = 340
 _MAX_UNDO_STEPS = 40
+_MINIMAP_W = 176
+_MINIMAP_H = 112
+_MINIMAP_TOGGLE_SIZE = 26
 
 
 def resolve_scratchpad_colors(palette: Palette) -> dict[str, str]:
@@ -98,6 +102,221 @@ class ScratchPoint:
 class ScratchStroke:
     color_key: str
     points: list[ScratchPoint] = field(default_factory=list)
+
+
+class FlashcardScratchpadMinimap(QFrame):
+    """Minimapa recolhível flutuante no canto do FlashcardScratchpad com pan e botões +/-."""
+
+    def __init__(self, pad: FlashcardScratchpad) -> None:
+        super().__init__(pad)
+        self._pad = pad
+        self._dragging = False
+        self.setObjectName("FlashcardsScratchMinimap")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFixedSize(_MINIMAP_W, _MINIMAP_H)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+        self.zoom_in_btn = QToolButton(self)
+        self.zoom_in_btn.setObjectName("FlashcardsScratchMinimapZoomBtn")
+        self.zoom_in_btn.setFixedSize(20, 20)
+        self.zoom_in_btn.setIconSize(QSize(11, 11))
+        self.zoom_in_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.zoom_in_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.zoom_in_btn.clicked.connect(self._pad.zoom_in)
+        self.zoom_in_btn.move(_MINIMAP_W - 26, 8)
+
+        self.zoom_out_btn = QToolButton(self)
+        self.zoom_out_btn.setObjectName("FlashcardsScratchMinimapZoomBtn")
+        self.zoom_out_btn.setFixedSize(20, 20)
+        self.zoom_out_btn.setIconSize(QSize(11, 11))
+        self.zoom_out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.zoom_out_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.zoom_out_btn.clicked.connect(self._pad.zoom_out)
+        self.zoom_out_btn.move(_MINIMAP_W - 26, 32)
+
+        self.apply_theme(PALETTES[LIGHT])
+        self.retranslate_ui()
+        self.hide()
+
+    def apply_theme(self, palette: Palette) -> None:
+        self.zoom_in_btn.setIcon(icons.icon("plus", palette.muted, size=11))
+        self.zoom_out_btn.setIcon(icons.icon("minus", palette.muted, size=11))
+        self.update()
+
+    def retranslate_ui(self) -> None:
+        self.zoom_in_btn.setToolTip(i18n.tr("flashcards.scratchpad.zoom_in_tooltip"))
+        self.zoom_out_btn.setToolTip(i18n.tr("flashcards.scratchpad.zoom_out_tooltip"))
+
+    def _draw_rect(self) -> QRectF:
+        return QRectF(8.0, 8.0, float(self.width() - 38), float(self.height() - 16))
+
+    def _compute_mapping(self) -> tuple[QRectF, QRectF, QRectF, float, float, float]:
+        """Retorna (sheet_rect, viewport_rect, world_rect, scale, ox, oy) no espaço do minimapa."""
+        pad_w = max(360.0, float(self._pad.width()))
+        pad_h = max(220.0, float(self._pad.height()))
+        sheet_rect = QRectF(0.0, 0.0, pad_w, pad_h)
+
+        z = self._pad.zoom
+        ox_pad, oy_pad = self._pad.offset
+        vp_rect = QRectF(
+            -ox_pad / z,
+            -oy_pad / z,
+            max(40.0, float(self._pad.width())) / z,
+            max(40.0, float(self._pad.height())) / z,
+        )
+
+        world = QRectF(sheet_rect)
+        for stroke in self._pad.strokes:
+            for pt in stroke.points:
+                world = world.united(QRectF(pt.x - 16.0, pt.y - 16.0, 32.0, 32.0))
+        if self._pad._active_stroke is not None:
+            for pt in self._pad._active_stroke.points:
+                world = world.united(QRectF(pt.x - 16.0, pt.y - 16.0, 32.0, 32.0))
+        world = world.united(vp_rect)
+        # Margem confortável para permitir visualizar o viewport saindo da folha tracejada
+        pad_margin = max(24.0, max(world.width(), world.height()) * 0.08)
+        world = world.adjusted(-pad_margin, -pad_margin, pad_margin, pad_margin)
+
+        draw = self._draw_rect()
+        scale = min(
+            draw.width() / max(1.0, world.width()),
+            draw.height() / max(1.0, world.height()),
+        )
+        mapped_w = world.width() * scale
+        mapped_h = world.height() * scale
+        ox = draw.left() + (draw.width() - mapped_w) * 0.5 - world.left() * scale
+        oy = draw.top() + (draw.height() - mapped_h) * 0.5 - world.top() * scale
+        return sheet_rect, vp_rect, world, scale, ox, oy
+
+    def viewport_rect_in_minimap(self) -> QRectF:
+        """Retorna o retângulo do viewport atual projetado em coordenadas do minimapa."""
+        _sheet, vp, _world, scale, ox, oy = self._compute_mapping()
+        return QRectF(
+            vp.left() * scale + ox,
+            vp.top() * scale + oy,
+            vp.width() * scale,
+            vp.height() * scale,
+        )
+
+    def _pan_to_minimap_pos(self, pos: QPointF) -> None:
+        _sheet, _vp, _world, scale, ox, oy = self._compute_mapping()
+        if scale <= 1e-6:
+            return
+        lx = (float(pos.x()) - ox) / scale
+        ly = (float(pos.y()) - oy) / scale
+        self._pad.center_on_logical(lx, ly)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            self._pan_to_minimap_pos(event.position())
+            event.accept()
+            return
+        event.accept()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._dragging and (event.buttons() & Qt.MouseButton.LeftButton):
+            self._pan_to_minimap_pos(event.position())
+            event.accept()
+            return
+        event.accept()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+            self._dragging = False
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        event.accept()
+
+    def tabletEvent(self, event: QTabletEvent) -> None:
+        etype = event.type()
+        if etype == QEvent.Type.TabletPress:
+            self._dragging = True
+            self._pan_to_minimap_pos(event.position())
+        elif etype == QEvent.Type.TabletMove and self._dragging:
+            self._pan_to_minimap_pos(event.position())
+        elif etype == QEvent.Type.TabletRelease:
+            self._dragging = False
+        event.accept()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        sheet, vp, _world, scale, ox, oy = self._compute_mapping()
+        p = self._pad._palette
+        if p.name == BLUE:
+            sheet_fill = QColor(186, 212, 245, 24)
+            sheet_border = QColor(186, 212, 245, 92)
+            vp_fill = QColor(124, 192, 248, 36)
+            vp_border = QColor("#7CC0F8")
+        elif is_dark_theme(p):
+            sheet_fill = QColor(200, 210, 224, 22)
+            sheet_border = QColor(180, 190, 206, 86)
+            vp_fill = QColor(126, 168, 216, 36)
+            vp_border = QColor("#7EA8D8")
+        else:
+            sheet_fill = QColor(110, 108, 102, 26)
+            sheet_border = QColor(90, 88, 82, 95)
+            vp_fill = QColor(43, 91, 132, 30)
+            vp_border = QColor("#2B5B84")
+
+        sheet_m = QRectF(
+            sheet.left() * scale + ox,
+            sheet.top() * scale + oy,
+            sheet.width() * scale,
+            sheet.height() * scale,
+        )
+        # Contorno tracejado da folha lógica + miolo cinza discreto
+        dash_pen = QPen(sheet_border, 1.0, Qt.PenStyle.DashLine)
+        painter.setPen(dash_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(sheet_m, 3.0, 3.0)
+
+        inner_m = sheet_m.adjusted(3.0, 3.0, -3.0, -3.0)
+        if inner_m.width() > 4.0 and inner_m.height() > 4.0:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(sheet_fill)
+            painter.drawRoundedRect(inner_m, 2.0, 2.0)
+
+        # Traços reais em escala
+        all_strokes = list(self._pad.strokes)
+        if self._pad._active_stroke is not None:
+            all_strokes.append(self._pad._active_stroke)
+        for stroke in all_strokes:
+            pts = stroke.points
+            if not pts:
+                continue
+            col = self._pad._resolve_stroke_qcolor(stroke.color_key)
+            if len(pts) == 1:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(col)
+                painter.drawEllipse(QPointF(pts[0].x * scale + ox, pts[0].y * scale + oy), 1.1, 1.1)
+                continue
+            path = QPainterPath(QPointF(pts[0].x * scale + ox, pts[0].y * scale + oy))
+            for pt in pts[1:]:
+                path.lineTo(QPointF(pt.x * scale + ox, pt.y * scale + oy))
+            pen = QPen(col, max(1.0, min(2.0, 2.0 * scale + 0.7)), Qt.PenStyle.SolidLine)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(path)
+
+        # Retângulo translúcido do viewport atual com contorno fino na cor de destaque
+        vp_m = QRectF(
+            vp.left() * scale + ox,
+            vp.top() * scale + oy,
+            vp.width() * scale,
+            vp.height() * scale,
+        )
+        painter.setPen(QPen(vp_border, 1.25))
+        painter.setBrush(vp_fill)
+        painter.drawRoundedRect(vp_m, 2.0, 2.0)
+        painter.end()
 
 
 class FlashcardScratchpad(QWidget):
@@ -155,6 +374,22 @@ class FlashcardScratchpad(QWidget):
 
         self._filter = OneEuroStrokeFilter.from_smoothing(42.0)
         self._modulator = StrokeWidthModulator(sensitivity=62.0, curva_gamma=0.0)
+
+        # Minimapa recolhível flutuante no canto inferior direito (começa recolhido por padrão)
+        self._minimap_visible: bool = False
+        self.minimap_panel = FlashcardScratchpadMinimap(self)
+        self.minimap_toggle_btn = QToolButton(self)
+        self.minimap_toggle_btn.setObjectName("FlashcardsScratchMinimapToggle")
+        self.minimap_toggle_btn.setCheckable(True)
+        self.minimap_toggle_btn.setChecked(False)
+        self.minimap_toggle_btn.setFixedSize(_MINIMAP_TOGGLE_SIZE, _MINIMAP_TOGGLE_SIZE)
+        self.minimap_toggle_btn.setIconSize(QSize(14, 14))
+        self.minimap_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.minimap_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.minimap_toggle_btn.toggled.connect(self.set_minimap_visible)
+        self.minimap_toggle_btn.setIcon(icons.icon("map", self._palette.muted, size=14))
+        self.retranslate_ui()
+        self._position_minimap()
 
     # ------------------------------------------------------------------ #
     # Propriedades e API pública                                         #
@@ -295,6 +530,71 @@ class FlashcardScratchpad(QWidget):
         self._offset_x += float(dx)
         self._offset_y += float(dy)
         self.update()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.update()
+
+    def center_on_logical(self, lx: float, ly: float) -> None:
+        """Centraliza o viewport na coordenada lógica `(lx, ly)` sem criar traços."""
+        self._offset_x = float(self.width()) * 0.5 - float(lx) * self._zoom
+        self._offset_y = float(self.height()) * 0.5 - float(ly) * self._zoom
+        self.update()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.update()
+
+    @property
+    def is_minimap_visible(self) -> bool:
+        return self._minimap_visible
+
+    def set_minimap_visible(self, visible: bool) -> None:
+        flag = bool(visible)
+        self._minimap_visible = flag
+        if self.minimap_toggle_btn.isChecked() != flag:
+            self.minimap_toggle_btn.blockSignals(True)
+            self.minimap_toggle_btn.setChecked(flag)
+            self.minimap_toggle_btn.blockSignals(False)
+        self.minimap_panel.setVisible(flag)
+        self.retranslate_ui()
+        self._position_minimap()
+        if flag:
+            self.minimap_panel.raise_()
+            self.minimap_toggle_btn.raise_()
+            self.minimap_panel.update()
+
+    def toggle_minimap(self) -> None:
+        self.set_minimap_visible(not self._minimap_visible)
+
+    def minimap_viewport_rect(self) -> QRectF:
+        """Retorna o retângulo atual do viewport em coordenadas do minimapa."""
+        return self.minimap_panel.viewport_rect_in_minimap()
+
+    def _position_minimap(self) -> None:
+        w = max(0, self.width())
+        h = max(0, self.height())
+        margin = 8
+        tx = max(margin, w - _MINIMAP_TOGGLE_SIZE - margin)
+        ty = max(margin, h - _MINIMAP_TOGGLE_SIZE - margin)
+        self.minimap_toggle_btn.move(tx, ty)
+        # Painel flutuante à esquerda do botão de toggle (ou acima se o widget for estreito)
+        if w >= _MINIMAP_W + _MINIMAP_TOGGLE_SIZE + margin * 3:
+            px = max(margin, tx - _MINIMAP_W - 6)
+            py = max(margin, h - _MINIMAP_H - margin)
+        else:
+            px = max(margin, w - _MINIMAP_W - margin)
+            py = max(margin, ty - _MINIMAP_H - 6)
+        self.minimap_panel.move(px, py)
+        self.minimap_toggle_btn.raise_()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.raise_()
+
+    def retranslate_ui(self) -> None:
+        self.minimap_toggle_btn.setToolTip(
+            i18n.tr(
+                "flashcards.scratchpad.minimap_hide_tooltip"
+                if self._minimap_visible
+                else "flashcards.scratchpad.minimap_show_tooltip"
+            )
+        )
+        self.minimap_panel.retranslate_ui()
 
     def reset_view(self) -> None:
         """Restaura zoom (100%) e deslocamento (0, 0) para o padrão limpo."""
@@ -306,6 +606,8 @@ class FlashcardScratchpad(QWidget):
         self._offset_x = 0.0
         self._offset_y = 0.0
         self.update()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.update()
         if zoom_diff:
             self.zoom_changed.emit(self._zoom)
         self.changed.emit()
@@ -341,6 +643,8 @@ class FlashcardScratchpad(QWidget):
         self._offset_x = vw * 0.5 - cx * self._zoom
         self._offset_y = vh * 0.5 - cy * self._zoom
         self.update()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.update()
         if zoom_diff:
             self.zoom_changed.emit(self._zoom)
         self.changed.emit()
@@ -360,6 +664,8 @@ class FlashcardScratchpad(QWidget):
     def apply_theme(self, palette: Palette) -> None:
         self._palette = palette
         self._color_map = resolve_scratchpad_colors(palette)
+        self.minimap_toggle_btn.setIcon(icons.icon("map", palette.muted, size=14))
+        self.minimap_panel.apply_theme(palette)
         self.update()
 
     def _push_undo_snapshot(self) -> None:
@@ -814,6 +1120,12 @@ class FlashcardScratchpad(QWidget):
             prev_mid_x = mid_x
             prev_mid_y = mid_y
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._position_minimap()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.update()
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -828,3 +1140,5 @@ class FlashcardScratchpad(QWidget):
             self._paint_stroke(painter, self._active_stroke)
         painter.restore()
         painter.end()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.update()

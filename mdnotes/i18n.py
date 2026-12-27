@@ -628,6 +628,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flashcards.scratchpad.zoom_reset_tooltip": "Reset zoom (Ctrl+0) · Shift+Click to fit strokes",
         "flashcards.scratchpad.expand_tooltip": "Expand writing area",
         "flashcards.scratchpad.collapse_tooltip": "Restore compact writing area",
+        "flashcards.scratchpad.minimap_toggle_tooltip": "Toggle minimap",
+        "flashcards.scratchpad.minimap_show_tooltip": "Show minimap",
+        "flashcards.scratchpad.minimap_hide_tooltip": "Hide minimap",
         # Graph view & connected knowledge
         "graph.title": "Graph",
         "graph.local_title": "Local Graph",
@@ -1301,6 +1304,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flashcards.scratchpad.zoom_reset_tooltip": "Redefinir zoom (Ctrl+0) · Shift+Clique para enquadrar traços",
         "flashcards.scratchpad.expand_tooltip": "Expandir área de escrita",
         "flashcards.scratchpad.collapse_tooltip": "Restaurar área de escrita compacta",
+        "flashcards.scratchpad.minimap_toggle_tooltip": "Alternar minimapa",
+        "flashcards.scratchpad.minimap_show_tooltip": "Mostrar minimapa",
+        "flashcards.scratchpad.minimap_hide_tooltip": "Ocultar minimapa",
         # Grafo e conhecimento conectado
         "graph.title": "Grafo",
         "graph.local_title": "Grafo Local",
