@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtGui import QUndoCommand
 
-from ..drawing_model import DrawingImage, DrawingPage, Stroke
+from ..drawing_model import DrawingImage, DrawingPage, OcclusionTape, Stroke
 
 if TYPE_CHECKING:
     from .canvas import DrawingCanvas
@@ -198,3 +198,36 @@ class _PageRemoveCommand(QUndoCommand):
         if self._snapshot is not None and self._index is not None:
             self._canvas.insert_page(self._index, self._snapshot)
             self._canvas.scroll_to_page(self._index)
+
+
+class _TapeChangeCommand(QUndoCommand):
+    """Comando atômico de desfazer/refazer para adicionar ou apagar fitas de oclusão."""
+
+    def __init__(
+        self,
+        canvas: DrawingCanvas,
+        added: list[tuple[str, OcclusionTape]],
+        removed: list[tuple[str, OcclusionTape]],
+        text: str,
+    ) -> None:
+        super().__init__(text)
+        self._canvas = canvas
+        self._added = list(added)
+        self._removed = list(removed)
+        self._first = True
+
+    def redo(self) -> None:
+        if self._first:
+            self._first = False
+            return
+        for _pid, tape in self._removed:
+            self._canvas.remove_tape(tape.id)
+        for pid, tape in self._added:
+            self._canvas.add_tape(tape, page_id=pid)
+
+    def undo(self) -> None:
+        for _pid, tape in self._added:
+            self._canvas.remove_tape(tape.id)
+        for pid, tape in self._removed:
+            self._canvas.add_tape(tape, page_id=pid)
+

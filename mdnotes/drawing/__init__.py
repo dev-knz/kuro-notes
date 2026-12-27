@@ -29,6 +29,7 @@ from .canvas import (
     TOOL_PEN,
     TOOL_SELECT,
     TOOL_SHAPE,
+    TOOL_TAPE,
     DrawingCanvas,
 )
 from .items import (
@@ -46,6 +47,7 @@ from .items import (
     Z_LASSO,
     Z_PAGE,
     Z_PEN,
+    Z_TAPE,
     CanvasImageItem,
     LaserDotItem,
     LaserSegmentItem,
@@ -54,6 +56,7 @@ from .items import (
     SpaceGuideItem,
     StrokeItem,
     StrokeSelectionBoxItem,
+    TapeItem,
 )
 from .minimap import InfiniteMinimap
 from .popovers import BACKGROUND_LABELS, PageStylePopover
@@ -131,6 +134,8 @@ __all__ = [
     "TOOL_PEN",
     "TOOL_SELECT",
     "TOOL_SHAPE",
+    "TOOL_TAPE",
+    "TapeItem",
     "Z_HIGHLIGHTER",
     "Z_IMAGE",
     "Z_LASER",
@@ -138,6 +143,7 @@ __all__ = [
     "Z_LASSO",
     "Z_PAGE",
     "Z_PEN",
+    "Z_TAPE",
     "_PATTERN_TILE_CACHE",
     "CanvasImageItem",
     "DrawingCanvas",

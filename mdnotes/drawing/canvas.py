@@ -90,6 +90,7 @@ from .items import (
     SpaceGuideItem,
     StrokeItem,
     StrokeSelectionBoxItem,
+    TapeItem,
     _laser_color_for,
 )
 from .shapes import (
@@ -97,6 +98,18 @@ from .shapes import (
     SHAPE_AUTO,
     SHAPE_MIN_DRAG_PX,
     generate_shape_points,
+)
+from .tape import (
+    DEFAULT_TAPE_COLOR,
+    DEFAULT_TAPE_WIDTH,
+    TAPE_MIN_DRAG_PX,
+    OcclusionTape,
+    lock_tape_endpoint,
+    new_tape_id,
+    normalize_tape_color,
+    normalize_tape_width,
+    tape_contains_point,
+    tape_length,
 )
 from .tiles import (
     draw_pixel_aligned_grid,
@@ -107,6 +120,7 @@ TOOL_PEN = "pen"
 TOOL_CHALK = "chalk"
 TOOL_ERASER = "eraser"
 TOOL_SHAPE = "shape"
+TOOL_TAPE = "tape"
 TOOL_SELECT = "select"
 TOOL_HAND = "hand"
 TOOL_LASSO = "lasso"
@@ -236,6 +250,8 @@ class CanvasSceneSnapshot:
     page_strokes: dict[str, set[str]]
     image_items: dict[str, CanvasImageItem]
     image_page: dict[str, str]
+    tape_items: dict[str, TapeItem]
+    tape_page: dict[str, str]
     stroke_seq: int
     background: str
     background_color: str | None
@@ -266,6 +282,10 @@ class DrawingCanvas(QGraphicsView):
     imageRemoved = Signal(object)                  # DrawingImage removida
     imageTransformed = Signal(str, object, object) # (id, old_rect, new_rect)
     imageFilesDropped = Signal(object, object)     # (list[Path], QPointF scene_pos)
+    tapeAdded = Signal(object)                     # OcclusionTape recém-criada
+    tapesErased = Signal(object)                   # list[OcclusionTape] apagadas pela borracha
+    tapeRevealedChanged = Signal(str, bool)        # (tape_id, revealed) alterado em modo editável
+    tapesRevealedBatchChanged = Signal(object)     # list[(tape_id, old_revealed, new_revealed)]
     zoomChanged = Signal(float)                    # fator de escala atual
     currentPageChanged = Signal(int, int)          # (página_atual_1based, total_de_páginas)
     interactionStarted = Signal()                  # emitido ao iniciar desenho/apagamento/pan no canvas
@@ -312,6 +332,15 @@ class DrawingCanvas(QGraphicsView):
         self._shape_origin: QPointF | None = None
         self._shape_current: QPointF | None = None
         self._shape_lock_aspect: bool = False
+        self._tape_width: float = DEFAULT_TAPE_WIDTH
+        self._tape_color: str = DEFAULT_TAPE_COLOR
+        self._tape_preview: TapeItem | None = None
+        self._tape_page_drag: PageItem | None = None
+        self._tape_origin: QPointF | None = None
+        self._tape_current: QPointF | None = None
+        self._tape_lock_axis: bool = False
+        self._passive_tape_click_vp: QPointF | None = None
+        self._passive_tape_click_id: str | None = None
         self._read_only: bool = False
         self._pen_cursor_style: str = DEFAULT_PEN_CURSOR
         self._cached_pen_cursor: tuple[str, int, str, QCursor] | None = None
@@ -346,7 +375,10 @@ class DrawingCanvas(QGraphicsView):
         self._stroke_seq = 0
         self._image_items: dict[str, CanvasImageItem] = {}
         self._image_page: dict[str, str] = {}
+        self._tape_items: dict[str, TapeItem] = {}
+        self._tape_page: dict[str, str] = {}
         self._last_erased_pages: dict[str, str] = {}
+        self._last_erased_tape_pages: dict[str, str] = {}
         self._last_removed_image_page: str | None = None
         self._selected_image_id: str | None = None
         self._content_bottom = 0.0
@@ -383,6 +415,8 @@ class DrawingCanvas(QGraphicsView):
         self._erasing = False
         self._erased: list[Stroke] = []
         self._erased_pages_accum: dict[str, str] = {}
+        self._erased_tapes: list[OcclusionTape] = []
+        self._erased_tape_pages_accum: dict[str, str] = {}
         self._last_erase_pos: QPointF | None = None
         self._eraser_size_preset: str = "medium"
         self._eraser_radius_px: float = ERASER_RADIUS_PX
@@ -716,7 +750,6 @@ class DrawingCanvas(QGraphicsView):
                 if (page.type == PAGE_TYPE_PDF or page.grid_spacing is None)
                 else normalize_grid_spacing(page.grid_spacing)
             ),
-            tapes=list(page.tapes),
         )
         pi = self._make_page_item(meta)
         self._scene.addItem(pi)
@@ -727,6 +760,8 @@ class DrawingCanvas(QGraphicsView):
             self.add_image(img, page_id=meta.page_id)
         for st in page.strokes:
             self.add_stroke(st, page_id=meta.page_id)
+        for tp in page.tapes:
+            self.add_tape(tp, page_id=meta.page_id)
         self._relayout_pages()
         return pi
 
@@ -744,12 +779,14 @@ class DrawingCanvas(QGraphicsView):
             self._cancel_lasso_path()
         if self._space_page is pi:
             self._cancel_insert_space()
+        if self._tape_page_drag is pi:
+            self._cancel_tape_drag()
         if self._selection_page_id == page_id:
             self.clear_stroke_selection()
         if self._pdf_sel_page is pi or self._pdf_sel_page_index == idx:
             self.clear_pdf_text_selection()
 
-        # Remove traços e imagens pertencentes à página dos dicionários
+        # Remove traços, imagens e fitas pertencentes à página dos dicionários
         for st in snapshot.strokes:
             item = self._items.pop(st.id, None)
             self._stroke_page.pop(st.id, None)
@@ -761,6 +798,9 @@ class DrawingCanvas(QGraphicsView):
             self._image_page.pop(img.id, None)
             if self._selected_image_id == img.id:
                 self._selected_image_id = None
+        for tp in snapshot.tapes:
+            self._tape_items.pop(tp.id, None)
+            self._tape_page.pop(tp.id, None)
 
         self._pages.pop(idx)
         self._pages_by_id.pop(page_id, None)
@@ -792,8 +832,10 @@ class DrawingCanvas(QGraphicsView):
         infos: list[PageNavInfo] = []
         for idx, pi in enumerate(self._pages):
             pid = pi.page_id
-            has_annot = bool(self._page_strokes.get(pid)) or any(
-                p == pid for p in self._image_page.values()
+            has_annot = (
+                bool(self._page_strokes.get(pid))
+                or any(p == pid for p in self._image_page.values())
+                or any(p == pid for p in self._tape_page.values())
             )
             bg = pi.page.background if pi.page.background is not None else self._background
             bg_col = pi.page.background_color if pi.page.background_color is not None else self._background_color
@@ -1054,6 +1096,19 @@ class DrawingCanvas(QGraphicsView):
         pid = pi.page_id
         page_strokes = [item.stroke for item in self._page_stroke_items(pid)]
         page_images = [item.image for iid, item in self._image_items.items() if self._image_page.get(iid) == pid]
+        page_tapes = [
+            OcclusionTape(
+                id=item.tape.id,
+                p0=item.tape.p0,
+                p1=item.tape.p1,
+                width=item.tape.width,
+                color=item.tape.color,
+                revealed=item.tape.revealed,
+                style=item.tape.style,
+            )
+            for tid, item in self._tape_items.items()
+            if self._tape_page.get(tid) == pid
+        ]
         return DrawingPage(
             page_id=pid,
             type=pi.page.type,
@@ -1066,11 +1121,11 @@ class DrawingCanvas(QGraphicsView):
             grid_spacing=None if pi.is_pdf else pi.page.grid_spacing,
             strokes=page_strokes,
             images=page_images,
-            tapes=list(pi.page.tapes),
+            tapes=page_tapes,
         )
 
     def export_pages(self) -> list[DrawingPage]:
-        """Retorna todas as páginas ordenadas com seus respectivos traços e imagens em coordenadas locais."""
+        """Retorna todas as páginas ordenadas com seus respectivos traços, imagens e fitas em coordenadas locais."""
         if not self._pages:
             self._ensure_default_page()
         return [self._snapshot_page(pi) for pi in self._pages]
@@ -1095,6 +1150,19 @@ class DrawingCanvas(QGraphicsView):
                 for iid, item in self._image_items.items()
                 if self._image_page.get(iid) == pid
             ]
+            page_tapes = [
+                OcclusionTape(
+                    id=item.tape.id,
+                    p0=item.tape.p0,
+                    p1=item.tape.p1,
+                    width=item.tape.width,
+                    color=item.tape.color,
+                    revealed=item.tape.revealed,
+                    style=item.tape.style,
+                )
+                for tid, item in self._tape_items.items()
+                if self._tape_page.get(tid) == pid
+            ]
             meta = DrawingPage(
                 page_id=pid,
                 type=pi.page.type,
@@ -1107,7 +1175,7 @@ class DrawingCanvas(QGraphicsView):
                 grid_spacing=None if pi.is_pdf else pi.page.grid_spacing,
                 strokes=[],
                 images=page_images,
-                tapes=list(pi.page.tapes),
+                tapes=page_tapes,
             )
             out.append((meta, stroke_dicts))
         return out
@@ -1137,6 +1205,9 @@ class DrawingCanvas(QGraphicsView):
     def page_image_count(self, page_id: str) -> int:
         return sum(1 for pid in self._image_page.values() if pid == page_id)
 
+    def page_tape_count(self, page_id: str) -> int:
+        return sum(1 for pid in self._tape_page.values() if pid == page_id)
+
     def set_page_size(self, page_id: str, width: float, height: float) -> bool:
         """Redimensiona uma página em branco (`blank`) e realinha o caderno."""
         pi = self._pages_by_id.get(page_id)
@@ -1154,9 +1225,16 @@ class DrawingCanvas(QGraphicsView):
     def image_page_id(self, image_id: str) -> str:
         return self._image_page.get(image_id) or self.page_id_at(0)
 
+    def tape_page_id(self, tape_id: str) -> str:
+        return self._tape_page.get(tape_id) or self.page_id_at(0)
+
     @property
     def last_erased_pages(self) -> dict[str, str]:
         return dict(self._last_erased_pages)
+
+    @property
+    def last_erased_tape_pages(self) -> dict[str, str]:
+        return dict(self._last_erased_tape_pages)
 
     @property
     def last_removed_image_page(self) -> str | None:
@@ -1186,6 +1264,7 @@ class DrawingCanvas(QGraphicsView):
             self._cancel_lasso_path()
             self.clear_stroke_selection()
             self._cancel_insert_space()
+            self._cancel_tape_drag()
             self.select_image(None)
             self._tool = TOOL_HAND
             self._apply_cursor()
@@ -1201,6 +1280,31 @@ class DrawingCanvas(QGraphicsView):
     @property
     def is_shape_preview_active(self) -> bool:
         return self._shape_preview is not None
+
+    @property
+    def tape_width(self) -> float:
+        return self._tape_width
+
+    def set_tape_width(self, width: float) -> None:
+        self._tape_width = normalize_tape_width(width)
+
+    @property
+    def tape_color(self) -> str:
+        return self._tape_color
+
+    def set_tape_color(self, color: str) -> None:
+        self._tape_color = normalize_tape_color(color)
+
+    @property
+    def is_tape_preview_active(self) -> bool:
+        return self._tape_preview is not None
+
+    @property
+    def tape_count(self) -> int:
+        return len(self._tape_items)
+
+    def tapes(self) -> list[OcclusionTape]:
+        return [item.tape for item in self._tape_items.values()]
 
     def set_shape_kind(self, kind: str) -> None:
         if kind not in ALL_SHAPE_KINDS:
@@ -1219,6 +1323,7 @@ class DrawingCanvas(QGraphicsView):
             TOOL_CHALK,
             TOOL_ERASER,
             TOOL_SHAPE,
+            TOOL_TAPE,
             TOOL_SELECT,
             TOOL_HAND,
             TOOL_LASSO,
@@ -1229,6 +1334,7 @@ class DrawingCanvas(QGraphicsView):
                 if (
                     self._current is not None
                     or self._shape_preview is not None
+                    or self._tape_preview is not None
                     or self._erasing
                     or self._panning
                     or self._img_drag_mode is not None
@@ -1239,6 +1345,8 @@ class DrawingCanvas(QGraphicsView):
                 self._mouse_drawing = False
             if tool != TOOL_SHAPE:
                 self._cancel_shape_drag()
+            if tool != TOOL_TAPE:
+                self._cancel_tape_drag()
             if tool != TOOL_LASER and self._laser_active:
                 self.end_laser()
             if tool != TOOL_LASSO:
@@ -1649,7 +1757,14 @@ class DrawingCanvas(QGraphicsView):
         self._stroke_seq = 0
         self._image_items.clear()
         self._image_page.clear()
+        self._tape_items.clear()
+        self._tape_page.clear()
+        self._tape_preview = None
+        self._tape_page_drag = None
+        self._tape_origin = None
+        self._tape_current = None
         self._last_erased_pages.clear()
+        self._last_erased_tape_pages.clear()
         self._last_removed_image_page = None
         self._content_bottom = 0.0
         self._pdf_cache.close_all()
@@ -1727,7 +1842,6 @@ class DrawingCanvas(QGraphicsView):
                         if (page.type == PAGE_TYPE_PDF or page.grid_spacing is None)
                         else normalize_grid_spacing(page.grid_spacing)
                     ),
-                    tapes=list(page.tapes),
                 )
                 pi = self._make_page_item(meta)
                 self._scene.addItem(pi)
@@ -1738,6 +1852,8 @@ class DrawingCanvas(QGraphicsView):
                     self.add_image(img, page_id=meta.page_id)
                 for st in page.strokes:
                     self.add_stroke(st, page_id=meta.page_id)
+                for tp in page.tapes:
+                    self.add_tape(tp, page_id=meta.page_id)
             self._relayout_pages()
         finally:
             self._batch_loading = False
@@ -1760,6 +1876,8 @@ class DrawingCanvas(QGraphicsView):
         self.clear_laser()
         self.clear_search_highlights()
         self.clear_pdf_text_selection()
+        self._cancel_shape_drag()
+        self._cancel_tape_drag()
         if self._selected_stroke_ids or self._selection_box is not None or self._lasso_path_item is not None:
             self.clear_stroke_selection()
         if self._space_guide is not None:
@@ -1797,6 +1915,8 @@ class DrawingCanvas(QGraphicsView):
             page_strokes=self._page_strokes,
             image_items=self._image_items,
             image_page=self._image_page,
+            tape_items=self._tape_items,
+            tape_page=self._tape_page,
             stroke_seq=self._stroke_seq,
             background=self._background,
             background_color=self._background_color,
@@ -1821,8 +1941,11 @@ class DrawingCanvas(QGraphicsView):
         self._page_strokes = {}
         self._image_items = {}
         self._image_page = {}
+        self._tape_items = {}
+        self._tape_page = {}
         self._stroke_seq = 0
         self._last_erased_pages.clear()
+        self._last_erased_tape_pages.clear()
         self._last_removed_image_page = None
         self._content_bottom = 0.0
         return snap
@@ -1852,6 +1975,8 @@ class DrawingCanvas(QGraphicsView):
             self._page_strokes = snap.page_strokes
             self._image_items = snap.image_items
             self._image_page = snap.image_page
+            self._tape_items = snap.tape_items
+            self._tape_page = snap.tape_page
             self._stroke_seq = snap.stroke_seq
             self._background = snap.background
             self._background_color = snap.background_color
@@ -1861,6 +1986,7 @@ class DrawingCanvas(QGraphicsView):
             self._content_bottom = snap.content_bottom
             self._manual_zoom = snap.manual_zoom
             self._last_erased_pages.clear()
+            self._last_erased_tape_pages.clear()
             self._last_removed_image_page = None
 
             self.set_zoom_scale(snap.zoom_scale)
@@ -2307,6 +2433,203 @@ class DrawingCanvas(QGraphicsView):
         self.strokeEnded.emit()
         return item.stroke
 
+    # ------------------------------------------------------------------ #
+    # Fita de Oclusão (Tape)                                             #
+    # ------------------------------------------------------------------ #
+
+    def add_tape(self, tape: OcclusionTape, page_id: str | None = None) -> TapeItem:
+        """Adiciona uma `OcclusionTape` à página especificada (ou primeira página)."""
+        if not self._pages:
+            self._ensure_default_page()
+        pi = self._pages_by_id.get(page_id) if page_id else self._pages[0]
+        if pi is None:
+            pi = self._pages[0]
+        existing = self._tape_items.pop(tape.id, None)
+        if existing is not None and existing.scene() is self._scene:
+            self._scene.removeItem(existing)
+        item = TapeItem(tape, page_id=pi.page_id, parent=pi)
+        self._tape_items[tape.id] = item
+        self._tape_page[tape.id] = pi.page_id
+        if not self._batch_loading:
+            self._maybe_grow_single_blank_page(pi, item.boundingRect().bottom())
+        return item
+
+    def remove_tape(self, tape_id: str) -> OcclusionTape | None:
+        """Remove uma fita de oclusão pelo ID e retorna o objeto removido."""
+        item = self._tape_items.pop(tape_id, None)
+        self._tape_page.pop(tape_id, None)
+        if item is None:
+            return None
+        if item.scene() is self._scene:
+            self._scene.removeItem(item)
+        return item.tape
+
+    def tape_at(self, scene_pos: QPointF, *, tolerance: float = 4.0) -> OcclusionTape | None:
+        """Retorna a fita no topo sob `scene_pos` (ordem inversa de criação), ou None."""
+        if not self._tape_items or not self._pages:
+            return None
+        pi = self.page_for_scene_pos(scene_pos)
+        local_pos = pi.mapFromScene(scene_pos)
+        pt = (float(local_pos.x()), float(local_pos.y()))
+        tol = float(tolerance) / max(self.scale_factor, 0.5)
+        for item in reversed(list(self._tape_items.values())):
+            if self._tape_page.get(item.tape.id) != pi.page_id:
+                continue
+            if tape_contains_point(item.tape, pt, tolerance=tol):
+                return item.tape
+        return None
+
+    def set_tape_revealed(
+        self,
+        tape_id: str,
+        revealed: bool,
+        *,
+        emit_signal: bool = True,
+    ) -> bool:
+        """Define o estado `revealed` de uma fita; respeita read-only (visual apenas)."""
+        item = self._tape_items.get(tape_id)
+        if item is None:
+            return False
+        flag = bool(revealed)
+        if item.tape.revealed == flag:
+            return False
+        item.set_revealed(flag)
+        if emit_signal and not self._read_only:
+            self.tapeRevealedChanged.emit(tape_id, flag)
+        return True
+
+    def toggle_tape_revealed(
+        self,
+        tape_id: str,
+        *,
+        emit_signal: bool = True,
+    ) -> bool | None:
+        """Alterna `revealed` de uma fita e retorna o novo valor (ou None se inexistente)."""
+        item = self._tape_items.get(tape_id)
+        if item is None:
+            return None
+        new_val = not item.tape.revealed
+        self.set_tape_revealed(tape_id, new_val, emit_signal=emit_signal)
+        return new_val
+
+    def set_page_tapes_revealed(
+        self,
+        page_index: int | None,
+        revealed: bool,
+        *,
+        emit_signal: bool = True,
+    ) -> list[tuple[str, bool, bool]]:
+        """Mostra ou oculta todas as fitas da página indicada (ou página atual se None)."""
+        if not self._pages:
+            return []
+        idx = self.current_page_index if page_index is None else int(page_index)
+        idx = max(0, min(idx, len(self._pages) - 1))
+        pid = self._pages[idx].page_id
+        flag = bool(revealed)
+        changes: list[tuple[str, bool, bool]] = []
+        for tid, item in self._tape_items.items():
+            if self._tape_page.get(tid) != pid:
+                continue
+            old_val = bool(item.tape.revealed)
+            if old_val != flag:
+                item.set_revealed(flag)
+                changes.append((tid, old_val, flag))
+        if changes and emit_signal and not self._read_only:
+            self.tapesRevealedBatchChanged.emit(changes)
+        return changes
+
+    def _cancel_tape_drag(self) -> None:
+        if self._tape_preview is not None:
+            if self._tape_preview.scene() is not None:
+                self._scene.removeItem(self._tape_preview)
+            self._tape_preview = None
+        self._tape_page_drag = None
+        self._tape_origin = None
+        self._tape_current = None
+        self._tape_lock_axis = False
+
+    def begin_tape_drag(self, scene_pos: QPointF, *, lock_axis: bool = False) -> None:
+        """Inicia o preview ao vivo de uma fita de oclusão sem poluir Undo nem marcar dirty."""
+        if self._read_only:
+            return
+        self._cancel_tape_drag()
+        pi = self.page_for_scene_pos(scene_pos)
+        local_pos = pi.mapFromScene(scene_pos)
+        p0 = (round(local_pos.x(), 2), round(local_pos.y(), 2))
+        tape = OcclusionTape(
+            id=new_tape_id(),
+            p0=p0,
+            p1=p0,
+            width=self._tape_width,
+            color=self._tape_color,
+            revealed=False,
+        )
+        preview = TapeItem(tape, page_id=pi.page_id, preview=True, parent=pi)
+        self._tape_preview = preview
+        self._tape_page_drag = pi
+        self._tape_origin = QPointF(local_pos)
+        self._tape_current = QPointF(local_pos)
+        self._tape_lock_axis = bool(lock_axis)
+
+    def extend_tape_drag(self, scene_pos: QPointF, *, lock_axis: bool | None = None) -> None:
+        """Atualiza o preview ao vivo da fita durante o arraste."""
+        item = self._tape_preview
+        pi = self._tape_page_drag
+        origin = self._tape_origin
+        if item is None or pi is None or origin is None:
+            return
+        if lock_axis is not None:
+            self._tape_lock_axis = bool(lock_axis)
+        local_pos = pi.mapFromScene(scene_pos)
+        self._tape_current = QPointF(local_pos)
+        p0 = (origin.x(), origin.y())
+        p1 = (local_pos.x(), local_pos.y())
+        if self._tape_lock_axis:
+            p1 = lock_tape_endpoint(p0, p1)
+        item.set_geometry(p0, p1, width=self._tape_width)
+        self._maybe_grow_single_blank_page(pi, item.boundingRect().bottom())
+
+    def end_tape_drag(self) -> OcclusionTape | None:
+        """Finaliza a fita ao soltar, ou alterna `revealed` se foi clique curto sobre fita existente."""
+        item, self._tape_preview = self._tape_preview, None
+        pi, self._tape_page_drag = self._tape_page_drag, None
+        origin, self._tape_origin = self._tape_origin, None
+        current, self._tape_current = self._tape_current, None
+        lock_axis = self._tape_lock_axis
+        self._tape_lock_axis = False
+        if item is None or pi is None or origin is None or current is None:
+            if item is not None and item.scene() is not None:
+                self._scene.removeItem(item)
+            return None
+
+        if item.scene() is not None:
+            self._scene.removeItem(item)
+
+        p0 = (origin.x(), origin.y())
+        p1 = (current.x(), current.y())
+        if lock_axis:
+            p1 = lock_tape_endpoint(p0, p1)
+
+        if tape_length(p0, p1) < TAPE_MIN_DRAG_PX:
+            # Clique curto sobre uma fita existente alterna `revealed`
+            scene_click = pi.mapToScene(origin)
+            hit = self.tape_at(scene_click)
+            if hit is not None:
+                self.toggle_tape_revealed(hit.id, emit_signal=not self._read_only)
+            return None
+
+        committed = OcclusionTape(
+            id=item.tape.id,
+            p0=(round(p0[0], 2), round(p0[1], 2)),
+            p1=(round(p1[0], 2), round(p1[1], 2)),
+            width=self._tape_width,
+            color=self._tape_color,
+            revealed=False,
+        )
+        self.add_tape(committed, page_id=pi.page_id)
+        self.tapeAdded.emit(committed)
+        return committed
+
     @property
     def eraser_size_preset(self) -> str:
         return self._eraser_size_preset
@@ -2331,7 +2654,7 @@ class DrawingCanvas(QGraphicsView):
         self._eraser_highlighter_only = bool(enabled)
 
     def erase_at(self, scene_pos: QPointF) -> list[Stroke]:
-        """Apaga por inteiro os traços sob o ponto (e ao longo do segmento desde o último ponto)."""
+        """Apaga por inteiro traços e fitas sob o ponto (e ao longo do segmento desde o último ponto)."""
         if self._read_only:
             return []
         radius = self._eraser_radius_px / max(self.scale_factor, 1e-6)
@@ -2346,6 +2669,7 @@ class DrawingCanvas(QGraphicsView):
         self._last_erase_pos = scene_pos
 
         removed: list[Stroke] = []
+        removed_tapes: list[OcclusionTape] = []
         hits = self._scene.items(
             area, Qt.ItemSelectionMode.IntersectsItemShape, Qt.SortOrder.DescendingOrder, QTransform()
         )
@@ -2358,7 +2682,16 @@ class DrawingCanvas(QGraphicsView):
                 if stroke is not None:
                     removed.append(stroke)
                     self._erased_pages_accum[stroke.id] = pid
+            elif isinstance(item, TapeItem) and item.tape.id in self._tape_items:
+                if self._eraser_highlighter_only:
+                    continue
+                pid = self._tape_page.get(item.tape.id) or item.page_id or self.page_id_at(0)
+                tape = self.remove_tape(item.tape.id)
+                if tape is not None:
+                    removed_tapes.append(tape)
+                    self._erased_tape_pages_accum[tape.id] = pid
         self._erased.extend(removed)
+        self._erased_tapes.extend(removed_tapes)
         return removed
 
     # ------------------------------------------------------------------ #
@@ -3240,6 +3573,8 @@ class DrawingCanvas(QGraphicsView):
     def _begin_interaction(self, pos: QPointF, pressure: float) -> None:
         self.interactionStarted.emit()
         scene_pos = self._to_scene(pos)
+        self._passive_tape_click_vp = None
+        self._passive_tape_click_id = None
         if self._shift_text_select and not self._temp_eraser and self.has_pdf_pages:
             pi = self.page_for_scene_pos(scene_pos)
             if pi.is_pdf and pi.contains(pi.mapFromScene(scene_pos)):
@@ -3251,6 +3586,11 @@ class DrawingCanvas(QGraphicsView):
             or self._temp_pan
             or (self._tool == TOOL_HAND and not self._temp_eraser)
         ):
+            if not self._space_down and not self._temp_pan:
+                hit_tape = self.tape_at(scene_pos)
+                if hit_tape is not None:
+                    self._passive_tape_click_vp = QPointF(pos)
+                    self._passive_tape_click_id = hit_tape.id
             self._begin_pan(pos)
             return
 
@@ -3291,8 +3631,14 @@ class DrawingCanvas(QGraphicsView):
             return
 
         if self._tool == TOOL_SELECT and not self._temp_eraser:
+            hit_tape = self.tape_at(scene_pos)
+            if hit_tape is not None:
+                self._passive_tape_click_vp = QPointF(pos)
+                self._passive_tape_click_id = hit_tape.id
             hit = self._image_at(scene_pos)
             if hit is not None:
+                self._passive_tape_click_vp = None
+                self._passive_tape_click_id = None
                 self.clear_pdf_text_selection()
                 self.select_image(hit.image.id)
                 self._begin_image_drag(hit, "move", scene_pos)
@@ -3310,10 +3656,17 @@ class DrawingCanvas(QGraphicsView):
             self._erasing = True
             self._erased = []
             self._erased_pages_accum = {}
+            self._erased_tapes = []
+            self._erased_tape_pages_accum = {}
             self._last_erase_pos = None
             self.erase_at(scene_pos)
         elif self._tool == TOOL_LASER:
             self.begin_laser(scene_pos)
+        elif self._tool == TOOL_TAPE:
+            shift_down = bool(
+                QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
+            self.begin_tape_drag(scene_pos, lock_axis=shift_down)
         elif self._tool == TOOL_SHAPE and self._shape_kind != SHAPE_AUTO:
             shift_down = bool(
                 QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier
@@ -3323,6 +3676,11 @@ class DrawingCanvas(QGraphicsView):
             self.begin_stroke(scene_pos, pressure, viewport_pos=pos)
 
     def _continue_interaction(self, pos: QPointF, pressure: float) -> None:
+        if self._passive_tape_click_vp is not None:
+            d = pos - self._passive_tape_click_vp
+            if math.hypot(d.x(), d.y()) >= 6.0:
+                self._passive_tape_click_vp = None
+                self._passive_tape_click_id = None
         if self._pdf_sel_dragging:
             self._extend_pdf_text_select(self._to_scene(pos))
         elif self._panning:
@@ -3339,6 +3697,11 @@ class DrawingCanvas(QGraphicsView):
             self.erase_at(self._to_scene(pos))
         elif self._laser_active:
             self.extend_laser(self._to_scene(pos))
+        elif self._tape_preview is not None:
+            shift_down = bool(
+                QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
+            self.extend_tape_drag(self._to_scene(pos), lock_axis=shift_down)
         elif self._shape_preview is not None:
             shift_down = bool(
                 QGuiApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier
@@ -3348,10 +3711,17 @@ class DrawingCanvas(QGraphicsView):
             self.extend_stroke(self._to_scene(pos), pressure, viewport_pos=pos)
 
     def _end_interaction(self) -> None:
+        passive_tid = self._passive_tape_click_id
+        self._passive_tape_click_vp = None
+        self._passive_tape_click_id = None
         if self._pdf_sel_dragging:
             self._end_pdf_text_select()
+            if passive_tid is not None and not self._pdf_sel_text:
+                self.toggle_tape_revealed(passive_tid, emit_signal=not self._read_only)
         elif self._panning:
             self._end_pan()
+            if passive_tid is not None:
+                self.toggle_tape_revealed(passive_tid, emit_signal=not self._read_only)
         elif self._img_drag_mode is not None:
             self._end_image_drag()
         elif self._lasso_drag_mode is not None:
@@ -3365,15 +3735,24 @@ class DrawingCanvas(QGraphicsView):
             self._last_erase_pos = None
             erased, self._erased = self._erased, []
             erased_pages, self._erased_pages_accum = self._erased_pages_accum, {}
+            erased_tapes, self._erased_tapes = self._erased_tapes, []
+            erased_tape_pages, self._erased_tape_pages_accum = self._erased_tape_pages_accum, {}
             if erased:
                 self._last_erased_pages = erased_pages
                 self.strokesErased.emit(erased)
+            if erased_tapes:
+                self._last_erased_tape_pages = erased_tape_pages
+                self.tapesErased.emit(erased_tapes)
         elif self._laser_active:
             self.end_laser()
+        elif self._tape_preview is not None:
+            self.end_tape_drag()
         elif self._shape_preview is not None:
             self.end_shape_drag()
         elif self._current is not None:
             self.end_stroke()
+        elif passive_tid is not None:
+            self.toggle_tape_revealed(passive_tid, emit_signal=not self._read_only)
         self._temp_eraser = False
         self._temp_pan = False
         self._shift_text_select = False
@@ -3516,7 +3895,7 @@ class DrawingCanvas(QGraphicsView):
         elif event.button() == Qt.MouseButton.LeftButton:
             self.setFocus()
             self._shift_text_select = (
-                self._tool != TOOL_SHAPE
+                self._tool not in (TOOL_SHAPE, TOOL_TAPE)
                 and bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             )
             self._mouse_drawing = True

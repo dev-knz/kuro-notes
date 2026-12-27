@@ -122,6 +122,7 @@ from .commands import (
     _StrokeChangeCommand,
     _StrokeColorCommand,
     _StrokeGeometryCommand,
+    _TapeChangeCommand,
 )
 from .context_dock import (
     CONTEXT_DOCK_RIGHT_MARGIN,
@@ -151,6 +152,7 @@ from .preset_dock import (
     dumps_pen_presets,
     loads_pen_presets,
 )
+from .tape import OcclusionTape
 
 AUTOSAVE_DEBOUNCE_MS = 700
 VIEW_STATE_DEBOUNCE_MS = 300
@@ -414,6 +416,10 @@ class DrawingView(QWidget):
         self.canvas.imageRemoved.connect(self._on_image_removed)
         self.canvas.imageTransformed.connect(self._on_image_transformed)
         self.canvas.imageFilesDropped.connect(self._on_image_files_dropped)
+        self.canvas.tapeAdded.connect(self._on_tape_added)
+        self.canvas.tapesErased.connect(self._on_tapes_erased)
+        self.canvas.tapeRevealedChanged.connect(self._on_tape_revealed_changed)
+        self.canvas.tapesRevealedBatchChanged.connect(self._on_tapes_revealed_batch_changed)
         self.canvas.zoomChanged.connect(self._update_zoom_label)
         self.canvas.verticalScrollBar().valueChanged.connect(self._update_selection_bar)
         self.canvas.horizontalScrollBar().valueChanged.connect(self._update_selection_bar)
@@ -3497,6 +3503,42 @@ class DrawingView(QWidget):
         new_rect: tuple[float, float, float, float],
     ) -> None:
         self._undo.push(_ImageTransformCommand(self.canvas, image_id, old_rect, new_rect))
+
+    def _on_tape_added(self, tape: OcclusionTape) -> None:
+        pid = self.canvas.tape_page_id(tape.id)
+        self._undo.push(_TapeChangeCommand(self.canvas, [(pid, tape)], [], "Adicionar fita"))
+
+    def _on_tapes_erased(self, tapes: list[OcclusionTape]) -> None:
+        page_map = self.canvas.last_erased_tape_pages
+        fallback = self.canvas.page_id_at(0)
+        removed = [(page_map.get(t.id, fallback), t) for t in tapes]
+        self._undo.push(_TapeChangeCommand(self.canvas, [], removed, "Apagar fita"))
+
+    def _on_tape_revealed_changed(self, _tape_id: str, _revealed: bool) -> None:
+        if self._read_only:
+            return
+        self._extra_dirty = True
+        self._after_change()
+
+    def _on_tapes_revealed_batch_changed(self, _changes: list[tuple[str, bool, bool]]) -> None:
+        if self._read_only:
+            return
+        self._extra_dirty = True
+        self._after_change()
+
+    def reveal_all_tapes_on_current_page(self) -> int:
+        """Revela todas as fitas da página atual (visual apenas em modo somente leitura)."""
+        changes = self.canvas.set_page_tapes_revealed(
+            None, True, emit_signal=not self._read_only
+        )
+        return len(changes)
+
+    def hide_all_tapes_on_current_page(self) -> int:
+        """Oculta todas as fitas da página atual (visual apenas em modo somente leitura)."""
+        changes = self.canvas.set_page_tapes_revealed(
+            None, False, emit_signal=not self._read_only
+        )
+        return len(changes)
 
     def _on_stack_changed(self, _index: int) -> None:
         self._after_change()

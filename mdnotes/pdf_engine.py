@@ -559,6 +559,32 @@ def _draw_strokes_on_pdf_page(pdf_page, page: DrawingPage, sx: float, sy: float)
         shape.commit()
 
 
+def _draw_tapes_on_pdf_page(pdf_page, page: DrawingPage, sx: float, sy: float) -> None:
+    """Desenha fitas de oclusão ocultas (`revealed=False`) de forma opaca acima da tinta no PDF."""
+    from .drawing.tape import tape_serrated_polygon
+
+    for tape in page.tapes:
+        if tape.revealed:
+            continue
+        poly = tape_serrated_polygon(tape.p0, tape.p1, tape.width)
+        if len(poly) < 3:
+            continue
+        scaled = [(x * sx, y * sy) for x, y in poly]
+        rgb = _hex_to_rgb_unit(tape.color)
+        border_rgb = tuple(max(0.0, c * 0.82) for c in rgb)
+        shape = pdf_page.new_shape()
+        shape.draw_polyline(scaled)
+        shape.finish(
+            color=border_rgb,
+            fill=rgb,
+            width=0.6,
+            closePath=True,
+            fill_opacity=1.0,
+            stroke_opacity=0.92,
+        )
+        shape.commit()
+
+
 def export_annotated_pdf(
     pages: list[DrawingPage],
     out_path: Path,
@@ -635,6 +661,8 @@ def export_annotated_pdf(
 
             if page.strokes:
                 _draw_strokes_on_pdf_page(pdf_page, page, sx, sy)
+            if page.tapes:
+                _draw_tapes_on_pdf_page(pdf_page, page, sx, sy)
 
         # Gravação atômica via arquivo temporário na mesma pasta
         fd, tmp_name = tempfile.mkstemp(prefix=".", suffix=".pdf.tmp", dir=out_path.parent)

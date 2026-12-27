@@ -26,8 +26,10 @@ from ..drawing_model import (
     PAGE_TYPE_PDF,
     PAPER_DARK_DEFAULT,
     PAPER_LIGHT_DEFAULT,
+    TAPE_STYLE_STRIPED,
     DrawingImage,
     DrawingPage,
+    OcclusionTape,
     Stroke,
     adaptive_pattern_color,
     is_dark_color,
@@ -38,6 +40,7 @@ from ..drawing_model import (
 )
 from ..pdf_engine import PDF_RENDER_SCALE, PdfDocumentCache, resolve_pdf_path
 from .chalk import chalk_density_level, chalk_segment_width, make_chalk_pen
+from .tape import tape_bounding_box, tape_serrated_polygon
 from .tiles import draw_pixel_aligned_grid, pattern_tile_pixmap
 
 LASER_TRAIL_DURATION_S = 1.2      # duração do fade-out de cada segmento do rastro (1,2 s)
@@ -47,6 +50,7 @@ Z_PAGE = 0.0                      # container da página (filhos ficam acima ord
 Z_IMAGE = -10.0                   # imagens sempre atrás de marca-textos e tinta
 Z_HIGHLIGHTER = 1.0               # marca-texto sempre abaixo da tinta normal
 Z_PEN = 10.0                      # traços de caneta sempre acima do marca-texto
+Z_TAPE = 30.0                     # fitas de oclusão sempre acima de PDF, imagens e tinta
 Z_LASSO = 90.0                    # contorno de laço e caixa de seleção acima dos traços
 Z_LASER = 100.0                   # rastro do laser sempre acima das páginas e traços
 Z_LASER_DOT = 101.0               # ponto brilhante do laser acima do rastro
@@ -1226,4 +1230,109 @@ class SpaceGuideItem(QGraphicsItem):
         main_pen.setCosmetic(True)
         painter.setPen(main_pen)
         painter.drawLine(QPointF(0.0, cur_y), QPointF(self._page_width, cur_y))
+
+
+class TapeItem(QGraphicsItem):
+    """Fita de oclusão renderizada acima do PDF, imagens e traços (Z_TAPE)."""
+
+    def __init__(
+        self,
+        tape: OcclusionTape,
+        page_id: str = "",
+        *,
+        preview: bool = False,
+        parent: QGraphicsItem | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.tape = tape
+        self.page_id = page_id
+        self._preview = bool(preview)
+        self._poly = QPolygonF()
+        self._shape_path = QPainterPath()
+        self._bounds = QRectF()
+        self.setZValue(Z_TAPE)
+        self.rebuild_geometry()
+
+    def rebuild_geometry(self) -> None:
+        self.prepareGeometryChange()
+        pts = tape_serrated_polygon(self.tape.p0, self.tape.p1, self.tape.width)
+        self._poly = QPolygonF([QPointF(x, y) for x, y in pts])
+        path = QPainterPath()
+        if not self._poly.isEmpty():
+            path.addPolygon(self._poly)
+            path.closeSubpath()
+        self._shape_path = path
+        min_x, min_y, max_x, max_y = tape_bounding_box(
+            self.tape.p0, self.tape.p1, self.tape.width, pad=4.0
+        )
+        self._bounds = QRectF(min_x, min_y, max(1.0, max_x - min_x), max(1.0, max_y - min_y))
+        self.update()
+
+    def set_geometry(
+        self,
+        p0: tuple[float, float],
+        p1: tuple[float, float],
+        *,
+        width: float | None = None,
+    ) -> None:
+        self.tape.p0 = (round(float(p0[0]), 2), round(float(p0[1]), 2))
+        self.tape.p1 = (round(float(p1[0]), 2), round(float(p1[1]), 2))
+        if width is not None:
+            self.tape.width = float(width)
+        self.rebuild_geometry()
+
+    def set_revealed(self, revealed: bool) -> None:
+        flag = bool(revealed)
+        if self.tape.revealed != flag:
+            self.tape.revealed = flag
+            self.update()
+
+    def boundingRect(self) -> QRectF:
+        return self._bounds
+
+    def shape(self) -> QPainterPath:
+        return self._shape_path
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        if self._poly.isEmpty():
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        base = QColor(self.tape.color)
+        if not base.isValid():
+            base = QColor("#d9ccb4")
+
+        if self.tape.revealed:
+            # Estado revelado: preenchimento translúcido (~14%) + contorno tracejado nítido
+            fill = QColor(base)
+            fill.setAlpha(36)
+            border = QColor(base).darker(135) if not is_dark_color(base.name()) else QColor(base).lighter(145)
+            border.setAlpha(155)
+            pen = QPen(border, 1.35, Qt.PenStyle.DashLine)
+            pen.setCosmetic(True)
+            painter.setBrush(QBrush(fill))
+            painter.setPen(pen)
+            painter.drawPolygon(self._poly)
+        else:
+            # Estado oculto: preenchimento fosco opaco bloqueando totalmente o conteúdo abaixo
+            fill = QColor(base)
+            fill.setAlpha(218 if self._preview else 255)
+            border = QColor(base).darker(122) if not is_dark_color(base.name()) else QColor(base).lighter(130)
+            border.setAlpha(210 if self._preview else 235)
+            painter.setBrush(QBrush(fill))
+            pen = QPen(border, 1.1)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.drawPolygon(self._poly)
+
+            # Textura diagonal fosca bem sutil (estilo fita adesiva de estudo)
+            if self.tape.style == TAPE_STYLE_STRIPED:
+                painter.save()
+                painter.setClipPath(self._shape_path)
+                stripe = QColor(0, 0, 0, 18) if not is_dark_color(base.name()) else QColor(255, 255, 255, 22)
+                stripe_brush = QBrush(stripe, Qt.BrushStyle.BDiagPattern)
+                painter.fillRect(self._bounds, stripe_brush)
+                painter.restore()
+        painter.restore()
+
 
