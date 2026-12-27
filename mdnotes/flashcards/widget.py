@@ -155,6 +155,7 @@ class FlashcardsWidget(QWidget):
         self._study_queue: list[int] = []
         self._session_preserve_priority: bool = True
         self._current_card: Card | None = None
+        self._scratchpad_card_id: int | None = None
         self._current_source_target: tuple[Path, int] | None = None
         self._answer_revealed: bool = False
         self._study_now: datetime | None = None  # opcional para testes determinísticos
@@ -1033,6 +1034,7 @@ class FlashcardsWidget(QWidget):
         self._is_difficult_study = False
         self._study_queue = []
         self._current_card = None
+        self._scratchpad_card_id = None
         self._answer_revealed = False
         self.scratchpad.clear()
         self._update_study_card_width()
@@ -1048,6 +1050,7 @@ class FlashcardsWidget(QWidget):
         self._is_difficult_study = False
         self._study_queue = []
         self._current_card = None
+        self._scratchpad_card_id = None
         self._answer_revealed = False
         self.scratchpad.clear()
         self._update_study_card_width()
@@ -1058,8 +1061,45 @@ class FlashcardsWidget(QWidget):
         self._decks = self.store.list_decks(now=self._study_now)
         self._populate_deck_table()
 
+    def _update_study_counters(self, *, now: datetime | None = None) -> None:
+        ref = now if now is not None else self._study_now
+        if self._is_difficult_study:
+            remaining = len(self._study_queue) + (1 if self._current_card is not None else 0)
+            self.study_deck_label.setText("Revisar cartões difíceis")
+            self.study_new_label.setText(f"Fila: {remaining}")
+            self.study_learn_label.setText("")
+            self.study_review_label.setText("")
+            return
+        if self._is_unified_study:
+            decks = self._decks
+            total_new = sum(d.new_count for d in decks)
+            total_learn = sum(d.learning_count for d in decks)
+            total_review = sum(d.review_count for d in decks)
+            self.study_deck_label.setText(i18n.tr("flashcards.study_due_title"))
+            self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=total_new))
+            self.study_learn_label.setText(
+                i18n.tr("flashcards.study_counter.learning", count=total_learn)
+            )
+            self.study_review_label.setText(
+                i18n.tr("flashcards.study_counter.review", count=total_review)
+            )
+            return
+        if self._active_deck_id is not None:
+            deck = self.store.get_deck(self._active_deck_id, now=ref)
+            if deck is not None:
+                self.study_deck_label.setText(deck.name)
+                self.study_new_label.setText(
+                    i18n.tr("flashcards.study_counter.new", count=deck.new_count)
+                )
+                self.study_learn_label.setText(
+                    i18n.tr("flashcards.study_counter.learning", count=deck.learning_count)
+                )
+                self.study_review_label.setText(
+                    i18n.tr("flashcards.study_counter.review", count=deck.review_count)
+                )
+
     def refresh(self, *, now: datetime | None = None) -> None:
-        """Atualiza a tabela de baralhos, o gerenciador ou a sessão de estudo ativa."""
+        """Atualiza a tabela de baralhos, o gerenciador ou a sessão de estudo ativa sem perder o card em curso."""
         ref = now if now is not None else self._study_now
         self._decks = self.store.list_decks(now=ref)
         self._populate_deck_table()
@@ -1068,6 +1108,15 @@ class FlashcardsWidget(QWidget):
             or self._is_difficult_study
             or self._active_deck_id is not None
         ):
+            if self._current_card is not None:
+                fresh = self.store.get_card(self._current_card.id)
+                if fresh is not None:
+                    self._current_card = fresh
+                    self._update_study_counters(now=ref)
+                    self._render_study_card(now=ref)
+                    return
+                self._scratchpad_card_id = None
+                self.scratchpad.clear()
             self._load_next_card(now=ref)
         elif self.is_browsing:
             self.browser_page.refresh()
@@ -1789,6 +1838,9 @@ class FlashcardsWidget(QWidget):
         card = self._current_card
         if card is None:
             return
+        if self._scratchpad_card_id is not None and self._scratchpad_card_id != card.id:
+            self.scratchpad.clear()
+        self._scratchpad_card_id = card.id
         ref = now if now is not None else self._study_now
         avail_w = max(220, self.study_card_frame.width() - 68) if self.study_card_frame.width() > 140 else None
 
@@ -1881,6 +1933,7 @@ class FlashcardsWidget(QWidget):
         self.back_label.hide()
         self.back_image_label.clear_image()
         self.back_image_label.hide()
+        self._scratchpad_card_id = None
         self.scratchpad.clear()
         self.scratchpad_toggle_btn.setVisible(False)
         self.scratchpad_toggle_btn.setEnabled(False)

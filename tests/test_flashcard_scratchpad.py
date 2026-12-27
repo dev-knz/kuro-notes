@@ -990,6 +990,83 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 widget.close()
                 widget.deleteLater()
 
+    def test_tab_switch_preserves_active_card_revealed_face_and_scratchpad(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(1200, 800)
+            widget.show()
+            try:
+                d1 = widget.store.create_deck("Deck A")
+                d2 = widget.store.create_deck("Deck B")
+                widget.store.create_card(d1.id, front="Q1", back="A1")
+                widget.store.create_card(d2.id, front="Q2", back="A2")
+                widget.store.create_card(d1.id, front="Q3", back="A3")
+
+                # Sessão unificada (fila embaralhada, onde antes refresh() pulava de card!)
+                widget.start_unified_study()
+                QApplication.processEvents()
+                first_card_id = widget.current_card.id
+
+                # Rabisca na frente, aplica zoom, pan e expandido
+                self._draw_stroke(widget.scratchpad, y=42.0)
+                widget.scratchpad.set_zoom(1.5)
+                widget.scratchpad.pan_by(30.0, -18.0)
+                widget.set_scratchpad_expanded(True)
+                QApplication.processEvents()
+
+                saved_offset = widget.scratchpad.offset
+                saved_zoom = widget.scratchpad.zoom
+
+                # Simula troca de aba flashcards -> notes -> calendar -> flashcards (chama refresh())
+                widget.refresh()
+                QApplication.processEvents()
+                widget.refresh()
+                QApplication.processEvents()
+
+                self.assertEqual(widget.current_card.id, first_card_id)
+                self.assertFalse(widget.is_answer_revealed)
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+                self.assertAlmostEqual(widget.scratchpad.zoom, saved_zoom, places=5)
+                self.assertEqual(widget.scratchpad.offset, saved_offset)
+                self.assertTrue(widget.is_scratchpad_expanded)
+
+                # Revela verso e simula nova troca de aba -> verso e traços preservados
+                widget.reveal_answer()
+                QApplication.processEvents()
+                self.assertTrue(widget.is_answer_revealed)
+
+                widget.refresh()
+                QApplication.processEvents()
+                self.assertEqual(widget.current_card.id, first_card_id)
+                self.assertTrue(widget.is_answer_revealed)
+                self.assertTrue(widget.back_label.isVisible())
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+                self.assertAlmostEqual(widget.scratchpad.zoom, saved_zoom, places=5)
+                self.assertEqual(widget.scratchpad.offset, saved_offset)
+
+                # Avaliar 1–4 avança para o próximo card e limpa o rascunho
+                rate_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_3, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(rate_ev)
+                QApplication.processEvents()
+                self.assertNotEqual(widget.current_card.id, first_card_id)
+                self.assertFalse(widget.is_answer_revealed)
+                self.assertTrue(widget.scratchpad.is_empty)
+                self.assertAlmostEqual(widget.scratchpad.zoom, 1.0, places=5)
+                self.assertEqual(widget.scratchpad.offset, (0.0, 0.0))
+                self.assertFalse(widget.is_scratchpad_expanded)
+            finally:
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

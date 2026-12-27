@@ -761,6 +761,8 @@ class MainWindow(QMainWindow):
         else:
             self.flashcards_view.refresh()
             self.central_stack.setCurrentWidget(self.flashcards_view)
+            if self.flashcards_view.is_studying:
+                self.flashcards_view.setFocus()
 
         self.editor_topbar_tools.setVisible(is_notes)
         self._sync_document_tab_bar_host()
