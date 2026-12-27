@@ -277,9 +277,9 @@ QLabel#FolderLabel {{
     background: transparent;
     border: none;
     font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
-    font-size: 14.5px;
+    font-size: 13.5px;
     font-weight: 500;
-    letter-spacing: 0.7px;
+    letter-spacing: 0.4px;
     padding: 0 2px 0 0;
 }}
 QLabel#SectionLabel {{
@@ -2956,6 +2956,23 @@ QLabel#ConnectionsEmptyLabel {{
     font-style: italic;
     background: transparent;
     padding: 1px 2px;
+}}
+QFrame#ConnectionsStatRow {{
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+}}
+QLabel#ConnectionsStatLabel {{
+    color: {p.muted};
+    font-size: 12px;
+    background: transparent;
+}}
+QLabel#ConnectionsStatValue {{
+    color: {p.text_strong};
+    font-size: 12px;
+    font-weight: 600;
+    font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
+    background: transparent;
 }}
 QFrame#ConnectionsItemCard {{
     background: transparent;

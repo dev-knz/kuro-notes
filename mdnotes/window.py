@@ -237,6 +237,7 @@ class MainWindow(QMainWindow):
         pane.graphNodeOpenRequested.connect(self._on_graph_node_open)
         pane.graphNodeOpenToSideRequested.connect(self._on_graph_node_open_to_side)
         pane.graphGhostCreateRequested.connect(self._on_graph_ghost_create)
+        pane.graphModeChanged.connect(self._on_graph_mode_changed)
         pane.metaUpdated.connect(self._on_meta_updated)
         pane.exportPdfRequested.connect(lambda p: self.export_pdf(pane=p))
         pane.exportHtmlRequested.connect(lambda p: self.export_html(pane=p))
@@ -3657,28 +3658,18 @@ class MainWindow(QMainWindow):
             if pane.is_initialized and hasattr(pane.editor, "set_link_targets"):
                 pane.editor.set_link_targets(targets)
 
+    def _on_graph_mode_changed(self, _pane: DocumentPane, _mode: str) -> None:
+        self._sync_connected_knowledge()
+
     def _sync_connected_knowledge(self, *, refresh_index: bool = False) -> None:
         if refresh_index:
             self.link_index.refresh()
         self._push_link_targets_to_editors()
 
         active_nid = self._active_document_node_id()
-        self.right_sidebar.backlinks_panel.set_document(active_nid, self.link_index)
+        active_is_graph = self.active_pane.is_graph()
 
-        # Indicador discreto de backlinks na barra superior da nota
-        if active_nid is not None and not self.active_pane.is_graph():
-            count = len(self.link_index.backlinks(active_nid))
-            if count == 0:
-                self.backlinks_count_btn.hide()
-            else:
-                key = "connections.count.singular" if count == 1 else "connections.count.plural"
-                self.backlinks_count_btn.setText(i18n.tr(key, count=count))
-                self.backlinks_count_btn.setToolTip(i18n.tr("connections.footer_tooltip"))
-                self.backlinks_count_btn.show()
-        else:
-            self.backlinks_count_btn.hide()
-
-        # Sincroniza abas de grafo abertas (em modo Local segue a nota focada, salvo se fixado)
+        # Sincroniza abas de grafo abertas (título dinâmico na aba e CommandBar)
         for pane in self._open_panes():
             if not pane.is_initialized or pane._graph_view is None:
                 continue
@@ -3694,9 +3685,40 @@ class MainWindow(QMainWindow):
                     if center_node is not None
                     else i18n.tr("graph.local_title")
                 )
-                pane.tab_bar.set_tab_label(GRAPH_LOCAL_TAB_PATH, label)
             else:
-                pane.tab_bar.set_tab_label(GRAPH_GLOBAL_TAB_PATH, i18n.tr("graph.tab_global"))
+                label = i18n.tr("graph.tab_global")
+            if pane.current is not None and is_graph_tab_path(pane.current):
+                pane.tab_bar.set_tab_label(pane.current, label)
+                pane.set_header_title(label)
+                if pane is self.active_pane:
+                    self.title_label.setText(label)
+                    self.command_bar.set_document_title(label)
+
+        # Painel de Conexões: mantém o nó em modo Local ou exibe Resumo do Cofre no Grafo Global
+        panel_nid = active_nid
+        if active_is_graph and panel_nid is None and self.active_pane._graph_view is not None:
+            gv = self.active_pane._graph_view
+            if gv.mode == MODE_LOCAL and gv.center_node_id and self.link_index.get_node(gv.center_node_id) is not None:
+                panel_nid = gv.center_node_id
+
+        self.right_sidebar.backlinks_panel.set_document(
+            panel_nid,
+            self.link_index,
+            graph_active=active_is_graph,
+        )
+
+        # Indicador discreto de backlinks na barra superior da nota
+        if active_nid is not None and not active_is_graph:
+            count = len(self.link_index.backlinks(active_nid))
+            if count == 0:
+                self.backlinks_count_btn.hide()
+            else:
+                key = "connections.count.singular" if count == 1 else "connections.count.plural"
+                self.backlinks_count_btn.setText(i18n.tr(key, count=count))
+                self.backlinks_count_btn.setToolTip(i18n.tr("connections.footer_tooltip"))
+                self.backlinks_count_btn.show()
+        else:
+            self.backlinks_count_btn.hide()
 
     def open_graph(
         self,

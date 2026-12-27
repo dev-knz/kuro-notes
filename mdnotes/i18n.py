@@ -665,6 +665,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "palette.cmd.tag_filter": "Filter Graph by #{tag}",
         "dialog.missing_file.title": "File not found",
         "dialog.missing_file.body": "The referenced file “{name}” was not found in this vault.",
+        "connections.vault.title": "Vault Overview",
+        "connections.vault.notes": "Notes (.md)",
+        "connections.vault.pdfs": "PDFs",
+        "connections.vault.drawings": "Drawings",
+        "connections.vault.links": "Links",
+        "connections.vault.orphans": "Orphans",
+        "connections.vault.tags": "Vault Tags",
     },
     LANG_PT_BR: {
         # Navegação principal
@@ -1312,6 +1319,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "palette.cmd.tag_filter": "Filtrar Grafo por #{tag}",
         "dialog.missing_file.title": "Arquivo não encontrado",
         "dialog.missing_file.body": "O arquivo referenciado “{name}” não foi encontrado neste vault.",
+        "connections.vault.title": "Resumo do Cofre",
+        "connections.vault.notes": "Notas (.md)",
+        "connections.vault.pdfs": "PDFs",
+        "connections.vault.drawings": "Desenhos",
+        "connections.vault.links": "Ligações",
+        "connections.vault.orphans": "Órfãos",
+        "connections.vault.tags": "Tags do cofre",
     },
 }
 

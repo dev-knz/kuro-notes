@@ -55,7 +55,8 @@ class BacklinksPanel(QWidget):
         self._palette: Palette = PALETTES[LIGHT]
         self._node_id: str | None = None
         self._index: LinkIndex | None = None
-        self._last_render_key: tuple[str | None, int] | None = None
+        self._graph_active: bool = False
+        self._last_render_key: tuple[str | None, int, bool] | None = None
 
         self._build_ui()
         self.apply_theme(self._palette)
@@ -74,7 +75,7 @@ class BacklinksPanel(QWidget):
         self.splitter.setHandleWidth(1)
         self.splitter.setChildrenCollapsible(False)
 
-        # Área rolável para Tags, Backlinks e Links de saída
+        # Área rolável para Tags, Backlinks, Links de saída (ou Resumo do Cofre no modo Grafo)
         self._scroll = QScrollArea(self.splitter)
         self._scroll.setObjectName("BacklinksScroll")
         self._scroll.setWidgetResizable(True)
@@ -96,6 +97,21 @@ class BacklinksPanel(QWidget):
         self._empty_doc_label.setWordWrap(True)
         self._empty_doc_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self._body_lay.addWidget(self._empty_doc_label)
+
+        # ---- Seção: Resumo do Cofre (exibida quando aba ativa é Grafo Global) ----
+        self._vault_section = QWidget(self._body)
+        vault_lay = QVBoxLayout(self._vault_section)
+        vault_lay.setContentsMargins(0, 0, 0, 0)
+        vault_lay.setSpacing(6)
+        self._vault_header = QLabel(self._vault_section)
+        self._vault_header.setObjectName("ConnectionsSectionHeader")
+        vault_lay.addWidget(self._vault_header)
+        self._vault_stats_list = QVBoxLayout()
+        self._vault_stats_list.setContentsMargins(0, 0, 0, 0)
+        self._vault_stats_list.setSpacing(3)
+        vault_lay.addLayout(self._vault_stats_list)
+        self._vault_section.hide()
+        self._body_lay.addWidget(self._vault_section)
 
         # ---- Seção: Tags ----
         self._tags_section = QWidget(self._body)
@@ -165,25 +181,67 @@ class BacklinksPanel(QWidget):
     # Atualização de dados                                               #
     # ------------------------------------------------------------------ #
 
-    def set_document(self, node_id: str | None, index: LinkIndex | None, *, force: bool = False) -> None:
-        key = (node_id, index.version if index is not None else -1)
+    def set_document(
+        self,
+        node_id: str | None,
+        index: LinkIndex | None,
+        *,
+        graph_active: bool = False,
+        force: bool = False,
+    ) -> None:
+        key = (node_id, index.version if index is not None else -1, bool(graph_active))
         if not force and key == self._last_render_key:
             return
         self._last_render_key = key
         self._node_id = node_id
         self._index = index
+        self._graph_active = bool(graph_active)
         self._rebuild()
 
     def _rebuild(self) -> None:
+        _clear_layout(self._vault_stats_list)
         _clear_layout(self._tags_rows)
         _clear_layout(self._backlinks_list)
         _clear_layout(self._outgoing_list)
 
         has_doc = bool(self._node_id and self._index is not None)
-        self._empty_doc_label.setVisible(not has_doc)
-        self._tags_section.setVisible(has_doc)
+        show_vault = not has_doc and self._graph_active and self._index is not None
+
+        self._vault_section.setVisible(show_vault)
+        self._empty_doc_label.setVisible(not has_doc and not show_vault)
+        self._tags_section.setVisible(has_doc or show_vault)
         self._backlinks_section.setVisible(has_doc)
         self._outgoing_section.setVisible(has_doc)
+        self.mini_graph.setVisible(not show_vault)
+
+        if show_vault and self._index is not None:
+            stats = self._index.vault_stats()
+            self._vault_header.setText(i18n.tr("connections.vault.title"))
+            rows = [
+                (i18n.tr("connections.vault.notes"), int(stats["notes"])),
+                (i18n.tr("connections.vault.pdfs"), int(stats["pdfs"])),
+                (i18n.tr("connections.vault.drawings"), int(stats["drawings"])),
+                (i18n.tr("connections.vault.links"), int(stats["links"])),
+                (i18n.tr("connections.vault.orphans"), int(stats["orphans"])),
+            ]
+            for label_txt, value in rows:
+                row = QFrame(self._vault_section)
+                row.setObjectName("ConnectionsStatRow")
+                r_lay = QHBoxLayout(row)
+                r_lay.setContentsMargins(6, 3, 6, 3)
+                r_lay.setSpacing(6)
+                lbl = QLabel(label_txt, row)
+                lbl.setObjectName("ConnectionsStatLabel")
+                val = QLabel(str(value), row)
+                val.setObjectName("ConnectionsStatValue")
+                r_lay.addWidget(lbl, 1)
+                r_lay.addWidget(val, 0)
+                self._vault_stats_list.addWidget(row)
+
+            vault_tags = [tag for tag, _cnt in stats["tags"]]
+            self._tags_header.setText(f"{i18n.tr('connections.vault.tags')} ({len(vault_tags)})")
+            self._populate_tags(vault_tags)
+            return
 
         if not has_doc or self._index is None or not self._node_id:
             self.mini_graph.set_index_and_center(self._index, None, force=True)

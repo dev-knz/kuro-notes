@@ -111,6 +111,7 @@ class DocumentPane(QFrame):
     graphNodeOpenRequested = Signal(object, str)
     graphNodeOpenToSideRequested = Signal(object, str)
     graphGhostCreateRequested = Signal(object, str, str)
+    graphModeChanged = Signal(object, str)
     metaUpdated = Signal(object, dict)
     exportPdfRequested = Signal(object)
     exportHtmlRequested = Signal(object)
@@ -302,6 +303,7 @@ class DocumentPane(QFrame):
             gv.ghostCreateRequested.connect(
                 lambda nid, title: self.graphGhostCreateRequested.emit(self, nid, title)
             )
+            gv.modeChanged.connect(lambda mode: self.graphModeChanged.emit(self, mode))
             gv.installEventFilter(self)
             if self._palette is not None:
                 gv.apply_theme(self._palette)

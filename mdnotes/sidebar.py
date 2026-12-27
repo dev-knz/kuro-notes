@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QStyleOptionViewItem,
@@ -349,11 +350,12 @@ class Sidebar(QFrame):
         self.folder_label.setToolTip("kuro-notes")
         self.folder_label.setAccessibleName("kuro-notes")
         self.folder_label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.folder_label.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.brand_label = self.folder_label
 
         brand_row = QHBoxLayout()
         brand_row.setContentsMargins(0, 0, 0, 0)
-        brand_row.setSpacing(6)
+        brand_row.setSpacing(4)
         brand_row.addWidget(self.folder_label, 1, Qt.AlignmentFlag.AlignVCenter)
 
         self.new_menu = QMenu(self)
@@ -415,8 +417,8 @@ class Sidebar(QFrame):
         self.header_frame.setObjectName("SidebarHeader")
         self.header_frame.setFixedHeight(44)
         header = QHBoxLayout(self.header_frame)
-        header.setContentsMargins(14, 0, 10, 0)
-        header.setSpacing(3)
+        header.setContentsMargins(10, 0, 8, 0)
+        header.setSpacing(2)
         header.addLayout(brand_row, 1)
         header.addWidget(self.new_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(self.new_folder_btn, 0, Qt.AlignmentFlag.AlignVCenter)

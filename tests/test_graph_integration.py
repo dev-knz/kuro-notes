@@ -288,6 +288,65 @@ class TestGraphAndBacklinksIntegration(unittest.TestCase):
                 win.close()
                 win.deleteLater()
 
+    def test_brand_no_clipping_dynamic_graph_title_and_vault_overview(self) -> None:
+        from PySide6.QtGui import QFontMetrics
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language("en")
+            with tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp).resolve()
+                vault = base / "vault"
+                cfg = base / "cfg"
+                vault.mkdir()
+                cfg.mkdir()
+
+                a_path = (vault / "Alpha.md").resolve()
+                b_path = (vault / "Beta.md").resolve()
+                a_path.write_text("Link [[Beta]] #estudo\n", encoding="utf-8")
+                b_path.write_text("Conteúdo #revisao\n", encoding="utf-8")
+                (vault / "Orfa.md").write_text("Isolada\n", encoding="utf-8")
+
+                win = self._make_window(vault, cfg)
+                win.show()
+                try:
+                    self._app.processEvents()
+                    # 1. Rótulo 'kuro-notes' na sidebar esquerda não sofre clipping
+                    lbl = win.sidebar.folder_label
+                    text_w = QFontMetrics(lbl.font()).horizontalAdvance(lbl.text())
+                    self.assertGreaterEqual(lbl.width(), text_w)
+
+                    # 2. Abre Grafo Local a partir de Alpha.md -> título reflete modo Local
+                    win.open_note(a_path)
+                    win.open_graph(mode=MODE_LOCAL, to_side=False)
+                    self._app.processEvents()
+                    self.assertIn("Alpha", win.command_bar.path_label.text())
+                    # Em modo Local, painel de Conexões mantém ligação ao nó Alpha.md
+                    bp = win.right_sidebar.backlinks_panel
+                    self.assertFalse(bp._vault_section.isVisible())
+
+                    # 3. Alternar para Global dentro do GraphView atualiza CommandBar e exibe Resumo do Cofre
+                    win.left_pane.graph_view.set_mode(MODE_GLOBAL)
+                    self._app.processEvents()
+                    self.assertEqual(win.title_label.text(), "Global Graph")
+                    self.assertIn("Global Graph", win.command_bar.path_label.text())
+                    self.assertFalse(bp._vault_section.isHidden())
+                    self.assertTrue(bp._empty_doc_label.isHidden())
+                    self.assertTrue(bp.mini_graph.isHidden())
+                    self.assertEqual(bp._vault_stats_list.count(), 5)
+
+                    # 4. Troca de idioma atualiza título para pt_BR
+                    i18n.set_language("pt_BR")
+                    win.retranslate_ui()
+                    self._app.processEvents()
+                    self.assertEqual(win.title_label.text(), "Grafo Global")
+                    self.assertIn("Grafo Global", win.command_bar.path_label.text())
+                finally:
+                    win.close()
+                    win.deleteLater()
+        finally:
+            i18n.set_language(prev_lang)
+
 
 if __name__ == "__main__":
     unittest.main()

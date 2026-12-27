@@ -727,6 +727,34 @@ class LinkIndex:
         items.sort(key=lambda pair: (-pair[1], pair[0]))
         return items
 
+    def vault_stats(self) -> dict[str, object]:
+        """Resumo de contagens do cofre (notas, PDFs, desenhos, ligações, órfãos e tags)."""
+        notes = 0
+        pdfs = 0
+        drawings = 0
+        total_links = 0
+        orphans = 0
+        for nid, pf in self._files.items():
+            if pf.node_type == NODE_TYPE_NOTE:
+                notes += 1
+            elif pf.node_type == NODE_TYPE_PDF:
+                pdfs += 1
+            elif pf.node_type == NODE_TYPE_DRAWING:
+                drawings += 1
+            out_n = len(self._outgoing.get(nid, ()))
+            in_n = len(self._backlinks.get(nid, ()))
+            total_links += out_n
+            if out_n == 0 and in_n == 0:
+                orphans += 1
+        return {
+            "notes": notes,
+            "pdfs": pdfs,
+            "drawings": drawings,
+            "links": total_links,
+            "orphans": orphans,
+            "tags": self.all_tags(),
+        }
+
     def _all_unique_edges(self, *, include_unresolved: bool) -> list[GraphEdge]:
         seen: set[tuple[str, str]] = set()
         edges: list[GraphEdge] = []
