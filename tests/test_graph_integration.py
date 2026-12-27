@@ -311,21 +311,33 @@ class TestGraphAndBacklinksIntegration(unittest.TestCase):
                 win.show()
                 try:
                     self._app.processEvents()
-                    # 1. Rótulo 'kuro-notes' na sidebar esquerda não sofre clipping
+                    # 1. Rótulo 'kuro-notes' na sidebar esquerda tem folga real antes do botão '+'
                     lbl = win.sidebar.folder_label
                     text_w = QFontMetrics(lbl.font()).horizontalAdvance(lbl.text())
                     self.assertGreaterEqual(lbl.width(), text_w)
+                    self.assertGreaterEqual(win.sidebar.new_btn.x() - (lbl.x() + text_w), 6)
 
-                    # 2. Abre Grafo Local a partir de Alpha.md -> título reflete modo Local
+                    # 2. Nota sem conexões (Orfa.md) mostra estado vazio calmo único (sem 3 cabeçalhos (0))
+                    orfa_path = (vault / "Orfa.md").resolve()
+                    win.open_note(orfa_path)
+                    self._app.processEvents()
+                    bp = win.right_sidebar.backlinks_panel
+                    self.assertFalse(bp._empty_doc_label.isHidden())
+                    self.assertEqual(bp._empty_doc_label.text(), "No connections yet")
+                    self.assertTrue(bp._tags_section.isHidden())
+                    self.assertTrue(bp._backlinks_section.isHidden())
+                    self.assertTrue(bp._outgoing_section.isHidden())
+                    self.assertFalse(bp.mini_graph.isHidden())
+
+                    # 3. Abre Grafo Local a partir de Alpha.md -> título reflete modo Local e oculta mini grafo duplicado
                     win.open_note(a_path)
                     win.open_graph(mode=MODE_LOCAL, to_side=False)
                     self._app.processEvents()
                     self.assertIn("Alpha", win.command_bar.path_label.text())
-                    # Em modo Local, painel de Conexões mantém ligação ao nó Alpha.md
-                    bp = win.right_sidebar.backlinks_panel
                     self.assertFalse(bp._vault_section.isVisible())
+                    self.assertTrue(bp.mini_graph.isHidden())
 
-                    # 3. Alternar para Global dentro do GraphView atualiza CommandBar e exibe Resumo do Cofre
+                    # 4. Alternar para Global dentro do GraphView atualiza CommandBar e exibe Resumo do Cofre
                     win.left_pane.graph_view.set_mode(MODE_GLOBAL)
                     self._app.processEvents()
                     self.assertEqual(win.title_label.text(), "Global Graph")
@@ -335,7 +347,7 @@ class TestGraphAndBacklinksIntegration(unittest.TestCase):
                     self.assertTrue(bp.mini_graph.isHidden())
                     self.assertEqual(bp._vault_stats_list.count(), 5)
 
-                    # 4. Troca de idioma atualiza título para pt_BR
+                    # 5. Troca de idioma atualiza título para pt_BR
                     i18n.set_language("pt_BR")
                     win.retranslate_ui()
                     self._app.processEvents()

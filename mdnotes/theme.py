@@ -280,7 +280,7 @@ QLabel#FolderLabel {{
     font-size: 13.5px;
     font-weight: 500;
     letter-spacing: 0.4px;
-    padding: 0 2px 0 0;
+    padding: 0 6px 0 0;
 }}
 QLabel#SectionLabel {{
     color: {p.muted};

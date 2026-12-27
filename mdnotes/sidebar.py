@@ -335,7 +335,7 @@ class Sidebar(QFrame):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("Sidebar")
-        self.setMinimumWidth(220)
+        self.setMinimumWidth(244)
         self.setMaximumWidth(380)
         self._palette: Palette | None = None
         self._root_folder: Path | None = None
@@ -420,6 +420,7 @@ class Sidebar(QFrame):
         header.setContentsMargins(10, 0, 8, 0)
         header.setSpacing(2)
         header.addLayout(brand_row, 1)
+        header.addSpacing(8)
         header.addWidget(self.new_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(self.new_folder_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(self.sort_btn, 0, Qt.AlignmentFlag.AlignVCenter)

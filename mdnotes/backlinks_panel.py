@@ -208,13 +208,13 @@ class BacklinksPanel(QWidget):
         show_vault = not has_doc and self._graph_active and self._index is not None
 
         self._vault_section.setVisible(show_vault)
-        self._empty_doc_label.setVisible(not has_doc and not show_vault)
-        self._tags_section.setVisible(has_doc or show_vault)
-        self._backlinks_section.setVisible(has_doc)
-        self._outgoing_section.setVisible(has_doc)
-        self.mini_graph.setVisible(not show_vault)
+        # Nunca duplica o mini grafo quando a aba principal ativa já é um GraphView
+        self.mini_graph.setVisible(not self._graph_active)
 
         if show_vault and self._index is not None:
+            self._empty_doc_label.hide()
+            self._backlinks_section.hide()
+            self._outgoing_section.hide()
             stats = self._index.vault_stats()
             self._vault_header.setText(i18n.tr("connections.vault.title"))
             rows = [
@@ -239,24 +239,47 @@ class BacklinksPanel(QWidget):
                 self._vault_stats_list.addWidget(row)
 
             vault_tags = [tag for tag, _cnt in stats["tags"]]
-            self._tags_header.setText(f"{i18n.tr('connections.vault.tags')} ({len(vault_tags)})")
-            self._populate_tags(vault_tags)
+            self._tags_section.setVisible(bool(vault_tags))
+            if vault_tags:
+                self._tags_header.setText(f"{i18n.tr('connections.vault.tags')} ({len(vault_tags)})")
+                self._populate_tags(vault_tags)
             return
 
         if not has_doc or self._index is None or not self._node_id:
-            self.mini_graph.set_index_and_center(self._index, None, force=True)
+            self._empty_doc_label.setText(i18n.tr("connections.empty.no_note"))
+            self._empty_doc_label.show()
+            self._tags_section.hide()
+            self._backlinks_section.hide()
+            self._outgoing_section.hide()
+            if not self._graph_active:
+                self.mini_graph.set_index_and_center(self._index, None, force=True)
             return
 
         tags = self._index.tags_for(self._node_id)
         backlinks = self._index.backlinks(self._node_id)
         outgoing = self._index.outgoing(self._node_id)
 
-        self._update_section_headers(len(tags), len(backlinks), len(outgoing))
-        self._populate_tags(tags)
-        self._populate_backlinks(backlinks)
-        self._populate_outgoing(outgoing)
+        if not tags and not backlinks and not outgoing:
+            self._empty_doc_label.setText(i18n.tr("connections.empty.none"))
+            self._empty_doc_label.show()
+            self._tags_section.hide()
+            self._backlinks_section.hide()
+            self._outgoing_section.hide()
+        else:
+            self._empty_doc_label.hide()
+            self._update_section_headers(len(tags), len(backlinks), len(outgoing))
+            self._tags_section.setVisible(bool(tags))
+            self._backlinks_section.setVisible(bool(backlinks))
+            self._outgoing_section.setVisible(bool(outgoing))
+            if tags:
+                self._populate_tags(tags)
+            if backlinks:
+                self._populate_backlinks(backlinks)
+            if outgoing:
+                self._populate_outgoing(outgoing)
 
-        self.mini_graph.set_index_and_center(self._index, self._node_id, force=True)
+        if not self._graph_active:
+            self.mini_graph.set_index_and_center(self._index, self._node_id, force=True)
 
     def _update_section_headers(self, n_tags: int, n_bl: int, n_out: int) -> None:
         self._tags_header.setText(f"{i18n.tr('connections.section.tags')} ({n_tags})")
