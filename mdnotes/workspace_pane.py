@@ -21,17 +21,35 @@ from PySide6.QtWidgets import (
 )
 
 from . import icons, storage, theme
-from .document_tabs import DocumentTabBar, DocumentTabItem
+from .document_tabs import (
+    GRAPH_GLOBAL_TAB_PATH,
+    GRAPH_LOCAL_TAB_PATH,
+    DocumentTabBar,
+    DocumentTabItem,
+    is_graph_tab_path,
+)
 from .drawing.view import DrawingView
 from .editor import EditorView
+from .graph_view import GraphView
 from .markdown_format import MarkdownFormatBar
 
 TAB_CACHE_MAX = 5
 
-__all__ = ["CachedMarkdownState", "DocumentPane", "DocumentTabBar", "DocumentTabItem", "TAB_CACHE_MAX"]
+__all__ = [
+    "CachedMarkdownState",
+    "DocumentPane",
+    "DocumentTabBar",
+    "DocumentTabItem",
+    "GRAPH_GLOBAL_TAB_PATH",
+    "GRAPH_LOCAL_TAB_PATH",
+    "TAB_CACHE_MAX",
+    "is_graph_tab_path",
+]
 
 
 def _resolve_cache_key(path: Path) -> Path:
+    if is_graph_tab_path(path):
+        return path
     try:
         return path.resolve()
     except OSError:
@@ -39,7 +57,7 @@ def _resolve_cache_key(path: Path) -> Path:
 
 
 def _file_stat_sig(path: Path | None) -> tuple[int, int] | None:
-    if path is None:
+    if path is None or is_graph_tab_path(path):
         return None
     try:
         st = path.stat()
@@ -89,6 +107,10 @@ class DocumentPane(QFrame):
     saveRequested = Signal(object, str, str) # (pane, doc_id, markdown)
     imagePasteRequested = Signal(object, str, str)
     noteLinkClicked = Signal(object, str)
+    tagClicked = Signal(object, str)
+    graphNodeOpenRequested = Signal(object, str)
+    graphNodeOpenToSideRequested = Signal(object, str)
+    graphGhostCreateRequested = Signal(object, str, str)
     metaUpdated = Signal(object, dict)
     exportPdfRequested = Signal(object)
     exportHtmlRequested = Signal(object)
@@ -153,6 +175,7 @@ class DocumentPane(QFrame):
         self._editor_container: QWidget | None = None
         self._format_bar: MarkdownFormatBar | None = None
         self._drawing_view: DrawingView | None = None
+        self._graph_view: GraphView | None = None
         self._initialized: bool = False
         self._f2_shortcuts: list[QShortcut] = []
 
@@ -267,6 +290,29 @@ class DocumentPane(QFrame):
         assert self._drawing_view is not None
         return self._drawing_view
 
+    @property
+    def graph_view(self) -> GraphView:
+        self.ensure_initialized()
+        if self._graph_view is None:
+            gv = GraphView(preview=False, parent=self.surface_stack)
+            gv.nodeOpenRequested.connect(lambda nid: self.graphNodeOpenRequested.emit(self, nid))
+            gv.nodeOpenToSideRequested.connect(
+                lambda nid: self.graphNodeOpenToSideRequested.emit(self, nid)
+            )
+            gv.ghostCreateRequested.connect(
+                lambda nid, title: self.graphGhostCreateRequested.emit(self, nid, title)
+            )
+            gv.installEventFilter(self)
+            if self._palette is not None:
+                gv.apply_theme(self._palette)
+            gv.retranslate_ui()
+            self._graph_view = gv
+            self.surface_stack.addWidget(gv)
+        return self._graph_view
+
+    def is_graph(self) -> bool:
+        return is_graph_tab_path(self.current)
+
     def ensure_initialized(self) -> None:
         """Instancia editor Markdown e canvas de desenho (sob demanda para o painel direito)."""
         if self._initialized:
@@ -301,6 +347,8 @@ class DocumentPane(QFrame):
         editor.saveRequested.connect(self._on_editor_save_requested)
         editor.imagePasteRequested.connect(self._on_editor_image_pasted)
         editor.noteLinkClicked.connect(lambda href: self.noteLinkClicked.emit(self, href))
+        if hasattr(editor, "tagClicked"):
+            editor.tagClicked.connect(lambda tag: self.tagClicked.emit(self, tag))
         editor.metaUpdated.connect(self._on_editor_meta_updated)
         if hasattr(editor, "formatStateChanged"):
             editor.formatStateChanged.connect(format_bar.apply_format_state)
@@ -378,7 +426,12 @@ class DocumentPane(QFrame):
     def _update_format_bar_visibility(self) -> None:
         if self._format_bar is None:
             return
-        show_bar = self.current is not None and not self.is_drawing() and not self._read_only
+        show_bar = (
+            self.current is not None
+            and not self.is_drawing()
+            and not self.is_graph()
+            and not self._read_only
+        )
         self._format_bar.setVisible(show_bar)
 
     def _on_editor_save_requested(self, doc_id: str, markdown: str) -> None:
@@ -508,15 +561,20 @@ class DocumentPane(QFrame):
         if not self._initialized:
             return
         assert self._drawing_view is not None and self._editor_container is not None
-        self.surface_stack.setCurrentWidget(
-            self._drawing_view if self.is_drawing() else self._editor_container
-        )
+        if self.is_graph():
+            self.surface_stack.setCurrentWidget(self.graph_view)
+        elif self.is_drawing():
+            self.surface_stack.setCurrentWidget(self._drawing_view)
+        else:
+            self.surface_stack.setCurrentWidget(self._editor_container)
         self._update_format_bar_visibility()
 
     def focus_surface(self) -> None:
         if not self._initialized:
             return
-        if self.is_drawing() and self._drawing_view is not None:
+        if self.is_graph() and self._graph_view is not None:
+            self._graph_view.setFocus()
+        elif self.is_drawing() and self._drawing_view is not None:
             self._drawing_view.canvas.setFocus()
         elif self.current is not None and self._editor is not None:
             self._editor.focus_editor()
@@ -569,6 +627,8 @@ class DocumentPane(QFrame):
             self._format_bar.retranslate_ui()
         if self._editor is not None and hasattr(self._editor, "retranslate_ui"):
             self._editor.retranslate_ui()
+        if self._graph_view is not None:
+            self._graph_view.retranslate_ui()
 
     def apply_theme(self, theme_name: str, p: theme.Palette) -> None:
         self._theme_name = theme_name
@@ -583,6 +643,8 @@ class DocumentPane(QFrame):
             self._editor.set_theme(theme_name, p.editor_bg)
             if self._format_bar is not None:
                 self._format_bar.apply_theme(p)
+            if self._graph_view is not None:
+                self._graph_view.apply_theme(p)
         _repolish(self)
 
     def capture_markdown_cache(
@@ -594,7 +656,12 @@ class DocumentPane(QFrame):
     ) -> None:
         """Armazena ou atualiza no cache LRU (até 5 itens) o estado da aba Markdown."""
         target = path if path is not None else self.current
-        if target is None or storage.is_drawing(target) or storage.is_paged_document(target):
+        if (
+            target is None
+            or is_graph_tab_path(target)
+            or storage.is_drawing(target)
+            or storage.is_paged_document(target)
+        ):
             return
         key = _resolve_cache_key(target)
         text = markdown if markdown is not None else self.last_disk_text

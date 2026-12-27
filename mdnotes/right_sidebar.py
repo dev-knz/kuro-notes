@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import i18n, icons
+from .backlinks_panel import BacklinksPanel
 from .calculator_widget import StudyCalculatorWidget
 from .pomodoro_sound import POMODORO_SOUND_ENABLED_KEY, PomodoroChimePlayer
 from .tasks import TaskStore, format_day_heading, format_short_date_badge, parse_iso_date
@@ -38,6 +39,7 @@ TASK_ID_ROLE = Qt.ItemDataRole.UserRole
 TOOL_POMODORO = "pomodoro"
 TOOL_TASKS = "tasks"
 TOOL_CALCULATOR = "calculator"
+TOOL_CONNECTIONS = "connections"
 RIGHT_SIDEBAR_TOOL_KEY = "ui/right_sidebar_tool"
 
 MODE_FOCUS = "focus"
@@ -374,7 +376,7 @@ class RightSidebar(QFrame):
         ).lower()
         self._active_tool: str = (
             raw_tool
-            if raw_tool in (TOOL_POMODORO, TOOL_TASKS, TOOL_CALCULATOR)
+            if raw_tool in (TOOL_POMODORO, TOOL_TASKS, TOOL_CALCULATOR, TOOL_CONNECTIONS)
             else TOOL_POMODORO
         )
 
@@ -402,7 +404,7 @@ class RightSidebar(QFrame):
     # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
-        # ---- Barra superior compacta de abas só com ícones (Timer | Tarefas | Calc) + recolher ----
+        # ---- Barra superior compacta de abas só com ícones (Timer | Tarefas | Calc | Conexões) + recolher ----
         self.tool_tab_bar = QFrame(self)
         self.tool_tab_bar.setObjectName("RightToolTabBar")
         self.tool_tab_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -410,10 +412,12 @@ class RightSidebar(QFrame):
         self.tab_pomodoro_btn = QPushButton("", self.tool_tab_bar)
         self.tab_tasks_btn = QPushButton("", self.tool_tab_bar)
         self.tab_calc_btn = QPushButton("", self.tool_tab_bar)
+        self.tab_connections_btn = QPushButton("", self.tool_tab_bar)
         self._tool_buttons: dict[str, QPushButton] = {
             TOOL_POMODORO: self.tab_pomodoro_btn,
             TOOL_TASKS: self.tab_tasks_btn,
             TOOL_CALCULATOR: self.tab_calc_btn,
+            TOOL_CONNECTIONS: self.tab_connections_btn,
         }
         tab_bar_layout = QHBoxLayout(self.tool_tab_bar)
         tab_bar_layout.setContentsMargins(2, 2, 2, 2)
@@ -712,15 +716,20 @@ class RightSidebar(QFrame):
         calc_page_layout.setSpacing(0)
         calc_page_layout.addWidget(self.calculator, 1)
 
+        # ---- Página 4: Conexões (Tags, Backlinks, Links de saída e Mini Grafo) ----
+        self.backlinks_panel = BacklinksPanel(self)
+
         # ---- Stack de ferramentas (exibe apenas uma por vez) ----
         self.tool_stack = QStackedWidget(self)
         self.tool_stack.addWidget(self.pomo_page)
         self.tool_stack.addWidget(self.tasks_section)
         self.tool_stack.addWidget(self.calc_page)
+        self.tool_stack.addWidget(self.backlinks_panel)
         self._tool_pages: dict[str, QWidget] = {
             TOOL_POMODORO: self.pomo_page,
             TOOL_TASKS: self.tasks_section,
             TOOL_CALCULATOR: self.calc_page,
+            TOOL_CONNECTIONS: self.backlinks_panel,
         }
 
         layout = QVBoxLayout(self)
@@ -997,6 +1006,9 @@ class RightSidebar(QFrame):
         self.tab_calc_btn.setText("")
         self.tab_calc_btn.setAccessibleName(i18n.tr("right_sidebar.tab.calc"))
         self.tab_calc_btn.setToolTip(i18n.tr("right_sidebar.tab.calc_tooltip"))
+        self.tab_connections_btn.setText("")
+        self.tab_connections_btn.setAccessibleName(i18n.tr("connections.title"))
+        self.tab_connections_btn.setToolTip(i18n.tr("connections.tab_tooltip"))
         self.pomo_title.setText(i18n.tr("pomodoro.title"))
         self.focus_mode_btn.setText(i18n.tr("pomodoro.mode.focus"))
         self.short_break_btn.setText(i18n.tr("pomodoro.mode.short_break"))
@@ -1005,6 +1017,7 @@ class RightSidebar(QFrame):
         self.empty_tasks_label.setText(i18n.tr("tasks.empty"))
         self.task_input.setPlaceholderText(i18n.tr("tasks.input_placeholder"))
         self.calculator.retranslate_ui()
+        self.backlinks_panel.retranslate_ui()
         self._update_pomodoro_ui()
 
     def _update_pomodoro_ui(self, just_finished: str | None = None) -> None:
@@ -1269,6 +1282,7 @@ class RightSidebar(QFrame):
         self.tab_pomodoro_btn.setIcon(icons.icon("timer", p.text, size=15))
         self.tab_tasks_btn.setIcon(icons.icon("check_square", p.text, size=15))
         self.tab_calc_btn.setIcon(icons.icon("grid", p.text, size=15))
+        self.tab_connections_btn.setIcon(icons.icon("link", p.text, size=15))
         self._update_sound_button_ui()
         self.reset_cycles_btn.setIcon(icons.icon("rotate_ccw", p.muted))
         self.minus_min_btn.setIcon(icons.icon("minus", p.muted))
@@ -1284,3 +1298,4 @@ class RightSidebar(QFrame):
             if isinstance(row, _TaskRowWidget):
                 row.apply_theme(p)
         self.calculator.apply_theme(p)
+        self.backlinks_panel.apply_theme(p)

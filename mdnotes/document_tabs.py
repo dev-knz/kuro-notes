@@ -16,7 +16,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, storage, theme
+from . import i18n, icons, storage, theme
+
+GRAPH_LOCAL_TAB_PATH = Path("__kuro_graph__/local")
+GRAPH_GLOBAL_TAB_PATH = Path("__kuro_graph__/global")
+
+
+def is_graph_tab_path(path: Path | None) -> bool:
+    return path in (GRAPH_LOCAL_TAB_PATH, GRAPH_GLOBAL_TAB_PATH)
 
 
 def _repolish(widget: QWidget) -> None:
@@ -28,6 +35,8 @@ def _repolish(widget: QWidget) -> None:
 
 
 def _resolve_key(path: Path) -> Path:
+    if is_graph_tab_path(path):
+        return path
     try:
         return path.resolve()
     except OSError:
@@ -35,6 +44,8 @@ def _resolve_key(path: Path) -> Path:
 
 
 def _doc_icon_name(path: Path) -> str:
+    if is_graph_tab_path(path):
+        return "graph"
     if storage.is_pdf(path):
         return "file_pdf"
     if storage.is_paged_document(path):
@@ -45,10 +56,16 @@ def _doc_icon_name(path: Path) -> str:
 
 
 def _short_tab_label(path: Path) -> str:
+    if path == GRAPH_GLOBAL_TAB_PATH:
+        return i18n.tr("graph.tab_global")
+    if path == GRAPH_LOCAL_TAB_PATH:
+        return i18n.tr("graph.local_title")
     return path.stem or path.name
 
 
 def _relative_tooltip(path: Path, workspace: Path | None) -> str:
+    if is_graph_tab_path(path):
+        return _short_tab_label(path)
     if workspace is not None:
         try:
             return path.resolve().relative_to(workspace.resolve()).as_posix()
@@ -191,6 +208,10 @@ class DocumentTabItem(QFrame):
     def set_workspace(self, workspace: Path | None) -> None:
         self._workspace = workspace
         self._refresh_tooltip()
+
+    def set_custom_label(self, label: str) -> None:
+        self.title_label.setText(label)
+        self.setToolTip(label)
 
     def set_active(self, active: bool) -> None:
         val = bool(active)
@@ -468,11 +489,18 @@ class DocumentTabBar(QWidget):
             elif tab.is_read_only:
                 tab.set_read_only(False)
 
+    def set_tab_label(self, path: Path, label: str) -> None:
+        item = self.tab_for(path)
+        if item is not None:
+            item.set_custom_label(label)
+
     def relocate_path(self, old_path: Path, new_path: Path, *, is_dir: bool = False) -> None:
         """Atualiza caminhos de abas após renomear ou mover arquivo/pasta."""
         old_key = _resolve_key(old_path)
         new_key = _resolve_key(new_path)
         for tab in self._tabs:
+            if is_graph_tab_path(tab.path):
+                continue
             updated: Path | None = None
             if tab.path == old_key:
                 updated = new_key
@@ -501,6 +529,8 @@ class DocumentTabBar(QWidget):
         """Remove abas cujos arquivos não existem mais no disco."""
         removed: list[Path] = []
         for p in list(self.paths()):
+            if is_graph_tab_path(p):
+                continue
             if not p.is_file():
                 self.remove_tab(p)
                 removed.append(p)

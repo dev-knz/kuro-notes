@@ -55,14 +55,22 @@ from .flashcards import (
     suggest_new_deck_name,
 )
 from .flashcards.overlay import FlashcardModalOverlay
+from .graph_view import MODE_GLOBAL, MODE_LOCAL
+from .link_index import LinkIndex
 from .pdf_engine import PdfEngineError
 from .pomodoro_log import DEFAULT_TARGET, PomodoroLogStore
-from .right_sidebar import MODE_FOCUS, RightSidebar
+from .right_sidebar import MODE_FOCUS, TOOL_CONNECTIONS, RightSidebar
 from .settings_dialog import SettingsOverlay
 from .sidebar import Sidebar
 from .tasks import TaskStore
 from .tooltip import get_tooltip_controller
-from .workspace_pane import DocumentPane, _file_stat_sig
+from .workspace_pane import (
+    GRAPH_GLOBAL_TAB_PATH,
+    GRAPH_LOCAL_TAB_PATH,
+    DocumentPane,
+    _file_stat_sig,
+    is_graph_tab_path,
+)
 
 DEFAULT_SIDEBAR_WIDTH = 250
 DEFAULT_RIGHT_SIDEBAR_WIDTH = 270
@@ -118,6 +126,7 @@ class MainWindow(QMainWindow):
         self._sidebar_anim: QVariantAnimation | None = None
         self._ignore_file_events_until: float = 0.0
         self._recent_docs: list[Path] = self._load_recent_docs()
+        self.link_index = LinkIndex()
 
         self.setWindowTitle(__app_name__)
         self.setMinimumSize(QSize(640, 420))
@@ -223,6 +232,10 @@ class MainWindow(QMainWindow):
         pane.saveRequested.connect(self._on_save_requested)
         pane.imagePasteRequested.connect(self._on_image_pasted)
         pane.noteLinkClicked.connect(self._on_note_link_clicked)
+        pane.tagClicked.connect(self._on_tag_clicked)
+        pane.graphNodeOpenRequested.connect(self._on_graph_node_open)
+        pane.graphNodeOpenToSideRequested.connect(self._on_graph_node_open_to_side)
+        pane.graphGhostCreateRequested.connect(self._on_graph_ghost_create)
         pane.metaUpdated.connect(self._on_meta_updated)
         pane.exportPdfRequested.connect(lambda p: self.export_pdf(pane=p))
         pane.exportHtmlRequested.connect(lambda p: self.export_html(pane=p))
@@ -436,10 +449,18 @@ class MainWindow(QMainWindow):
 
         # Controles exclusivos da aba de Notas na barra superior (todos ícones flat)
         self.title_label.hide()
+        self.backlinks_count_btn = QPushButton("")
+        self.backlinks_count_btn.setObjectName("BacklinksCountBtn")
+        self.backlinks_count_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.backlinks_count_btn.setToolTip(i18n.tr("connections.footer_tooltip"))
+        self.backlinks_count_btn.clicked.connect(self.toggle_backlinks_panel)
+        self.backlinks_count_btn.hide()
+
         self.editor_topbar_tools = QWidget()
         editor_tools_layout = QHBoxLayout(self.editor_topbar_tools)
         editor_tools_layout.setContentsMargins(0, 0, 0, 0)
         editor_tools_layout.setSpacing(2)
+        editor_tools_layout.addWidget(self.backlinks_count_btn)
         editor_tools_layout.addWidget(self.status_container)
         editor_tools_layout.addWidget(self.create_card_btn)
         editor_tools_layout.addWidget(self.toc_btn)
@@ -568,6 +589,17 @@ class MainWindow(QMainWindow):
         self.right_sidebar.openDateInCalendarRequested.connect(self.open_calendar_date)
         self.right_sidebar.pomodoroPhaseFinished.connect(self._on_pomodoro_phase_finished)
         self.right_sidebar.pomodoroTick.connect(self._on_pomodoro_tick)
+        bp = self.right_sidebar.backlinks_panel
+        bp.nodeOpenRequested.connect(lambda nid: self._on_graph_node_open(self.active_pane, nid))
+        bp.nodeOpenToSideRequested.connect(
+            lambda nid: self._on_graph_node_open_to_side(self.active_pane, nid)
+        )
+        bp.ghostCreateRequested.connect(
+            lambda nid, title: self._on_graph_ghost_create(self.active_pane, nid, title)
+        )
+        bp.tagClicked.connect(lambda tag: self._on_tag_clicked(self.active_pane, tag))
+        bp.openGraphTabRequested.connect(lambda: self.open_graph(mode=MODE_LOCAL, to_side=False))
+        bp.openGraphSideRequested.connect(lambda: self.open_graph(mode=MODE_LOCAL, to_side=True))
         self._pomodoro_alert_timer = QTimer(self)
         self._pomodoro_alert_timer.setSingleShot(True)
         self._pomodoro_alert_timer.setInterval(12000)
@@ -1092,6 +1124,8 @@ class MainWindow(QMainWindow):
     def _same_file(a: Path | None, b: Path | None) -> bool:
         if a is None or b is None:
             return False
+        if is_graph_tab_path(a) or is_graph_tab_path(b):
+            return a == b
         try:
             return a.resolve() == b.resolve()
         except OSError:
@@ -1345,7 +1379,8 @@ class MainWindow(QMainWindow):
         self.right_pane.set_active(pane is self.right_pane)
         self._sync_topbar_from_active_pane()
         if sync_sidebar:
-            self.sidebar.select(pane.current)
+            self.sidebar.select(pane.current if not is_graph_tab_path(pane.current) else None)
+        self._sync_connected_knowledge()
 
     def _apply_equal_split_sizes(self) -> None:
         total = max(self.workspace_splitter.width(), self.central_stack.width(), 2)
@@ -1478,7 +1513,7 @@ class MainWindow(QMainWindow):
             if request != pane.open_request:
                 return
             next_path = pane.tab_bar.remove_tab(path)
-            while next_path is not None and not next_path.is_file():
+            while next_path is not None and not is_graph_tab_path(next_path) and not next_path.is_file():
                 pane.invalidate_tab_cache(next_path)
                 next_path = pane.tab_bar.remove_tab(next_path)
             if pane.is_initialized and pane.is_drawing():
@@ -1528,11 +1563,13 @@ class MainWindow(QMainWindow):
     def _serialize_pane_tabs(self, pane: DocumentPane) -> dict[str, object]:
         tabs: list[str] = []
         for p in pane.tab_bar.paths():
+            if is_graph_tab_path(p):
+                continue
             rel = self._relative_source_path(p)
             tabs.append(rel if rel else str(p))
         active = pane.tab_bar.active_path() or pane.current
         active_rel = ""
-        if active is not None:
+        if active is not None and not is_graph_tab_path(active):
             active_rel = self._relative_source_path(active) or str(active)
         return {"tabs": tabs, "active": active_rel}
 
@@ -1881,6 +1918,48 @@ class MainWindow(QMainWindow):
                             icon_name="trash",
                         )
                     )
+        cmds.extend(
+            [
+                PaletteCommand(
+                    command_id="graph.open_local",
+                    title=i18n.tr("palette.cmd.graph_local"),
+                    callback=lambda: self.open_graph(mode=MODE_LOCAL, to_side=False),
+                    keywords=("graph", "grafo", "local", "links", "conexoes", "conexões", "obsidian"),
+                    icon_name="graph",
+                ),
+                PaletteCommand(
+                    command_id="graph.open_global",
+                    title=i18n.tr("palette.cmd.graph_global"),
+                    callback=lambda: self.open_graph(mode=MODE_GLOBAL, to_side=False),
+                    keywords=("graph", "grafo", "global", "vault", "mapa", "conexoes", "conexões"),
+                    icon_name="graph",
+                ),
+                PaletteCommand(
+                    command_id="graph.open_side",
+                    title=i18n.tr("palette.cmd.graph_side"),
+                    callback=lambda: self.open_graph(mode=MODE_LOCAL, to_side=True),
+                    keywords=("graph", "grafo", "side", "lado", "split", "dividida"),
+                    icon_name="split_horizontal",
+                ),
+                PaletteCommand(
+                    command_id="graph.toggle_backlinks",
+                    title=i18n.tr("palette.cmd.toggle_backlinks"),
+                    callback=self.toggle_backlinks_panel,
+                    keywords=("backlinks", "links", "conexoes", "conexões", "tags", "panel", "painel"),
+                    icon_name="link",
+                ),
+            ]
+        )
+        for tag, _count in self.link_index.all_tags()[:12]:
+            cmds.append(
+                PaletteCommand(
+                    command_id=f"graph.tag.{tag}",
+                    title=i18n.tr("palette.cmd.tag_filter", tag=tag),
+                    callback=lambda t=tag: self.open_graph(mode=MODE_GLOBAL, tag_filter=t),
+                    keywords=("tag", f"#{tag}", tag, "graph", "grafo", "filter", "filtrar"),
+                    icon_name="graph",
+                )
+            )
         return cmds
 
     def open_quick_switcher(self, *, initial_query: str = "") -> None:
@@ -2513,6 +2592,8 @@ class MainWindow(QMainWindow):
         finally:
             self._restoring_tabs = False
         self._save_workspace_tabs()
+        self.link_index.set_root(folder)
+        self._sync_connected_knowledge()
 
     def _refresh_list(self) -> None:
         if not self.folder:
@@ -2522,6 +2603,8 @@ class MainWindow(QMainWindow):
                 pane.tab_bar.clear()
                 self._show_empty(i18n.tr("dialog.folder.unavailable"), pane=pane)
             self.sidebar.set_notes([], None)
+            self.link_index.set_root(None)
+            self._sync_connected_knowledge()
             return
         self._sync_watcher()
         notes = storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned)
@@ -2529,15 +2612,16 @@ class MainWindow(QMainWindow):
         for pane in self._open_panes():
             if pane.tab_bar.prune_missing():
                 tabs_changed = True
-            if pane.current and pane.current not in notes:
+            if pane.current and not is_graph_tab_path(pane.current) and pane.current not in notes:
                 next_tab = pane.tab_bar.active_path()
-                if next_tab is not None and next_tab in notes:
+                if next_tab is not None and (is_graph_tab_path(next_tab) or next_tab in notes):
                     self._load(next_tab, pane=pane)
                 else:
                     self._show_empty(pane=pane)
         if tabs_changed:
             self._save_workspace_tabs()
         self.sidebar.set_notes(notes, self.current)
+        self._sync_connected_knowledge(refresh_index=True)
 
     # ------------------------------------------------------------------ #
     # Abertura e salvamento                                              #
@@ -2620,6 +2704,12 @@ class MainWindow(QMainWindow):
         pane: DocumentPane | None = None,
         on_loaded=None,
     ) -> None:
+        if is_graph_tab_path(path):
+            mode = MODE_GLOBAL if path == GRAPH_GLOBAL_TAB_PATH else MODE_LOCAL
+            self.open_graph(mode=mode, pane=pane)
+            if on_loaded is not None:
+                on_loaded()
+            return
         if path.is_dir():
             return
         if self._active_tab != TAB_NOTES:
@@ -2713,6 +2803,7 @@ class MainWindow(QMainWindow):
             target.drawing_view.is_dirty,
         )
         self._save_workspace_tabs()
+        self._sync_connected_knowledge()
 
     def _load(self, path: Path, focus: bool = False, pane: DocumentPane | None = None) -> None:
         target = pane if pane is not None else self.active_pane
@@ -2780,6 +2871,7 @@ class MainWindow(QMainWindow):
             target.capture_markdown_cache(path=path, markdown=text, file_sig=sig)
         self._show_notes_surface(target)
         self._save_workspace_tabs()
+        self._sync_connected_knowledge()
 
     def _show_empty(self, message: str | None = None, pane: DocumentPane | None = None) -> None:
         target = pane if pane is not None else self.active_pane
@@ -2804,6 +2896,7 @@ class MainWindow(QMainWindow):
             if hasattr(target.editor, "show_empty"):
                 target.editor.show_empty(message)
         self._show_notes_surface(target)
+        self._sync_connected_knowledge()
 
     def _on_save_requested(self, pane: DocumentPane, doc_id: str, markdown: str) -> None:
         if pane.read_only:
@@ -2836,7 +2929,7 @@ class MainWindow(QMainWindow):
             written_sig = _file_stat_sig(resolved_path)
             watched_files = set(self._watcher.files())
             for pane in self._open_panes():
-                if pane.current is None or pane.is_drawing():
+                if pane.current is None or pane.is_drawing() or pane.is_graph():
                     if pane is not source_pane:
                         pane.invalidate_tab_cache(resolved_path)
                     continue
@@ -2863,6 +2956,8 @@ class MainWindow(QMainWindow):
                     storage.list_notes(self.folder, sort_by=self.sort_by, pinned=self.pinned),
                     self.current,
                 )
+            self.link_index.update_file(resolved_path, content=markdown)
+            self._sync_connected_knowledge()
         except OSError as exc:
             self.statusBar().showMessage(
                 i18n.tr("dialog.err.save_file", name=path.name, error=exc), 8000
@@ -2875,6 +2970,7 @@ class MainWindow(QMainWindow):
         if (
             pane.editor_loaded_once
             and pane.current
+            and not pane.is_graph()
             and pane.current.exists()
             and not pane.is_drawing()
         ):
@@ -2882,6 +2978,7 @@ class MainWindow(QMainWindow):
             pane.last_disk_text = text
             _load_editor_document(pane.editor, pane.current, text)
         pane.editor_loaded_once = True
+        self._push_link_targets_to_editors()
 
     def _on_image_pasted(self, pane: DocumentPane, data_url: str, filename: str) -> None:
         if pane.read_only or (not pane.current and not self.folder):
@@ -3484,6 +3581,185 @@ class MainWindow(QMainWindow):
         self.settings.setValue(i18n.SETTINGS_LANGUAGE_KEY, self.language)
         self.retranslate_ui()
 
+    # ------------------------------------------------------------------ #
+    # Conhecimento conectado (LinkIndex, Backlinks e Grafo)              #
+    # ------------------------------------------------------------------ #
+
+    def _node_id_for_path(self, path: Path | None) -> str | None:
+        if path is None or self.folder is None or is_graph_tab_path(path):
+            return None
+        try:
+            rel = path.resolve().relative_to(self.folder.resolve())
+        except (ValueError, OSError):
+            return None
+        return rel.as_posix()
+
+    def _path_for_node_id(self, node_id: str) -> Path | None:
+        node = self.link_index.get_node(node_id)
+        if node is not None and node.path is not None:
+            return node.path
+        if self.folder is None:
+            return None
+        cand = (self.folder / node_id).resolve()
+        if cand.is_file():
+            return cand
+        return None
+
+    def _active_document_node_id(self) -> str | None:
+        if self.active_pane.current is not None and not is_graph_tab_path(self.active_pane.current):
+            return self._node_id_for_path(self.active_pane.current)
+        peer = self._peer_pane(self.active_pane)
+        if self.is_split_open and peer.current is not None and not is_graph_tab_path(peer.current):
+            return self._node_id_for_path(peer.current)
+        return None
+
+    def _push_link_targets_to_editors(self) -> None:
+        targets = self.link_index.all_linkable_targets()
+        for pane in self._open_panes():
+            if pane.is_initialized and hasattr(pane.editor, "set_link_targets"):
+                pane.editor.set_link_targets(targets)
+
+    def _sync_connected_knowledge(self, *, refresh_index: bool = False) -> None:
+        if refresh_index:
+            self.link_index.refresh()
+        self._push_link_targets_to_editors()
+
+        active_nid = self._active_document_node_id()
+        self.right_sidebar.backlinks_panel.set_document(active_nid, self.link_index)
+
+        # Indicador discreto de backlinks na barra superior da nota
+        if active_nid is not None and not self.active_pane.is_graph():
+            count = len(self.link_index.backlinks(active_nid))
+            if count == 0:
+                self.backlinks_count_btn.hide()
+            else:
+                key = "connections.count.singular" if count == 1 else "connections.count.plural"
+                self.backlinks_count_btn.setText(i18n.tr(key, count=count))
+                self.backlinks_count_btn.setToolTip(i18n.tr("connections.footer_tooltip"))
+                self.backlinks_count_btn.show()
+        else:
+            self.backlinks_count_btn.hide()
+
+        # Sincroniza abas de grafo abertas (em modo Local segue a nota focada, salvo se fixado)
+        for pane in self._open_panes():
+            if not pane.is_initialized or pane._graph_view is None:
+                continue
+            gv = pane._graph_view
+            gv.set_index(self.link_index)
+            if gv.mode == MODE_LOCAL:
+                if active_nid is not None:
+                    gv.set_center_node(active_nid)
+                center_id = gv.center_node_id
+                center_node = self.link_index.get_node(center_id) if center_id else None
+                label = (
+                    i18n.tr("graph.tab_local", title=center_node.title)
+                    if center_node is not None
+                    else i18n.tr("graph.local_title")
+                )
+                pane.tab_bar.set_tab_label(GRAPH_LOCAL_TAB_PATH, label)
+            else:
+                pane.tab_bar.set_tab_label(GRAPH_GLOBAL_TAB_PATH, i18n.tr("graph.tab_global"))
+
+    def open_graph(
+        self,
+        *,
+        mode: str = MODE_LOCAL,
+        to_side: bool = False,
+        tag_filter: str | None = None,
+        pane: DocumentPane | None = None,
+    ) -> None:
+        """Abre o Grafo Local ou Global como aba no painel ativo ou em Split View."""
+        if self._active_tab != TAB_NOTES:
+            self.set_active_tab(TAB_NOTES)
+        norm_mode = MODE_GLOBAL if mode == MODE_GLOBAL else MODE_LOCAL
+        graph_path = GRAPH_GLOBAL_TAB_PATH if norm_mode == MODE_GLOBAL else GRAPH_LOCAL_TAB_PATH
+
+        if to_side:
+            if not self.is_split_open:
+                self.open_split_view(path=graph_path, focus_right=True)
+                if tag_filter:
+                    self.right_pane.graph_view.set_filter(f"#{tag_filter}")
+                return
+            target = self.right_pane
+        else:
+            target = pane if pane is not None else self.active_pane
+
+        if target is self.right_pane and not self.is_split_open:
+            self.open_split_view(path=graph_path, focus_right=True)
+            if tag_filter:
+                self.right_pane.graph_view.set_filter(f"#{tag_filter}")
+            return
+
+        target.ensure_initialized()
+        active_nid = self._active_document_node_id()
+        target.current = graph_path
+        target.set_read_only(False)
+        target.tab_bar.add_or_activate(graph_path)
+        target.tab_bar.set_dirty(graph_path, False)
+
+        gv = target.graph_view
+        gv.set_index(self.link_index)
+        gv.set_mode(norm_mode)
+        if norm_mode == MODE_LOCAL and active_nid is not None:
+            gv.set_center_node(active_nid, force=True)
+        if tag_filter is not None:
+            gv.set_filter(f"#{tag_filter}" if tag_filter else "")
+
+        title = (
+            i18n.tr("graph.tab_global")
+            if norm_mode == MODE_GLOBAL
+            else (
+                i18n.tr("graph.tab_local", title=self.link_index.get_node(active_nid).title)
+                if active_nid and self.link_index.get_node(active_nid) is not None
+                else i18n.tr("graph.local_title")
+            )
+        )
+        target.tab_bar.set_tab_label(graph_path, title)
+        target.set_header_title(title)
+        target.show_surface()
+        if target is self.active_pane:
+            self.title_label.setText(title)
+            self.command_bar.set_document_title(title)
+        self._sync_connected_knowledge()
+
+    def toggle_backlinks_panel(self) -> None:
+        """Abre/alterna o painel de Conexões (Backlinks) na barra lateral direita."""
+        if (
+            self._right_sidebar_visible()
+            and self.right_sidebar.active_tool == TOOL_CONNECTIONS
+        ):
+            self._set_right_sidebar_visible(False)
+            return
+        self.right_sidebar.set_active_tool(TOOL_CONNECTIONS)
+        self._set_right_sidebar_visible(True)
+        self._sync_connected_knowledge()
+
+    def _on_graph_node_open(self, pane: DocumentPane, node_id: str) -> None:
+        path = self._path_for_node_id(node_id)
+        if path is None:
+            return
+        target = self.left_pane if (self.is_split_open and pane.is_graph() and pane is self.right_pane) else pane
+        if target.is_graph() and self.is_split_open:
+            target = self._peer_pane(target)
+        self.set_active_pane(target, sync_sidebar=False)
+        self.open_note(path, focus=True, pane=target)
+
+    def _on_graph_node_open_to_side(self, _pane: DocumentPane, node_id: str) -> None:
+        path = self._path_for_node_id(node_id)
+        if path is None:
+            return
+        self.open_note_to_side(path, focus=True)
+
+    def _on_graph_ghost_create(self, pane: DocumentPane, _node_id: str, title: str) -> None:
+        target = self.left_pane if (self.is_split_open and pane.is_graph() and pane is self.right_pane) else pane
+        self._on_note_link_clicked(target, title)
+
+    def _on_tag_clicked(self, _pane: DocumentPane, tag: str) -> None:
+        clean = (tag or "").lstrip("#").strip()
+        if not clean:
+            return
+        self.open_graph(mode=MODE_GLOBAL, to_side=False, tag_filter=clean)
+
     def retranslate_ui(self) -> None:
         self.notes_tab_btn.setText(i18n.tr("nav.notes").lower())
         self.notes_tab_btn.setToolTip(i18n.tr("nav.notes_tooltip"))
@@ -3495,6 +3771,7 @@ class MainWindow(QMainWindow):
         self.command_bar.retranslate_ui()
         self.quick_switcher.retranslate_ui()
 
+        self.backlinks_count_btn.setToolTip(i18n.tr("connections.footer_tooltip"))
         self.create_card_btn.setText("")
         self.create_card_btn.setToolTip(i18n.tr("topbar.create_card_tooltip"))
         self.toc_btn.setToolTip(i18n.tr("topbar.toc_tooltip"))
@@ -3519,6 +3796,7 @@ class MainWindow(QMainWindow):
                 pane.drawing_view.retranslate_ui()
         if self.active_pane.current is not None and self.active_pane.is_drawing():
             self._refresh_pane_status_after_mode_change(self.active_pane)
+        self._sync_connected_knowledge()
         self._balance_topbar()
 
     def open_settings(self) -> None:

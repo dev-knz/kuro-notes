@@ -2906,6 +2906,99 @@ QToolButton#GraphIconBtn:hover {{
     background: {p.hover};
     border-color: {p.border};
 }}
+QWidget#BacklinksPanel,
+QScrollArea#BacklinksScroll,
+QWidget#BacklinksBody {{
+    background: transparent;
+    border: none;
+}}
+QLabel#ConnectionsSectionHeader {{
+    color: {p.muted};
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    background: transparent;
+}}
+QLabel#ConnectionsEmptyLabel {{
+    color: {p.muted};
+    font-size: 11.5px;
+    background: transparent;
+}}
+QFrame#ConnectionsItemCard {{
+    background: {'#243B5C' if is_blue else ('#21252E' if is_dark else '#F6F4EE')};
+    border: 1px solid {p.border};
+    border-radius: 6px;
+}}
+QFrame#ConnectionsItemCard:hover {{
+    border-color: {p.accent};
+}}
+QPushButton#ConnectionsLinkBtn {{
+    background: transparent;
+    color: {p.text_strong};
+    border: none;
+    padding: 0px;
+    min-width: 0px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#ConnectionsLinkBtn:hover {{
+    color: {p.accent};
+}}
+QPushButton#ConnectionsLinkBtn[unresolved="true"] {{
+    color: {p.muted};
+    font-style: italic;
+}}
+QLabel#ConnectionsSnippetLabel {{
+    color: {p.muted};
+    font-size: 11px;
+    background: transparent;
+}}
+QLabel#ConnectionsUnresolvedBadge {{
+    color: {p.muted};
+    background: transparent;
+    border: 1px dashed {p.border};
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 10px;
+}}
+QPushButton#ConnectionsTagPill {{
+    background: {'#243B5C' if is_blue else ('#242934' if is_dark else '#ECEAE2')};
+    color: {p.text};
+    border: 1px solid {p.border};
+    border-radius: 999px;
+    padding: 2px 8px;
+    min-width: 0px;
+    font-size: 11px;
+}}
+QPushButton#ConnectionsTagPill:hover {{
+    border-color: {p.accent};
+    color: {p.text_strong};
+}}
+QToolButton#ConnectionsSideBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 1px;
+}}
+QToolButton#ConnectionsSideBtn:hover {{
+    background: {p.hover};
+    border-color: {p.border};
+}}
+QPushButton#BacklinksCountBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 4px;
+    padding: 1px 6px;
+    min-width: 0px;
+    font-size: 11px;
+}}
+QPushButton#BacklinksCountBtn:hover {{
+    background: {p.hover};
+    color: {p.text_strong};
+}}
 QStatusBar {{
     background: {p.editor_bg};
     color: {p.danger};

@@ -1,0 +1,321 @@
+"""Painel de Conexões (Tags, Backlinks, Links de saída e Mini Grafo Local)."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import i18n, icons
+from .graph_view import MODE_LOCAL, GraphView
+from .link_index import BacklinkEntry, LinkIndex, OutgoingLinkEntry
+from .theme import LIGHT, PALETTES, Palette
+
+
+def _clear_layout(layout: QLayout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        if item is None:
+            continue
+        w = item.widget()
+        if w is not None:
+            w.deleteLater()
+        sub = item.layout()
+        if sub is not None:
+            _clear_layout(sub)
+
+
+class BacklinksPanel(QWidget):
+    """Painel de conexões da nota ativa: Tags, Backlinks, Links de saída e Mini Grafo."""
+
+    nodeOpenRequested = Signal(str)
+    nodeOpenToSideRequested = Signal(str)
+    ghostCreateRequested = Signal(str, str)
+    tagClicked = Signal(str)
+    openGraphTabRequested = Signal()
+    openGraphSideRequested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("BacklinksPanel")
+        self._palette: Palette = PALETTES[LIGHT]
+        self._node_id: str | None = None
+        self._index: LinkIndex | None = None
+
+        self._build_ui()
+        self.apply_theme(self._palette)
+        self.retranslate_ui()
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # Área rolável para Tags, Backlinks e Links de saída
+        self._scroll = QScrollArea(self)
+        self._scroll.setObjectName("BacklinksScroll")
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        self._body = QWidget(self._scroll)
+        self._body.setObjectName("BacklinksBody")
+        self._body_lay = QVBoxLayout(self._body)
+        self._body_lay.setContentsMargins(10, 8, 10, 10)
+        self._body_lay.setSpacing(10)
+
+        self._empty_doc_label = QLabel(self._body)
+        self._empty_doc_label.setObjectName("ConnectionsEmptyLabel")
+        self._empty_doc_label.setWordWrap(True)
+        self._empty_doc_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self._body_lay.addWidget(self._empty_doc_label)
+
+        # ---- Seção: Tags ----
+        self._tags_section = QWidget(self._body)
+        tags_sec_lay = QVBoxLayout(self._tags_section)
+        tags_sec_lay.setContentsMargins(0, 0, 0, 0)
+        tags_sec_lay.setSpacing(4)
+        self._tags_header = QLabel(self._tags_section)
+        self._tags_header.setObjectName("ConnectionsSectionHeader")
+        tags_sec_lay.addWidget(self._tags_header)
+        self._tags_wrap = QWidget(self._tags_section)
+        self._tags_rows = QVBoxLayout(self._tags_wrap)
+        self._tags_rows.setContentsMargins(0, 0, 0, 0)
+        self._tags_rows.setSpacing(4)
+        tags_sec_lay.addWidget(self._tags_wrap)
+        self._body_lay.addWidget(self._tags_section)
+
+        # ---- Seção: Backlinks ----
+        self._backlinks_section = QWidget(self._body)
+        bl_sec_lay = QVBoxLayout(self._backlinks_section)
+        bl_sec_lay.setContentsMargins(0, 0, 0, 0)
+        bl_sec_lay.setSpacing(4)
+        self._backlinks_header = QLabel(self._backlinks_section)
+        self._backlinks_header.setObjectName("ConnectionsSectionHeader")
+        bl_sec_lay.addWidget(self._backlinks_header)
+        self._backlinks_list = QVBoxLayout()
+        self._backlinks_list.setContentsMargins(0, 0, 0, 0)
+        self._backlinks_list.setSpacing(4)
+        bl_sec_lay.addLayout(self._backlinks_list)
+        self._body_lay.addWidget(self._backlinks_section)
+
+        # ---- Seção: Links de saída ----
+        self._outgoing_section = QWidget(self._body)
+        out_sec_lay = QVBoxLayout(self._outgoing_section)
+        out_sec_lay.setContentsMargins(0, 0, 0, 0)
+        out_sec_lay.setSpacing(4)
+        self._outgoing_header = QLabel(self._outgoing_section)
+        self._outgoing_header.setObjectName("ConnectionsSectionHeader")
+        out_sec_lay.addWidget(self._outgoing_header)
+        self._outgoing_list = QVBoxLayout()
+        self._outgoing_list.setContentsMargins(0, 0, 0, 0)
+        self._outgoing_list.setSpacing(4)
+        out_sec_lay.addLayout(self._outgoing_list)
+        self._body_lay.addWidget(self._outgoing_section)
+
+        self._body_lay.addStretch(1)
+        self._scroll.setWidget(self._body)
+        root.addWidget(self._scroll, 1)
+
+        # ---- Mini Grafo Local fixo na base do painel ----
+        self.mini_graph = GraphView(preview=True, parent=self)
+        self.mini_graph.setMinimumHeight(185)
+        self.mini_graph.setMaximumHeight(220)
+        self.mini_graph.set_mode(MODE_LOCAL)
+        self.mini_graph.nodeOpenRequested.connect(self.nodeOpenRequested)
+        self.mini_graph.nodeOpenToSideRequested.connect(self.nodeOpenToSideRequested)
+        self.mini_graph.ghostCreateRequested.connect(self.ghostCreateRequested)
+        self.mini_graph.expandToTabRequested.connect(self.openGraphTabRequested)
+        self.mini_graph.expandToSideRequested.connect(self.openGraphSideRequested)
+        root.addWidget(self.mini_graph)
+
+    # ------------------------------------------------------------------ #
+    # Atualização de dados                                               #
+    # ------------------------------------------------------------------ #
+
+    def set_document(self, node_id: str | None, index: LinkIndex | None) -> None:
+        self._node_id = node_id
+        self._index = index
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        _clear_layout(self._tags_rows)
+        _clear_layout(self._backlinks_list)
+        _clear_layout(self._outgoing_list)
+
+        has_doc = bool(self._node_id and self._index is not None)
+        self._empty_doc_label.setVisible(not has_doc)
+        self._tags_section.setVisible(has_doc)
+        self._backlinks_section.setVisible(has_doc)
+        self._outgoing_section.setVisible(has_doc)
+
+        if not has_doc or self._index is None or not self._node_id:
+            self.mini_graph.set_index(self._index)
+            self.mini_graph.set_center_node(None, force=True)
+            return
+
+        tags = self._index.tags_for(self._node_id)
+        backlinks = self._index.backlinks(self._node_id)
+        outgoing = self._index.outgoing(self._node_id)
+
+        self._update_section_headers(len(tags), len(backlinks), len(outgoing))
+        self._populate_tags(tags)
+        self._populate_backlinks(backlinks)
+        self._populate_outgoing(outgoing)
+
+        self.mini_graph.set_index(self._index)
+        self.mini_graph.set_center_node(self._node_id, force=True)
+
+    def _update_section_headers(self, n_tags: int, n_bl: int, n_out: int) -> None:
+        self._tags_header.setText(f"{i18n.tr('connections.section.tags')} ({n_tags})")
+        self._backlinks_header.setText(f"{i18n.tr('connections.section.backlinks')} ({n_bl})")
+        self._outgoing_header.setText(f"{i18n.tr('connections.section.outgoing')} ({n_out})")
+
+    def _populate_tags(self, tags: list[str]) -> None:
+        if not tags:
+            lbl = QLabel(i18n.tr("connections.empty.tags"), self._tags_wrap)
+            lbl.setObjectName("ConnectionsEmptyLabel")
+            self._tags_rows.addWidget(lbl)
+            return
+
+        # Empilha em linhas de até 3 pills para caber sem estourar a largura do painel
+        row_lay: QHBoxLayout | None = None
+        for idx, tag in enumerate(tags):
+            if idx % 3 == 0:
+                row_lay = QHBoxLayout()
+                row_lay.setContentsMargins(0, 0, 0, 0)
+                row_lay.setSpacing(4)
+                self._tags_rows.addLayout(row_lay)
+            btn = QPushButton(f"#{tag}", self._tags_wrap)
+            btn.setObjectName("ConnectionsTagPill")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+            btn.clicked.connect(lambda _c=False, t=tag: self.tagClicked.emit(t))
+            assert row_lay is not None
+            row_lay.addWidget(btn)
+            if idx % 3 == 2 or idx == len(tags) - 1:
+                row_lay.addStretch(1)
+
+    def _populate_backlinks(self, backlinks: list[BacklinkEntry]) -> None:
+        if not backlinks:
+            lbl = QLabel(i18n.tr("connections.empty.backlinks"), self._backlinks_section)
+            lbl.setObjectName("ConnectionsEmptyLabel")
+            self._backlinks_list.addWidget(lbl)
+            return
+
+        for entry in backlinks:
+            card = QFrame(self._backlinks_section)
+            card.setObjectName("ConnectionsItemCard")
+            c_lay = QVBoxLayout(card)
+            c_lay.setContentsMargins(7, 5, 6, 5)
+            c_lay.setSpacing(2)
+
+            top = QHBoxLayout()
+            top.setContentsMargins(0, 0, 0, 0)
+            top.setSpacing(4)
+
+            title_btn = QPushButton(entry.source_title, card)
+            title_btn.setObjectName("ConnectionsLinkBtn")
+            title_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            title_btn.clicked.connect(
+                lambda _c=False, nid=entry.source_id: self.nodeOpenRequested.emit(nid)
+            )
+            top.addWidget(title_btn, 1)
+
+            side_btn = QToolButton(card)
+            side_btn.setObjectName("ConnectionsSideBtn")
+            side_btn.setAutoRaise(True)
+            side_btn.setFixedSize(20, 20)
+            side_btn.setIcon(icons.icon("split_horizontal", self._palette.muted, 12))
+            side_btn.setToolTip(i18n.tr("connections.open_side_tooltip"))
+            side_btn.clicked.connect(
+                lambda _c=False, nid=entry.source_id: self.nodeOpenToSideRequested.emit(nid)
+            )
+            top.addWidget(side_btn)
+            c_lay.addLayout(top)
+
+            if entry.snippet:
+                snip = QLabel(entry.snippet, card)
+                snip.setObjectName("ConnectionsSnippetLabel")
+                snip.setWordWrap(True)
+                c_lay.addWidget(snip)
+
+            self._backlinks_list.addWidget(card)
+
+    def _populate_outgoing(self, outgoing: list[OutgoingLinkEntry]) -> None:
+        if not outgoing:
+            lbl = QLabel(i18n.tr("connections.empty.outgoing"), self._outgoing_section)
+            lbl.setObjectName("ConnectionsEmptyLabel")
+            self._outgoing_list.addWidget(lbl)
+            return
+
+        seen: set[str] = set()
+        for entry in outgoing:
+            if entry.target_id in seen:
+                continue
+            seen.add(entry.target_id)
+
+            row = QFrame(self._outgoing_section)
+            row.setObjectName("ConnectionsItemCard")
+            r_lay = QHBoxLayout(row)
+            r_lay.setContentsMargins(7, 4, 6, 4)
+            r_lay.setSpacing(4)
+
+            label = entry.alias or entry.target_title
+            btn = QPushButton(label, row)
+            btn.setObjectName("ConnectionsLinkBtn")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            if entry.resolved:
+                btn.clicked.connect(
+                    lambda _c=False, nid=entry.target_id: self.nodeOpenRequested.emit(nid)
+                )
+            else:
+                btn.setProperty("unresolved", True)
+                btn.clicked.connect(
+                    lambda _c=False, nid=entry.target_id, title=entry.target_title: self.ghostCreateRequested.emit(
+                        nid, title
+                    )
+                )
+            r_lay.addWidget(btn, 1)
+
+            if not entry.resolved:
+                badge = QLabel(i18n.tr("connections.badge.unresolved"), row)
+                badge.setObjectName("ConnectionsUnresolvedBadge")
+                r_lay.addWidget(badge)
+            else:
+                side_btn = QToolButton(row)
+                side_btn.setObjectName("ConnectionsSideBtn")
+                side_btn.setAutoRaise(True)
+                side_btn.setFixedSize(20, 20)
+                side_btn.setIcon(icons.icon("split_horizontal", self._palette.muted, 12))
+                side_btn.setToolTip(i18n.tr("connections.open_side_tooltip"))
+                side_btn.clicked.connect(
+                    lambda _c=False, nid=entry.target_id: self.nodeOpenToSideRequested.emit(nid)
+                )
+                r_lay.addWidget(side_btn)
+
+            self._outgoing_list.addWidget(row)
+
+    # ------------------------------------------------------------------ #
+    # Tema e tradução                                                    #
+    # ------------------------------------------------------------------ #
+
+    def apply_theme(self, palette: Palette) -> None:
+        self._palette = palette
+        self.mini_graph.apply_theme(palette)
+        self._rebuild()
+
+    def retranslate_ui(self) -> None:
+        self._empty_doc_label.setText(i18n.tr("connections.empty.no_note"))
+        self.mini_graph.retranslate_ui()
+        self._rebuild()
