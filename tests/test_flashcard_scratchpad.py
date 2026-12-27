@@ -263,5 +263,207 @@ class TestFlashcardScratchpad(unittest.TestCase):
                 widget.deleteLater()
 
 
+class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    @staticmethod
+    def _draw_stroke(pad: FlashcardScratchpad, y: float = 40.0) -> None:
+        pad.mousePressEvent(
+            _mouse_event(QEvent.Type.MouseButtonPress, QPointF(24, y), Qt.MouseButton.LeftButton)
+        )
+        pad.mouseMoveEvent(
+            _mouse_event(QEvent.Type.MouseMove, QPointF(96, y + 6), Qt.MouseButton.LeftButton)
+        )
+        pad.mouseMoveEvent(
+            _mouse_event(QEvent.Type.MouseMove, QPointF(160, y), Qt.MouseButton.LeftButton)
+        )
+        pad.mouseReleaseEvent(
+            _mouse_event(QEvent.Type.MouseButtonRelease, QPointF(160, y), Qt.MouseButton.NoButton)
+        )
+
+    def test_front_to_back_keeps_sketch_below_answer_and_auto_clears_on_advance(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(960, 740)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Fisiologia")
+                c1 = widget.store.create_card(
+                    deck.id,
+                    front="Qual é o valor normal do pH arterial?",
+                    back="Entre 7,35 e 7,45.",
+                )
+                c2 = widget.store.create_card(
+                    deck.id,
+                    front="O que faz a bomba Na+/K+ ATPase?",
+                    back="Bombeia 3 Na+ para fora e 2 K+ para dentro.",
+                )
+                before_snapshot = [
+                    (c.id, c.front, c.back, c.tags) for c in widget.store.list_cards(deck_id=deck.id)
+                ]
+
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+                self.assertEqual(widget.current_card.id, c1.id)
+                self.assertFalse(widget.is_answer_revealed)
+
+                # 1) Rabisca na frente
+                self._draw_stroke(widget.scratchpad, y=36.0)
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+                self.assertTrue(widget.scratchpad_undo_btn.isEnabled())
+                self.assertTrue(widget.scratchpad_clear_btn.isEnabled())
+
+                # 2) Revela resposta via Space: rascunho permanece visível e abaixo do texto do verso
+                space_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(space_ev)
+                QApplication.processEvents()
+
+                self.assertTrue(space_ev.isAccepted())
+                self.assertTrue(widget.is_answer_revealed)
+                self.assertTrue(widget.back_label.isVisible())
+                self.assertTrue(widget.scratchpad_container.isVisible())
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+
+                # Sem sobreposição com o texto da resposta (verso fica acima do scratchpad)
+                back_bottom = widget.back_label.geometry().bottom()
+                pad_top = widget.scratchpad_container.geometry().top()
+                self.assertGreaterEqual(pad_top, back_bottom)
+
+                # 3) Avalia card com tecla '3' (Good) -> avança para c2 e limpa rascunho automaticamente
+                rate_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_3, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(rate_ev)
+                QApplication.processEvents()
+
+                self.assertTrue(rate_ev.isAccepted())
+                self.assertEqual(widget.current_card.id, c2.id)
+                self.assertTrue(widget.scratchpad.is_empty)
+                self.assertFalse(widget.scratchpad_undo_btn.isEnabled())
+
+                # 4) Rabisca no c2 e volta para < Decks (Esc) -> limpa automaticamente
+                self._draw_stroke(widget.scratchpad, y=50.0)
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+
+                esc_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+                )
+                widget.keyPressEvent(esc_ev)
+                QApplication.processEvents()
+
+                self.assertTrue(esc_ev.isAccepted())
+                self.assertFalse(widget.is_studying)
+                self.assertTrue(widget.scratchpad.is_empty)
+
+                # Schema e conteúdo dos cards permanecem intactos (rascunho é puramente efêmero)
+                after_snapshot = [
+                    (c.id, c.front, c.back, c.tags) for c in widget.store.list_cards(deck_id=deck.id)
+                ]
+                self.assertEqual(before_snapshot, after_snapshot)
+            finally:
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
+    def test_toggle_shortcut_ctrl_z_and_i18n_parity(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes import i18n
+        from mdnotes.flashcards.widget import FlashcardsWidget
+
+        prev_lang = i18n.get_language()
+        scratch_keys = (
+            "flashcards.scratchpad.toggle",
+            "flashcards.scratchpad.toggle_tooltip",
+            "flashcards.scratchpad.pen_tooltip",
+            "flashcards.scratchpad.eraser_tooltip",
+            "flashcards.scratchpad.dots_tooltip",
+            "flashcards.scratchpad.undo_tooltip",
+            "flashcards.scratchpad.clear_tooltip",
+            "flashcards.scratchpad.color.ink",
+            "flashcards.scratchpad.color.accent",
+            "flashcards.scratchpad.color.warm",
+        )
+        en_dict = i18n.TRANSLATIONS[i18n.LANG_EN]
+        pt_dict = i18n.TRANSLATIONS[i18n.LANG_PT_BR]
+        for key in scratch_keys:
+            self.assertIn(key, en_dict)
+            self.assertIn(key, pt_dict)
+            self.assertTrue(en_dict[key].strip())
+            self.assertTrue(pt_dict[key].strip())
+        # Paridade geral en/pt_BR
+        self.assertEqual(set(en_dict.keys()), set(pt_dict.keys()))
+
+        # Garante ausência de vazamento PT-BR nas chaves em inglês
+        for key in scratch_keys:
+            val = en_dict[key].lower()
+            for pt_word in ("rascunho", "borracha", "caneta", "desfazer", "limpar", "pauta", "tinta"):
+                self.assertNotIn(pt_word, val)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.resize(960, 720)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Química")
+                widget.store.create_card(deck.id, front="H2O", back="Água")
+                widget.start_study(deck.id)
+                QApplication.processEvents()
+
+                # Desenha e usa Ctrl+Z no FlashcardsWidget para desfazer
+                self._draw_stroke(widget.scratchpad, y=42.0)
+                self.assertEqual(widget.scratchpad.stroke_count, 1)
+                undo_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier
+                )
+                widget.keyPressEvent(undo_ev)
+                self.assertTrue(undo_ev.isAccepted())
+                self.assertEqual(widget.scratchpad.stroke_count, 0)
+
+                # Atalho D desativa e reativa o rascunho preservando visibilidade
+                d_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_D, Qt.KeyboardModifier.NoModifier)
+                widget.keyPressEvent(d_ev)
+                QApplication.processEvents()
+                self.assertTrue(d_ev.isAccepted())
+                self.assertFalse(widget.is_scratchpad_enabled)
+                self.assertFalse(widget.scratchpad_container.isVisible())
+                self.assertFalse(widget.scratchpad_toggle_btn.isChecked())
+
+                widget.scratchpad_toggle_btn.click()
+                QApplication.processEvents()
+                self.assertTrue(widget.is_scratchpad_enabled)
+                self.assertTrue(widget.scratchpad_container.isVisible())
+
+                # Retranslate ao vivo en <-> pt_BR
+                i18n.set_language(i18n.LANG_EN)
+                widget.retranslate_ui()
+                self.assertEqual(widget.scratchpad_toggle_btn.text(), "Sketch")
+                self.assertEqual(widget.scratchpad_eraser_btn.toolTip(), "Eraser")
+                self.assertEqual(widget.scratchpad_clear_btn.toolTip(), "Clear scratchpad")
+
+                i18n.set_language(i18n.LANG_PT_BR)
+                widget.retranslate_ui()
+                self.assertEqual(widget.scratchpad_toggle_btn.text(), "Rascunho")
+                self.assertEqual(widget.scratchpad_eraser_btn.toolTip(), "Borracha")
+                self.assertEqual(widget.scratchpad_clear_btn.toolTip(), "Limpar rascunho")
+            finally:
+                i18n.set_language(prev_lang)
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
+
 if __name__ == "__main__":
     unittest.main()

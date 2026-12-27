@@ -163,6 +163,7 @@ class FlashcardsWidget(QWidget):
 
         self._build_ui()
         self._update_scratchpad_color_swatches(PALETTES[LIGHT])
+        self._retranslate_scratchpad_ui()
         self._sync_scratchpad_toolbar()
         self.refresh()
 
@@ -1901,6 +1902,17 @@ class FlashcardsWidget(QWidget):
                     return
         super().keyPressEvent(event)
 
+    def _retranslate_scratchpad_ui(self) -> None:
+        self.scratchpad_toggle_btn.setText(i18n.tr("flashcards.scratchpad.toggle"))
+        self.scratchpad_toggle_btn.setToolTip(i18n.tr("flashcards.scratchpad.toggle_tooltip"))
+        self.scratchpad_pen_btn.setToolTip(i18n.tr("flashcards.scratchpad.pen_tooltip"))
+        self.scratchpad_eraser_btn.setToolTip(i18n.tr("flashcards.scratchpad.eraser_tooltip"))
+        self.scratchpad_dots_btn.setToolTip(i18n.tr("flashcards.scratchpad.dots_tooltip"))
+        self.scratchpad_undo_btn.setToolTip(i18n.tr("flashcards.scratchpad.undo_tooltip"))
+        self.scratchpad_clear_btn.setToolTip(i18n.tr("flashcards.scratchpad.clear_tooltip"))
+        for ckey, btn in self.scratchpad_color_btns.items():
+            btn.setToolTip(i18n.tr(f"flashcards.scratchpad.color.{ckey}"))
+
     def retranslate_ui(self) -> None:
         self.title_label.setText(i18n.tr("flashcards.title"))
         self.subtitle_label.setText(i18n.tr("flashcards.subtitle"))
@@ -1931,5 +1943,6 @@ class FlashcardsWidget(QWidget):
         self.show_answer_btn.setText(i18n.tr("flashcards.show_answer"))
         self.done_back_btn.setText(i18n.tr("flashcards.back_to_decks"))
         self.done_add_card_btn.setText(i18n.tr("flashcards.new_card_in_deck"))
+        self._retranslate_scratchpad_ui()
         self._update_study_due_button()
         self._populate_deck_table()
