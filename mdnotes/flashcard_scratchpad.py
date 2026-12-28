@@ -402,11 +402,14 @@ class FlashcardScratchpad(QWidget):
         self._panning_active: bool = False
         self._pan_last_pos: QPointF | None = None
 
+        self._pointer_seq: int = 0
         self._last_tablet_pos: QPointF | None = None
         self._last_tablet_ts: float = 0.0
+        self._last_tablet_seq: int = 0
         self._tablet_in_proximity: bool = False
         self._last_mouse_pos: QPointF | None = None
         self._last_mouse_ts: float = 0.0
+        self._last_mouse_seq: int = 0
 
         self._filter = OneEuroStrokeFilter.from_smoothing(42.0)
         self._modulator = StrokeWidthModulator(sensitivity=62.0, curva_gamma=0.0)
@@ -573,18 +576,30 @@ class FlashcardScratchpad(QWidget):
         self.zoom_changed.emit(self._zoom)
         self.changed.emit()
 
+    def _mark_tablet_pointer(self, pos: QPointF | None = None) -> None:
+        self._pointer_seq += 1
+        self._last_tablet_seq = self._pointer_seq
+        self._last_tablet_ts = time.monotonic()
+        self._tablet_in_proximity = True
+        if pos is not None:
+            self._last_tablet_pos = QPointF(pos)
+
+    def _mark_mouse_pointer(self, pos: QPointF) -> None:
+        self._pointer_seq += 1
+        self._last_mouse_seq = self._pointer_seq
+        self._last_mouse_ts = time.monotonic()
+        self._last_mouse_pos = QPointF(pos)
+        self._tablet_in_proximity = False
+
     def _zoom_anchor_pos(
         self,
         wheel_event: QWheelEvent | None = None,
         *,
         fallback_anchor: QPointF | None = None,
     ) -> QPointF:
-        """Retorna a âncora de zoom priorizando a ponta da caneta quando em proximidade ou mais recente."""
-        if self._last_tablet_pos is not None and (
-            self._tablet_in_proximity or self._last_tablet_ts >= self._last_mouse_ts
-        ):
-            if self._last_tablet_ts >= self._last_mouse_ts:
-                return QPointF(self._last_tablet_pos)
+        """Retorna a âncora de zoom usando a ordem estrita entre eventos de caneta e mouse."""
+        if self._last_tablet_pos is not None and self._last_tablet_seq > self._last_mouse_seq:
+            return QPointF(self._last_tablet_pos)
         if fallback_anchor is not None:
             return QPointF(fallback_anchor)
         if wheel_event is not None:
@@ -922,10 +937,8 @@ class FlashcardScratchpad(QWidget):
     def event(self, event: QEvent) -> bool:
         etype = event.type()
         if etype == QEvent.Type.TabletEnterProximity:
-            self._tablet_in_proximity = True
-            self._last_tablet_ts = time.monotonic()
-            if isinstance(event, QTabletEvent):
-                self._last_tablet_pos = QPointF(event.position())
+            pos = QPointF(event.position()) if isinstance(event, QTabletEvent) else None
+            self._mark_tablet_pointer(pos)
         elif etype == QEvent.Type.TabletLeaveProximity:
             self._tablet_in_proximity = False
         return super().event(event)
@@ -933,14 +946,11 @@ class FlashcardScratchpad(QWidget):
     def tabletEvent(self, event: QTabletEvent) -> None:
         etype = event.type()
         pos = QPointF(event.position())
-        now = time.monotonic()
         if etype == QEvent.Type.TabletLeaveProximity:
             self._tablet_in_proximity = False
             super().tabletEvent(event)
             return
-        self._tablet_in_proximity = True
-        self._last_tablet_pos = pos
-        self._last_tablet_ts = now
+        self._mark_tablet_pointer(pos)
 
         is_eraser_tip = event.pointerType() == QPointingDevice.PointerType.Eraser
         pressure = max(0.0, min(1.0, float(event.pressure())))
@@ -970,9 +980,7 @@ class FlashcardScratchpad(QWidget):
             event.accept()
             return
         if event.source() == Qt.MouseEventSource.MouseEventNotSynthesized:
-            self._last_mouse_pos = QPointF(event.position())
-            self._last_mouse_ts = time.monotonic()
-            self._tablet_in_proximity = False
+            self._mark_mouse_pointer(event.position())
         if event.button() == Qt.MouseButton.MiddleButton:
             self._panning_active = True
             self._pan_last_pos = event.position()
@@ -990,9 +998,7 @@ class FlashcardScratchpad(QWidget):
             event.accept()
             return
         if event.source() == Qt.MouseEventSource.MouseEventNotSynthesized:
-            self._last_mouse_pos = QPointF(event.position())
-            self._last_mouse_ts = time.monotonic()
-            self._tablet_in_proximity = False
+            self._mark_mouse_pointer(event.position())
         if self._panning_active and (event.buttons() & Qt.MouseButton.MiddleButton):
             cur = event.position()
             if self._pan_last_pos is not None:

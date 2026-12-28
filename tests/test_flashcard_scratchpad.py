@@ -1304,6 +1304,58 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
             pad.close()
             pad.deleteLater()
 
+    def test_zoom_anchor_ordering_survives_monotonic_clock_tie(self) -> None:
+        from unittest.mock import patch
+
+        pad = FlashcardScratchpad()
+        pad.resize(420, 260)
+        pad.show()
+        try:
+            # Simula relógio de baixa resolução do Windows retornando o mesmo float
+            with patch("mdnotes.flashcard_scratchpad.time.monotonic", return_value=1234.0):
+                stylus_pos = QPointF(90.0, 55.0)
+                mouse_pos = QPointF(260.0, 130.0)
+
+                # 1) Caneta depois mouse no mesmo tick -> mouse vence
+                pad.tabletEvent(_tablet_event(QEvent.Type.TabletMove, stylus_pos, 0.0))
+                pad.mouseMoveEvent(
+                    _mouse_event(
+                        QEvent.Type.MouseMove,
+                        mouse_pos,
+                        Qt.MouseButton.NoButton,
+                        button=Qt.MouseButton.NoButton,
+                    )
+                )
+                logical_mouse_before = pad.widget_to_logical(mouse_pos)
+                pad.wheelEvent(
+                    _wheel_event(
+                        mouse_pos,
+                        QPoint(0, 120),
+                        modifiers=Qt.KeyboardModifier.ControlModifier,
+                    )
+                )
+                logical_mouse_after = pad.widget_to_logical(mouse_pos)
+                self.assertAlmostEqual(logical_mouse_before.x(), logical_mouse_after.x(), places=3)
+                self.assertAlmostEqual(logical_mouse_before.y(), logical_mouse_after.y(), places=3)
+
+                # 2) Novo evento de caneta no mesmo tick -> caneta volta a vencer
+                pad.reset_view()
+                pad.tabletEvent(_tablet_event(QEvent.Type.TabletMove, stylus_pos, 0.0))
+                logical_stylus_before = pad.widget_to_logical(stylus_pos)
+                pad.wheelEvent(
+                    _wheel_event(
+                        mouse_pos,
+                        QPoint(0, 120),
+                        modifiers=Qt.KeyboardModifier.ControlModifier,
+                    )
+                )
+                logical_stylus_after = pad.widget_to_logical(stylus_pos)
+                self.assertAlmostEqual(logical_stylus_before.x(), logical_stylus_after.x(), places=3)
+                self.assertAlmostEqual(logical_stylus_before.y(), logical_stylus_after.y(), places=3)
+        finally:
+            pad.close()
+            pad.deleteLater()
+
     def test_collapsible_corner_minimap_pan_zoom_themes_and_i18n(self) -> None:
         from mdnotes import i18n
         from mdnotes.theme import stylesheet
