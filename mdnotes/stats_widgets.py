@@ -85,15 +85,15 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
             bar_fill=QColor("#6CA8E3"),
             bar_fill_muted=QColor("#4A77A8"),
             bar_track=QColor(190, 216, 248, 28),
-            overdue_fill=QColor("#DC8678"),
-            mastered_fill=QColor("#78B496"),
-            review_fill=QColor("#6CA8E3"),
-            learning_fill=QColor("#D6AD66"),
-            new_fill=QColor(190, 216, 248, 52),
+            overdue_fill=QColor("#CE867B"),
+            mastered_fill=QColor("#6E9E8B"),
+            review_fill=QColor("#6898C9"),
+            learning_fill=QColor("#BDA06E"),
+            new_fill=QColor(190, 216, 248, 46),
             text=QColor(p.text),
             text_strong=QColor(p.text_strong),
             muted=QColor(p.muted),
-            border=QColor(190, 216, 248, 36),
+            border=QColor(190, 216, 248, 38),
             hover_ring=QColor("#A8CEF7"),
         )
 
@@ -110,15 +110,15 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
             bar_fill=QColor("#6D8FB3"),
             bar_fill_muted=QColor("#4D6580"),
             bar_track=QColor(255, 255, 255, 18),
-            overdue_fill=QColor("#D97B6C"),
-            mastered_fill=QColor("#6EA385"),
-            review_fill=QColor("#6D8FB3"),
-            learning_fill=QColor("#CFA460"),
-            new_fill=QColor(255, 255, 255, 36),
+            overdue_fill=QColor("#C97B70"),
+            mastered_fill=QColor("#67917D"),
+            review_fill=QColor("#6A8BAE"),
+            learning_fill=QColor("#B69765"),
+            new_fill=QColor(255, 255, 255, 34),
             text=QColor(p.text),
             text_strong=QColor(p.text_strong),
             muted=QColor(p.muted),
-            border=QColor(255, 255, 255, 24),
+            border=QColor(255, 255, 255, 28),
             hover_ring=QColor("#9FB8D4"),
         )
 
@@ -135,15 +135,15 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
         bar_fill=QColor("#3E6E96"),
         bar_fill_muted=QColor("#7BA0BE"),
         bar_track=QColor(28, 28, 26, 18),
-        overdue_fill=QColor("#C26A52"),
-        mastered_fill=QColor("#4F8A6B"),
-        review_fill=QColor("#3E6E96"),
-        learning_fill=QColor("#C49445"),
-        new_fill=QColor(28, 28, 26, 36),
+        overdue_fill=QColor("#B86D5B"),
+        mastered_fill=QColor("#5C8773"),
+        review_fill=QColor("#4A7499"),
+        learning_fill=QColor("#B3925B"),
+        new_fill=QColor(28, 28, 26, 32),
         text=QColor(p.text),
         text_strong=QColor(p.text_strong),
         muted=QColor(p.muted),
-        border=QColor(28, 28, 26, 24),
+        border=QColor(28, 28, 26, 28),
         hover_ring=QColor("#2B5B84"),
     )
 
@@ -244,10 +244,10 @@ class StudyHeatmapWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(640, 182)
+        return QSize(820, 206)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 178)
+        return QSize(0, 202)
 
     def _level_for_day(self, day: HeatmapDay) -> int:
         if self._metric == METRIC_FOCUS:
@@ -279,12 +279,12 @@ class StudyHeatmapWidget(QWidget):
         num_weeks = max(1, (total_slots + 6) // 7)
 
         left_pad = 36.0
-        right_pad = 8.0
+        right_pad = 6.0
         top_pad = 22.0
         avail_w = max(80.0, float(self.width()) - left_pad - right_pad)
 
-        gap = 3.0 if avail_w >= num_weeks * 12 else 2.0
-        cell = min(15.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
+        gap = 3.5 if avail_w >= num_weeks * 19 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
+        cell = min(18.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
         grid_w = num_weeks * cell + max(0, num_weeks - 1) * gap
         origin_x = left_pad + max(0.0, (avail_w - grid_w) * 0.5)
 
@@ -520,7 +520,7 @@ class SubjectBarsWidget(QWidget):
 
     def sizeHint(self) -> QSize:
         if not self._items:
-            return QSize(260, 56)
+            return QSize(260, 32)
         return QSize(260, len(self._items) * self._ROW_HEIGHT + 4)
 
     def minimumSizeHint(self) -> QSize:
@@ -532,7 +532,7 @@ class SubjectBarsWidget(QWidget):
         c = self._colors
 
         if not self._items:
-            painter.setFont(create_ui_font(9.0))
+            painter.setFont(create_ui_font(8.8))
             painter.setPen(c.muted)
             painter.drawText(
                 QRectF(0.0, 0.0, float(self.width()), float(self.height())),
@@ -543,7 +543,7 @@ class SubjectBarsWidget(QWidget):
 
         w = max(80.0, float(self.width()))
         name_font = create_ui_font(9.2)
-        meta_font = create_mono_font(8.5)
+        meta_font = create_mono_font(8.4)
         name_fm = QFontMetrics(name_font)
         meta_fm = QFontMetrics(meta_font)
         max_mins = max(1, max(item.focus_minutes for item in self._items))
@@ -573,21 +573,21 @@ class SubjectBarsWidget(QWidget):
             )
 
             bar_y = y + 22.0
-            bar_h = 5.0
+            bar_h = 6.0
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(c.bar_track)
-            painter.drawPath(_rounded_rect_path(QRectF(0.0, bar_y, w, bar_h), 2.5))
+            painter.drawPath(_rounded_rect_path(QRectF(0.0, bar_y, w, bar_h), 3.0))
 
             fill_w = max(4.0, w * (item.focus_minutes / max_mins))
             painter.setBrush(c.bar_fill if idx == 0 else c.bar_fill_muted)
-            painter.drawPath(_rounded_rect_path(QRectF(0.0, bar_y, fill_w, bar_h), 2.5))
+            painter.drawPath(_rounded_rect_path(QRectF(0.0, bar_y, fill_w, bar_h), 3.0))
 
 
 class DeckMasteryWidget(QWidget):
     """Linhas limpas por baralho com taxa de acerto, barra segmentada e pendências."""
 
-    _ROW_HEIGHT = 40
-    _LEGEND_HEIGHT = 20
+    _ROW_HEIGHT = 46
+    _LEGEND_HEIGHT = 24
     _MAX_ROWS = 8
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -633,7 +633,7 @@ class DeckMasteryWidget(QWidget):
 
     def sizeHint(self) -> QSize:
         if not self._items:
-            return QSize(260, 56)
+            return QSize(260, 36)
         return QSize(260, self._LEGEND_HEIGHT + len(self._items) * self._ROW_HEIGHT + 4)
 
     def minimumSizeHint(self) -> QSize:
@@ -646,7 +646,7 @@ class DeckMasteryWidget(QWidget):
         self._row_rects = []
 
         if not self._items:
-            painter.setFont(create_ui_font(9.0))
+            painter.setFont(create_ui_font(8.8))
             painter.setPen(c.muted)
             painter.drawText(
                 QRectF(0.0, 0.0, float(self.width()), float(self.height())),
@@ -658,7 +658,7 @@ class DeckMasteryWidget(QWidget):
         w = max(80.0, float(self.width()))
 
         # Legenda discreta de estágios no topo
-        leg_font = create_ui_font(7.8)
+        leg_font = create_ui_font(8.0)
         leg_fm = QFontMetrics(leg_font)
         painter.setFont(leg_font)
         lx = 0.0
@@ -669,19 +669,27 @@ class DeckMasteryWidget(QWidget):
                 break
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(color)
-            painter.drawEllipse(QRectF(lx, 5.0, 6.0, 6.0))
+            painter.drawEllipse(QRectF(lx, 6.0, 6.5, 6.5))
             painter.setPen(c.muted)
             painter.drawText(
-                QRectF(lx + 9.0, 0.0, lw + 4.0, 16.0),
+                QRectF(lx + 10.0, 0.0, lw + 4.0, 18.0),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 lbl,
             )
-            lx += 9.0 + lw + 12.0
+            lx += 10.0 + lw + 14.0
 
         name_font = create_ui_font(9.2)
         meta_font = create_mono_font(8.4)
         name_fm = QFontMetrics(name_font)
         meta_fm = QFontMetrics(meta_font)
+
+        # Largura tabular consistente para a coluna de pendências e taxa de acerto
+        due_col_w = max(
+            float(meta_fm.horizontalAdvance(f"{item.due_today} {self._due_suffix}"))
+            for item in self._items
+        ) + 6.0
+        acc_col_w = float(meta_fm.horizontalAdvance("100%")) + 6.0
+        meta_total_w = acc_col_w + 12.0 + due_col_w
 
         for idx, item in enumerate(self._items):
             y = float(self._LEGEND_HEIGHT + idx * self._ROW_HEIGHT)
@@ -689,16 +697,14 @@ class DeckMasteryWidget(QWidget):
             self._row_rects.append((row_rect, item))
 
             acc_str = f"{round(item.accuracy)}%" if item.accuracy is not None else "—"
-            due_str = f"{item.due_today} {self._due_suffix}" if item.due_today > 0 else "0"
-            meta_str = f"{acc_str}  ·  {due_str}"
-            meta_w = float(meta_fm.horizontalAdvance(meta_str)) + 8.0
-            name_w = max(40.0, w - meta_w - 8.0)
+            due_str = f"{item.due_today} {self._due_suffix}"
+            name_w = max(40.0, w - meta_total_w - 10.0)
             elided = name_fm.elidedText(item.deck_name, Qt.TextElideMode.ElideRight, int(name_w))
 
             painter.setFont(name_font)
             painter.setPen(c.text)
             painter.drawText(
-                QRectF(0.0, y + 2.0, name_w, 18.0),
+                QRectF(0.0, y + 3.0, name_w, 18.0),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 elided,
             )
@@ -706,22 +712,29 @@ class DeckMasteryWidget(QWidget):
             painter.setFont(meta_font)
             painter.setPen(c.text_strong if item.accuracy is not None else c.muted)
             painter.drawText(
-                QRectF(w - meta_w, y + 2.0, meta_w, 18.0),
+                QRectF(w - meta_total_w, y + 3.0, acc_col_w, 18.0),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                meta_str,
+                acc_str,
             )
 
-            # Barra segmentada fina
-            bar_y = y + 25.0
-            bar_h = 5.0
+            painter.setPen(c.text if item.due_today > 0 else c.muted)
+            painter.drawText(
+                QRectF(w - due_col_w, y + 3.0, due_col_w, 18.0),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                due_str,
+            )
+
+            # Barra segmentada mais legível (7px com cantos arredondados)
+            bar_y = y + 27.0
+            bar_h = 7.0
             track_rect = QRectF(0.0, bar_y, w, bar_h)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(c.bar_track)
-            painter.drawPath(_rounded_rect_path(track_rect, 2.5))
+            painter.drawPath(_rounded_rect_path(track_rect, 3.5))
 
             if item.total_cards > 0:
                 painter.save()
-                painter.setClipPath(_rounded_rect_path(track_rect, 2.5))
+                painter.setClipPath(_rounded_rect_path(track_rect, 3.5))
                 segments = (
                     (item.mastered_count, c.mastered_fill),
                     (item.review_count, c.review_fill),
@@ -832,6 +845,14 @@ class ForecastChartWidget(QWidget):
             lines.append(f"• {deck_name}: {count}")
         return "\n".join(lines)
 
+    def baseline_y(self) -> float:
+        """Retorna a coordenada Y da linha de base (0) do gráfico de previsão."""
+        has_overdue = bool(self._days) and self._days[0].overdue_count > 0
+        top_pad = 24.0 if has_overdue else 18.0
+        bottom_pad = 24.0
+        chart_h = max(40.0, float(self.height()) - top_pad - bottom_pad)
+        return top_pad + chart_h
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -841,7 +862,7 @@ class ForecastChartWidget(QWidget):
         w = float(self.width())
         h = float(self.height())
         if not self._days or all(d.total_count == 0 for d in self._days):
-            painter.setFont(create_ui_font(9.0))
+            painter.setFont(create_ui_font(8.8))
             painter.setPen(c.muted)
             painter.drawText(
                 QRectF(0.0, 0.0, w, h),
@@ -860,7 +881,7 @@ class ForecastChartWidget(QWidget):
 
         # Legenda discreta de "Atrasados" no topo direito quando existir
         if has_overdue:
-            leg_font = create_ui_font(7.8)
+            leg_font = create_ui_font(8.0)
             leg_fm = QFontMetrics(leg_font)
             leg_text = f"{self._overdue_label} ({self._days[0].overdue_count})"
             lw = float(leg_fm.horizontalAdvance(leg_text))
@@ -876,23 +897,26 @@ class ForecastChartWidget(QWidget):
                 leg_text,
             )
 
-        # Linha de base hairline
-        painter.setPen(QPen(c.border, 1.0))
+        # Linha de base hairline 1px nítida (ancora também dias com 0 cards)
+        base_pen = QPen(c.border, 1.0)
+        painter.setPen(base_pen)
         painter.drawLine(QPointF(side_pad, baseline_y), QPointF(w - side_pad, baseline_y))
 
         n = len(self._days)
         max_total = max(1, max(d.total_count for d in self._days))
         slot_w = chart_w / n
-        bar_w = max(8.0, min(28.0, slot_w * 0.56))
+        bar_w = max(9.0, min(26.0, slot_w * 0.54))
         num_font = create_mono_font(7.8)
         axis_font = create_ui_font(7.8)
         label_step = 2 if (n > 8 and slot_w < 34.0) else 1
+        soft_num_color = QColor(c.muted)
+        soft_num_color.setAlpha(200)
 
         for idx, item in enumerate(self._days):
             cx = side_pad + slot_w * (idx + 0.5)
             bx = cx - bar_w * 0.5
             total = item.total_count
-            bar_h = (chart_h - 14.0) * (total / max_total) if total > 0 else 0.0
+            bar_h = (chart_h - 16.0) * (total / max_total) if total > 0 else 0.0
             if total > 0:
                 bar_h = max(4.0, bar_h)
 
@@ -924,15 +948,20 @@ class ForecastChartWidget(QWidget):
                     painter.drawRect(full_rect)
                 painter.restore()
 
-                # Número no topo quando couber
+                # Número no topo quando couber (contraste suave)
                 if slot_w >= 20.0:
                     painter.setFont(num_font)
-                    painter.setPen(c.text_strong if item.offset_days == 0 else c.muted)
+                    painter.setPen(c.text if item.offset_days == 0 else soft_num_color)
                     painter.drawText(
-                        QRectF(cx - slot_w * 0.5, baseline_y - bar_h - 14.0, slot_w, 13.0),
+                        QRectF(cx - slot_w * 0.5, baseline_y - bar_h - 15.0, slot_w, 13.0),
                         Qt.AlignmentFlag.AlignCenter,
                         str(total),
                     )
+            else:
+                # Ancoragem sutil na linha de base para dias com 0 cards
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(c.bar_track)
+                painter.drawRect(QRectF(bx, baseline_y - 2.0, bar_w, 2.0))
 
             # Rótulo do eixo X
             if idx == 0 or idx % label_step == 0:

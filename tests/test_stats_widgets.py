@@ -267,6 +267,43 @@ class StatsWidgetsTests(unittest.TestCase):
             hm.close()
             hm.deleteLater()
 
+    def test_stats_panel_centered_max_width_baseline_and_themes_at_desktop_sizes(self) -> None:
+        from mdnotes.study_stats_panel import StudyStatsPanel
+
+        panel = StudyStatsPanel()
+        try:
+            today = date(2026, 12, 28)
+            panel.refresh(today=today)
+            panel.forecast_widget.set_data(
+                [
+                    ForecastDay(today, 0, 4, 2, (("Cálculo", 6),)),
+                    ForecastDay(today + timedelta(days=1), 1, 0, 0, ()),
+                    ForecastDay(today + timedelta(days=2), 2, 3, 0, (("Cálculo", 3),)),
+                ]
+            )
+            for theme_key in (LIGHT, DARK, BLUE):
+                p = PALETTES[theme_key]
+                panel.apply_theme(p)
+                for rw, rh in ((1440, 900), (1280, 720)):
+                    panel.resize(rw, rh)
+                    panel.show()
+                    for _ in range(3):
+                        QApplication.processEvents()
+                    self.assertLessEqual(panel._content.width(), StudyStatsPanel.MAX_CONTENT_WIDTH)
+                    self.assertGreater(panel._content.width(), 700)
+                    self.assertTrue(panel.kpi_due.isVisible())
+                    hm = panel.heatmap_widget
+                    leg = hm.legend_rect()
+                    self.assertFalse(leg.isNull())
+                    self.assertLessEqual(leg.bottom(), float(hm.height()) - 4.0)
+                    base_y = panel.forecast_widget.baseline_y()
+                    self.assertGreater(base_y, 40.0)
+                    self.assertLess(base_y, float(panel.forecast_widget.height()))
+                    self.assertFalse(panel.grab().isNull())
+        finally:
+            panel.close()
+            panel.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

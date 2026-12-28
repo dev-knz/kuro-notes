@@ -3242,7 +3242,7 @@ QLabel#StudyStatsKpiLabel {{
 }}
 QLabel#StudyStatsKpiValue {{
     color: {p.text_strong};
-    font-size: 20px;
+    font-size: 26px;
     font-weight: 600;
 }}
 QLabel#StudyStatsKpiSub {{

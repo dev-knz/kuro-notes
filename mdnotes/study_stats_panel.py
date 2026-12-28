@@ -59,14 +59,14 @@ class _KpiColumn(QWidget):
 
         self.value_label = QLabel("—", self)
         self.value_label.setObjectName("StudyStatsKpiValue")
-        self.value_label.setFont(create_mono_font(17.0))
+        self.value_label.setFont(create_mono_font(22.0))
 
         self.sub_label = QLabel("", self)
         self.sub_label.setObjectName("StudyStatsKpiSub")
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 2, 12, 2)
-        lay.setSpacing(2)
+        lay.setSpacing(3)
         lay.addWidget(self.title_label)
         lay.addWidget(self.value_label)
         lay.addWidget(self.sub_label)
@@ -74,6 +74,8 @@ class _KpiColumn(QWidget):
 
 class StudyStatsPanel(QWidget):
     """Dashboard minimalista de estatísticas de estudo (Pomodoro + Flashcards)."""
+
+    MAX_CONTENT_WIDTH = 1120
 
     dayClicked = Signal(object)  # datetime.date
 
@@ -111,20 +113,32 @@ class StudyStatsPanel(QWidget):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-        self._content = QWidget(self._scroll)
-        self._content.setObjectName("StudyStatsContent")
-        content_lay = QVBoxLayout(self._content)
-        content_lay.setContentsMargins(6, 4, 12, 20)
-        content_lay.setSpacing(18)
+        self._scroll_container = QWidget(self._scroll)
+        self._scroll_container.setObjectName("StudyStatsContent")
+        outer_lay = QHBoxLayout(self._scroll_container)
+        outer_lay.setContentsMargins(10, 4, 14, 24)
+        outer_lay.setSpacing(0)
+        outer_lay.addStretch(1)
 
-        # ---- Faixa superior: resumo de hoje à esquerda + seletor de período à direita ----
+        self._content = QWidget(self._scroll_container)
+        self._content.setObjectName("StudyStatsContent")
+        self._content.setMaximumWidth(self.MAX_CONTENT_WIDTH)
+        self._content.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        outer_lay.addWidget(self._content, 100)
+        outer_lay.addStretch(1)
+
+        content_lay = QVBoxLayout(self._content)
+        content_lay.setContentsMargins(4, 4, 4, 8)
+        content_lay.setSpacing(20)
+
+        # ---- Faixa superior compacta: seletor de período à direita ----
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(10)
 
         self.due_today_label = QLabel("", self._content)
         self.due_today_label.setObjectName("StudyStatsDueBadge")
-        top_row.addWidget(self.due_today_label)
+        self.due_today_label.hide()
         top_row.addStretch(1)
 
         self.period_7d_btn = _make_flat_toggle("7d", checked=False, parent=self._content)
@@ -139,17 +153,24 @@ class StudyStatsPanel(QWidget):
         top_row.addWidget(self.period_all_btn)
         content_lay.addLayout(top_row)
 
-        # ---- Faixa de 4 KPIs tipográficos ----
+        # ---- Faixa de 5 KPIs tipográficos (incluindo Para hoje integrado) ----
         kpi_row = QHBoxLayout()
-        kpi_row.setContentsMargins(0, 2, 0, 2)
-        kpi_row.setSpacing(18)
+        kpi_row.setContentsMargins(0, 0, 0, 4)
+        kpi_row.setSpacing(20)
 
         self.kpi_focus = _KpiColumn(self._content)
         self.kpi_reviews = _KpiColumn(self._content)
         self.kpi_accuracy = _KpiColumn(self._content)
         self.kpi_streak = _KpiColumn(self._content)
+        self.kpi_due = _KpiColumn(self._content)
 
-        for col in (self.kpi_focus, self.kpi_reviews, self.kpi_accuracy, self.kpi_streak):
+        for col in (
+            self.kpi_focus,
+            self.kpi_reviews,
+            self.kpi_accuracy,
+            self.kpi_streak,
+            self.kpi_due,
+        ):
             kpi_row.addWidget(col, 1)
         content_lay.addLayout(kpi_row)
 
@@ -257,7 +278,7 @@ class StudyStatsPanel(QWidget):
         content_lay.addLayout(self._lower_grid)
         content_lay.addStretch(1)
 
-        self._scroll.setWidget(self._content)
+        self._scroll.setWidget(self._scroll_container)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -347,7 +368,7 @@ class StudyStatsPanel(QWidget):
             reviews,
             activity_entries=activity_entries,
             period_days=self._period_days,
-            heatmap_days=210,
+            heatmap_days=252,
             forecast_days=self._forecast_days,
             today=ref_today,
             tz=tz,
@@ -357,7 +378,7 @@ class StudyStatsPanel(QWidget):
         return data
 
     def _apply_data(self, data: StudyDashboardData) -> None:
-        # Badge de pendências de hoje
+        # Mantém texto acessível em due_today_label + popula o 5º KPI (Para hoje)
         if data.overdue_total > 0:
             self.due_today_label.setText(
                 i18n.tr(
@@ -366,10 +387,17 @@ class StudyStatsPanel(QWidget):
                     overdue=data.overdue_total,
                 )
             )
+            self.kpi_due.sub_label.setText(
+                f"{data.overdue_total} {i18n.tr('stats.overdue').lower()}"
+            )
         else:
             self.due_today_label.setText(
                 i18n.tr("stats.kpi.due_today", count=data.due_today_total)
             )
+            self.kpi_due.sub_label.setText(
+                i18n.tr("stats.kpi.all_caught_up") if data.due_today_total == 0 else i18n.tr("stats.today")
+            )
+        self.kpi_due.value_label.setText(str(data.due_today_total))
 
         # KPI 1: Tempo total estudado (ativo + Pomodoro deduplicado)
         self.kpi_focus.value_label.setText(format_focus_duration(data.period_focus_minutes))
@@ -464,6 +492,7 @@ class StudyStatsPanel(QWidget):
         self.kpi_reviews.title_label.setText(i18n.tr("stats.kpi.reviews"))
         self.kpi_accuracy.title_label.setText(i18n.tr("stats.kpi.accuracy"))
         self.kpi_streak.title_label.setText(i18n.tr("stats.kpi.streak"))
+        self.kpi_due.title_label.setText(i18n.tr("stats.kpi.due_today_title"))
 
         self.heatmap_title.setText(i18n.tr("stats.section.heatmap"))
         self.heatmap_hint.setText(i18n.tr("stats.heatmap.hint"))
