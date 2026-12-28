@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 from .pomodoro_log import format_focus_duration
 from .study_stats import DeckMasteryStat, ForecastDay, HeatmapDay, HeatmapSeries, SubjectStat
 from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
-from .tooltip import get_tooltip_controller
+from .tooltip import get_tooltip_controller, hide_global_tooltip
 
 METRIC_COMBINED = "combined"
 METRIC_FOCUS = "focus"
@@ -36,14 +36,11 @@ METRIC_REVIEWS = "reviews"
 def _show_compact_tooltip(global_pos: QPoint, text: str, palette: Palette) -> None:
     ctrl = get_tooltip_controller()
     if ctrl is not None:
-        ctrl.apply_theme(palette)
-        ctrl.bubble.show_at(global_pos, text)
+        ctrl.show_tooltip(global_pos, text, palette=palette)
 
 
 def _hide_compact_tooltip() -> None:
-    ctrl = get_tooltip_controller()
-    if ctrl is not None:
-        ctrl.hide_tooltip()
+    hide_global_tooltip()
 
 
 @dataclass(frozen=True)
