@@ -20,6 +20,21 @@ class PomodoroSession:
     date: str
     duration_minutes: int
     target: str
+    subject: str = ""
+
+
+def extract_subject(target: str, subject: str = "") -> str:
+    """Extrai a pasta/matéria de topo a partir de `subject` explícito ou `target`."""
+    explicit = (subject or "").strip()
+    if explicit:
+        return explicit
+    raw = (target or "").strip().replace("\\", "/")
+    if not raw:
+        return DEFAULT_TARGET
+    parts = [part.strip() for part in raw.split("/") if part.strip()]
+    if len(parts) >= 2:
+        return parts[0]
+    return parts[0] if parts else DEFAULT_TARGET
 
 
 @dataclass(frozen=True)
@@ -72,6 +87,7 @@ class PomodoroLogStore:
         *,
         duration_minutes: int,
         target: str | None = None,
+        subject: str | None = None,
         now: datetime | None = None,
     ) -> PomodoroSession | None:
         """Registra um ciclo de foco concluído no arquivo JSONL do workspace."""
@@ -81,20 +97,26 @@ class PomodoroLogStore:
 
         dt = now if now is not None else datetime.now().astimezone()
         clean_target = (target or "").strip() or DEFAULT_TARGET
+        clean_subject = (subject or "").strip()
+        if not clean_subject:
+            clean_subject = extract_subject(clean_target)
         session = PomodoroSession(
             timestamp=dt.isoformat(timespec="seconds"),
             date=dt.date().isoformat(),
             duration_minutes=int(duration_minutes),
             target=clean_target,
+            subject=clean_subject,
         )
 
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
+        payload: dict[str, object] = {
             "timestamp": session.timestamp,
             "date": session.date,
             "duration_minutes": session.duration_minutes,
             "target": session.target,
         }
+        if clean_subject:
+            payload["subject"] = clean_subject
         with path.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
         return session
@@ -136,12 +158,14 @@ class PomodoroLogStore:
             if duration <= 0:
                 continue
             target = str(data.get("target") or "").strip() or DEFAULT_TARGET
+            subject = str(data.get("subject") or "").strip()
             sessions.append(
                 PomodoroSession(
                     timestamp=ts or f"{iso_date}T00:00:00",
                     date=iso_date,
                     duration_minutes=duration,
                     target=target,
+                    subject=subject,
                 )
             )
         return sessions
