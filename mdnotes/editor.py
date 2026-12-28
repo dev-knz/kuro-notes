@@ -8,7 +8,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Callable
 from urllib.parse import unquote
 
-from PySide6.QtCore import QObject, QUrl, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QColor, QDesktopServices
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
@@ -93,13 +93,16 @@ class _Page(QWebEnginePage):
                 if url.path() == INDEX_URL.path():
                     return True
         if nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
-            self._editor_view._open_link(url.toString())
+            if not getattr(self._editor_view, "_cleaned", False):
+                self._editor_view._open_link(url.toString())
         return False
 
     def createWindow(self, _type):  # links com target=_blank
         return None
 
     def javaScriptConsoleMessage(self, level, message, line, source) -> None:
+        if getattr(self._editor_view, "_cleaned", False):
+            return
         self._editor_view._on_js_console_message(level, message, line, source)
         if level != QWebEnginePage.JavaScriptConsoleMessageLevel.InfoMessageLevel:
             print(f"[editor] {source}:{line}: {message}", file=sys.stderr)
@@ -134,6 +137,7 @@ class EditorView(QWebEngineView):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._ready = False
+        self._cleaned = False
         self._read_only = False
         self._split_mode = False
         self._queue: list[str] = []
@@ -173,27 +177,64 @@ class EditorView(QWebEngineView):
         self.load(INDEX_URL)
 
     def _on_js_console_message(self, level, message: str, line: int, source: str) -> None:
+        if self._cleaned:
+            return
         self.consoleMessage.emit(int(level.value) if hasattr(level, "value") else int(level), str(message), int(line), str(source))
 
     def _on_bridge_save(self, doc_id: str, markdown: str) -> None:
-        if self._read_only:
+        if self._cleaned or self._read_only:
             return
         self.saveRequested.emit(doc_id, markdown)
 
     def _on_bridge_image_paste(self, data_url: str, filename: str) -> None:
-        if self._read_only:
+        if self._cleaned or self._read_only:
             return
         self.imagePasteRequested.emit(data_url, filename)
 
     def cleanup(self) -> None:
-        """Libera canal e página WebEngine antes do encerramento do processo."""
+        """Libera canal e página WebEngine de forma idempotente antes da destruição."""
+        if self._cleaned:
+            return
+        self._cleaned = True
         self._ready = False
         self._queue.clear()
-        self.stop()
+        self._pdf_callbacks.clear()
+        self.blockSignals(True)
+        try:
+            self._bridge.blockSignals(True)
+            self._channel.deregisterObject(self._bridge)
+        except RuntimeError:
+            pass
+        try:
+            self.loadStarted.disconnect(self._on_load_started)
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            self.stop()
+        except RuntimeError:
+            pass
         page = self.page()
         if page is not None:
-            page.setWebChannel(None)
-            page.deleteLater()
+            try:
+                page.renderProcessTerminated.disconnect(self._on_render_crash)
+            except (RuntimeError, TypeError):
+                pass
+            if hasattr(page, "pdfPrintingFinished"):
+                try:
+                    page.pdfPrintingFinished.disconnect(self._on_pdf_finished)
+                except (RuntimeError, TypeError):
+                    pass
+            try:
+                page.setWebChannel(None)
+            except RuntimeError:
+                pass
+            try:
+                page.deleteLater()
+            except RuntimeError:
+                pass
+            app = QCoreApplication.instance()
+            if app is not None:
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     # ------------------------------------------------------------------ #
     # Infra                                                              #

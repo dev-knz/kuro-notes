@@ -4012,32 +4012,67 @@ class MainWindow(QMainWindow):
         self._save_workspace_tabs()
         self.settings.sync()
 
+    def cleanup(self) -> None:
+        """Executa teardown síncrono e idempotente de timers, sinais globais e WebEngine."""
+        if getattr(self, "_cleaned_up", False):
+            return
+        self._cleaned_up = True
+        self._closing = True
+        self._cancel_passive_sync()
+        for timer_attr in (
+            "_refresh_timer",
+            "_file_reload_timer",
+            "_passive_sync_timer",
+            "_pomodoro_alert_timer",
+            "_close_fallback_timer",
+        ):
+            timer = getattr(self, timer_attr, None)
+            if timer is not None:
+                try:
+                    timer.stop()
+                except RuntimeError:
+                    pass
+        app = QApplication.instance()
+        if app is not None:
+            try:
+                app.focusChanged.disconnect(self._on_app_focus_changed)
+            except (RuntimeError, TypeError):
+                pass
+        if hasattr(self, "activity_tracker"):
+            self.activity_tracker.flush()
+        if hasattr(self, "_tooltip_controller"):
+            self._tooltip_controller.hide_tooltip()
+        if hasattr(self, "_settings_overlay"):
+            self._settings_overlay.cleanup()
+        for pane in self._panes():
+            pane.cleanup()
+        if hasattr(self, "flashcards_view"):
+            self.flashcards_view.cleanup()
+
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._closing:
+            self.cleanup()
             event.accept()
             return
         event.ignore()
         self._save_ui_state()
 
         def finish() -> None:
-            if self._closing:
+            if getattr(self, "_cleaned_up", False):
                 return
-            self._closing = True
-            self._cancel_passive_sync()
-            app = QApplication.instance()
-            if app is not None:
-                try:
-                    app.focusChanged.disconnect(self._on_app_focus_changed)
-                except (RuntimeError, TypeError):
-                    pass
-            self.activity_tracker.flush()
-            self._tooltip_controller.hide_tooltip()
-            self._settings_overlay.cleanup()
-            for pane in self._panes():
-                pane.cleanup()
-            self.flashcards_view.cleanup()
+            self.cleanup()
             self.close()
 
         self._flush_then(finish)
         if not self._closing:
-            QTimer.singleShot(1500, finish)
+            fallback = getattr(self, "_close_fallback_timer", None)
+            if fallback is None:
+                fallback = QTimer(self)
+                fallback.setSingleShot(True)
+                self._close_fallback_timer = fallback
+            try:
+                fallback.timeout.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            fallback.timeout.connect(finish)
+            fallback.start(1500)

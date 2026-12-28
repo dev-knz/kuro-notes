@@ -173,16 +173,20 @@ class CalendarFlashcardsUITests(unittest.TestCase):
     def tearDown(self) -> None:
         for w in reversed(self._widgets):
             try:
-                if hasattr(w, "flashcards_view"):
-                    w.flashcards_view.cleanup()
-                if hasattr(w, "drawing_view"):
-                    w.drawing_view.cleanup()
+                if hasattr(w, "cleanup"):
+                    w.cleanup()
+                else:
+                    if hasattr(w, "flashcards_view"):
+                        w.flashcards_view.cleanup()
+                    if hasattr(w, "drawing_view"):
+                        w.drawing_view.cleanup()
                 w.close()
                 w.deleteLater()
             except Exception:
                 pass
         for s in self._stores:
             s.close()
+        self.app.processEvents()
         self.app.processEvents()
         self._tmp.cleanup()
 

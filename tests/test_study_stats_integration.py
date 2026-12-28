@@ -196,8 +196,10 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 self.assertEqual(data_after_fc.forecast[0].due_count, 1)
                 self.assertEqual(data_after_fc.forecast[4].due_count, 1)
             finally:
+                win.cleanup()
                 win.close()
                 win.deleteLater()
+                QApplication.processEvents()
                 QApplication.processEvents()
 
     def test_idle_aware_active_time_populates_stats_without_pomodoro_and_deduplicates(self) -> None:
