@@ -1419,6 +1419,101 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
             pad.close()
             pad.deleteLater()
 
+    def test_minimap_drag_no_runaway_grab_offset_bounds_and_zoom_btn_safety(self) -> None:
+        import math
+
+        pad = FlashcardScratchpad()
+        pad.resize(640, 360)
+        pad.show()
+        try:
+            self._draw_stroke(pad, y=80.0)
+            pad.set_minimap_visible(True)
+            pad.set_zoom(2.0)
+            QApplication.processEvents()
+
+            mm = pad.minimap_panel
+            _sheet0, _vp0, _w0, scale_before, _ox0, _oy0 = mm._compute_mapping()
+
+            # 1) Clique DENTRO do retângulo do viewport preserva ponto de agarre (sem pulo!)
+            vp_rect = pad.minimap_viewport_rect()
+            grab_pt = QPointF(vp_rect.center().x() + 4.0, vp_rect.center().y() - 3.0)
+            offset_before_click = pad.offset
+            mm.mousePressEvent(
+                _mouse_event(QEvent.Type.MouseButtonPress, grab_pt, Qt.MouseButton.LeftButton)
+            )
+            self.assertAlmostEqual(pad.offset[0], offset_before_click[0], places=4)
+            self.assertAlmostEqual(pad.offset[1], offset_before_click[1], places=4)
+
+            # 2) Arraste para direita e baixo move o viewport na mesma direção (cx/cy crescem)
+            center_before = pad.widget_to_logical(QPointF(pad.width() * 0.5, pad.height() * 0.5))
+            mm.mouseMoveEvent(
+                _mouse_event(
+                    QEvent.Type.MouseMove,
+                    QPointF(grab_pt.x() + 18.0, grab_pt.y() + 12.0),
+                    Qt.MouseButton.LeftButton,
+                )
+            )
+            center_after = pad.widget_to_logical(QPointF(pad.width() * 0.5, pad.height() * 0.5))
+            self.assertGreater(center_after.x(), center_before.x())
+            self.assertGreater(center_after.y(), center_before.y())
+
+            # 3) Arraste contínuo multi-passo (30 eventos puxando muito além das bordas do minimapa)
+            for i in range(1, 31):
+                mm.mouseMoveEvent(
+                    _mouse_event(
+                        QEvent.Type.MouseMove,
+                        QPointF(grab_pt.x() + i * 25.0, grab_pt.y() + i * 20.0),
+                        Qt.MouseButton.LeftButton,
+                    )
+                )
+            mm.mouseReleaseEvent(
+                _mouse_event(
+                    QEvent.Type.MouseButtonRelease,
+                    QPointF(grab_pt.x() + 750.0, grab_pt.y() + 600.0),
+                    Qt.MouseButton.NoButton,
+                )
+            )
+
+            ox, oy = pad.offset
+            self.assertTrue(math.isfinite(ox) and math.isfinite(oy))
+            # Estritamente limitado (sem disparo exponencial para milhões de pixels)
+            self.assertLess(abs(ox), 4000.0)
+            self.assertLess(abs(oy), 4000.0)
+
+            # Escala do minimapa permanece estável (sem realimentação do viewport no world_rect)
+            _sheet1, _vp1, _w1, scale_after, _ox1, _oy1 = mm._compute_mapping()
+            self.assertAlmostEqual(scale_before, scale_after, places=5)
+            self.assertFalse(mm.grab().isNull())
+
+            # 4) Pan extremo por pan_by() também respeita clamp e reset_view()/fit_to_strokes() restauram
+            pad.pan_by(1_000_000.0, -1_000_000.0)
+            self.assertLess(abs(pad.offset[0]), 4000.0)
+            self.assertLess(abs(pad.offset[1]), 4000.0)
+
+            self.assertTrue(pad.fit_to_strokes())
+            self.assertTrue(math.isfinite(pad.offset[0]) and math.isfinite(pad.offset[1]))
+            pad.reset_view()
+            self.assertEqual(pad.offset, (0.0, 0.0))
+            self.assertAlmostEqual(pad.zoom, 1.0, places=5)
+
+            # 5) Clique na área dos botões +/- à direita não inicia drag nem distorce offset
+            mm.mousePressEvent(
+                _mouse_event(
+                    QEvent.Type.MouseButtonPress,
+                    QPointF(mm.width() - 12.0, 18.0),
+                    Qt.MouseButton.LeftButton,
+                )
+            )
+            self.assertFalse(mm._dragging)
+            mm.zoom_in_btn.click()
+            self.assertFalse(mm._dragging)
+            self.assertGreater(pad.zoom, 1.0)
+            mm.zoom_out_btn.click()
+            self.assertAlmostEqual(pad.zoom, 1.0, places=5)
+        finally:
+            pad.close()
+            pad.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

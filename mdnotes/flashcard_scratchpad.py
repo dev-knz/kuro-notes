@@ -111,6 +111,8 @@ class FlashcardScratchpadMinimap(QFrame):
         super().__init__(pad)
         self._pad = pad
         self._dragging = False
+        self._drag_mapping: tuple[float, float, float] | None = None
+        self._drag_grab_offset = QPointF(0.0, 0.0)
         self.setObjectName("FlashcardsScratchMinimap")
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setFixedSize(_MINIMAP_W, _MINIMAP_H)
@@ -151,7 +153,7 @@ class FlashcardScratchpadMinimap(QFrame):
         return QRectF(8.0, 8.0, float(self.width() - 38), float(self.height() - 16))
 
     def _compute_mapping(self) -> tuple[QRectF, QRectF, QRectF, float, float, float]:
-        """Retorna (sheet_rect, viewport_rect, world_rect, scale, ox, oy) no espaço do minimapa."""
+        """Retorna (sheet_rect, viewport_rect, world_rect, scale, ox, oy) sem realimentação do viewport."""
         pad_w = max(360.0, float(self._pad.width()))
         pad_h = max(220.0, float(self._pad.height()))
         sheet_rect = QRectF(0.0, 0.0, pad_w, pad_h)
@@ -165,17 +167,11 @@ class FlashcardScratchpadMinimap(QFrame):
             max(40.0, float(self._pad.height())) / z,
         )
 
-        world = QRectF(sheet_rect)
-        for stroke in self._pad.strokes:
-            for pt in stroke.points:
-                world = world.united(QRectF(pt.x - 16.0, pt.y - 16.0, 32.0, 32.0))
-        if self._pad._active_stroke is not None:
-            for pt in self._pad._active_stroke.points:
-                world = world.united(QRectF(pt.x - 16.0, pt.y - 16.0, 32.0, 32.0))
-        world = world.united(vp_rect)
-        # Margem confortável para permitir visualizar o viewport saindo da folha tracejada
-        pad_margin = max(24.0, max(world.width(), world.height()) * 0.08)
-        world = world.adjusted(-pad_margin, -pad_margin, pad_margin, pad_margin)
+        # Regra de ouro: world depende APENAS de sheet_rect U strokes_bbox (nunca de vp_rect!)
+        world = self._pad.logical_content_bounds()
+        margin_x = max(80.0, world.width() * 0.22)
+        margin_y = max(60.0, world.height() * 0.22)
+        world = world.adjusted(-margin_x, -margin_y, margin_x, margin_y)
 
         draw = self._draw_rect()
         scale = min(
@@ -198,33 +194,70 @@ class FlashcardScratchpadMinimap(QFrame):
             vp.height() * scale,
         )
 
-    def _pan_to_minimap_pos(self, pos: QPointF) -> None:
-        _sheet, _vp, _world, scale, ox, oy = self._compute_mapping()
+    def _begin_drag(self, pos: QPointF) -> None:
+        # Ignora cliques sobre a área dos botões +/- à direita
+        if not self._draw_rect().adjusted(-4.0, -4.0, 4.0, 4.0).contains(pos):
+            return
+        _sheet, vp, _world, scale, ox, oy = self._compute_mapping()
         if scale <= 1e-6:
             return
-        lx = (float(pos.x()) - ox) / scale
-        ly = (float(pos.y()) - oy) / scale
+        self._dragging = True
+        # Congela o mapeamento no início do arraste até o release
+        self._drag_mapping = (scale, ox, oy)
+        vp_m = QRectF(
+            vp.left() * scale + ox,
+            vp.top() * scale + oy,
+            vp.width() * scale,
+            vp.height() * scale,
+        )
+        if vp_m.contains(pos):
+            # Preserva o ponto de agarre dentro do retângulo do viewport (sem pulo no clique)
+            self._drag_grab_offset = QPointF(
+                float(pos.x()) - vp_m.center().x(),
+                float(pos.y()) - vp_m.center().y(),
+            )
+        else:
+            # Clique fora do viewport centraliza imediatamente no ponto clicado
+            self._drag_grab_offset = QPointF(0.0, 0.0)
+            self._apply_drag_pos(pos)
+
+    def _apply_drag_pos(self, pos: QPointF) -> None:
+        if self._drag_mapping is None:
+            return
+        scale, ox, oy = self._drag_mapping
+        if scale <= 1e-6:
+            return
+        draw = self._draw_rect()
+        clamped_x = max(draw.left(), min(draw.right(), float(pos.x()))) - self._drag_grab_offset.x()
+        clamped_y = max(draw.top(), min(draw.bottom(), float(pos.y()))) - self._drag_grab_offset.y()
+        lx = (clamped_x - ox) / scale
+        ly = (clamped_y - oy) / scale
         self._pad.center_on_logical(lx, ly)
+
+    def _end_drag(self) -> None:
+        self._dragging = False
+        self._drag_mapping = None
+        self._drag_grab_offset = QPointF(0.0, 0.0)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self.setCursor(Qt.CursorShape.ClosedHandCursor)
-            self._pan_to_minimap_pos(event.position())
+            self._begin_drag(event.position())
+            if self._dragging:
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
         event.accept()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._dragging and (event.buttons() & Qt.MouseButton.LeftButton):
-            self._pan_to_minimap_pos(event.position())
+            self._apply_drag_pos(event.position())
             event.accept()
             return
         event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton and self._dragging:
-            self._dragging = False
+            self._end_drag()
             self.setCursor(Qt.CursorShape.OpenHandCursor)
             event.accept()
             return
@@ -233,12 +266,11 @@ class FlashcardScratchpadMinimap(QFrame):
     def tabletEvent(self, event: QTabletEvent) -> None:
         etype = event.type()
         if etype == QEvent.Type.TabletPress:
-            self._dragging = True
-            self._pan_to_minimap_pos(event.position())
+            self._begin_drag(event.position())
         elif etype == QEvent.Type.TabletMove and self._dragging:
-            self._pan_to_minimap_pos(event.position())
+            self._apply_drag_pos(event.position())
         elif etype == QEvent.Type.TabletRelease:
-            self._dragging = False
+            self._end_drag()
         event.accept()
 
     def paintEvent(self, event) -> None:
@@ -263,6 +295,9 @@ class FlashcardScratchpadMinimap(QFrame):
             sheet_border = QColor(90, 88, 82, 95)
             vp_fill = QColor(43, 91, 132, 30)
             vp_border = QColor("#2B5B84")
+
+        painter.save()
+        painter.setClipRect(self._draw_rect().adjusted(-2.0, -2.0, 2.0, 2.0))
 
         sheet_m = QRectF(
             sheet.left() * scale + ox,
@@ -306,7 +341,7 @@ class FlashcardScratchpadMinimap(QFrame):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(path)
 
-        # Retângulo translúcido do viewport atual com contorno fino na cor de destaque
+        # Retângulo translúcido do viewport atual (recortado dentro da área do minimapa)
         vp_m = QRectF(
             vp.left() * scale + ox,
             vp.top() * scale + oy,
@@ -316,6 +351,7 @@ class FlashcardScratchpadMinimap(QFrame):
         painter.setPen(QPen(vp_border, 1.25))
         painter.setBrush(vp_fill)
         painter.drawRoundedRect(vp_m, 2.0, 2.0)
+        painter.restore()
         painter.end()
 
 
@@ -480,6 +516,45 @@ class FlashcardScratchpad(QWidget):
         self.update()
         self.changed.emit()
 
+    def logical_content_bounds(self) -> QRectF:
+        """Retorna o retângulo lógico da folha unido ao bounding box dos traços."""
+        pad_w = max(360.0, float(self.width()))
+        pad_h = max(220.0, float(self.height()))
+        bounds = QRectF(0.0, 0.0, pad_w, pad_h)
+        for stroke in self._strokes:
+            for pt in stroke.points:
+                bounds = bounds.united(QRectF(pt.x - 16.0, pt.y - 16.0, 32.0, 32.0))
+        if self._active_stroke is not None:
+            for pt in self._active_stroke.points:
+                bounds = bounds.united(QRectF(pt.x - 16.0, pt.y - 16.0, 32.0, 32.0))
+        return bounds
+
+    def _clamp_offset(self) -> None:
+        """Garante offset finito e dentro de uma faixa confortável ao redor da folha e traços."""
+        if not math.isfinite(self._offset_x):
+            self._offset_x = 0.0
+        if not math.isfinite(self._offset_y):
+            self._offset_y = 0.0
+        if not math.isfinite(self._zoom) or self._zoom <= 0.0:
+            self._zoom = 1.0
+
+        bounds = self.logical_content_bounds()
+        pad_x = max(240.0, bounds.width() * 0.6)
+        pad_y = max(180.0, bounds.height() * 0.6)
+        min_cx = bounds.left() - pad_x
+        max_cx = bounds.right() + pad_x
+        min_cy = bounds.top() - pad_y
+        max_cy = bounds.bottom() + pad_y
+
+        vw = float(self.width())
+        vh = float(self.height())
+        cx = (vw * 0.5 - self._offset_x) / self._zoom
+        cy = (vh * 0.5 - self._offset_y) / self._zoom
+        clamped_cx = max(min_cx, min(max_cx, cx))
+        clamped_cy = max(min_cy, min(max_cy, cy))
+        self._offset_x = vw * 0.5 - clamped_cx * self._zoom
+        self._offset_y = vh * 0.5 - clamped_cy * self._zoom
+
     def set_zoom(self, zoom: float, *, anchor: QPointF | None = None) -> None:
         """Define o nível de zoom (0.5–3.0) mantendo o ponto lógico sob `anchor` fixo."""
         clamped = max(MIN_ZOOM, min(MAX_ZOOM, float(zoom)))
@@ -491,7 +566,10 @@ class FlashcardScratchpad(QWidget):
         self._zoom = clamped
         self._offset_x = float(anchor.x()) - logical_before.x() * self._zoom
         self._offset_y = float(anchor.y()) - logical_before.y() * self._zoom
+        self._clamp_offset()
         self.update()
+        if self.minimap_panel.isVisible():
+            self.minimap_panel.update()
         self.zoom_changed.emit(self._zoom)
         self.changed.emit()
 
@@ -529,14 +607,18 @@ class FlashcardScratchpad(QWidget):
             return
         self._offset_x += float(dx)
         self._offset_y += float(dy)
+        self._clamp_offset()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()
 
     def center_on_logical(self, lx: float, ly: float) -> None:
         """Centraliza o viewport na coordenada lógica `(lx, ly)` sem criar traços."""
+        if not (math.isfinite(lx) and math.isfinite(ly)):
+            return
         self._offset_x = float(self.width()) * 0.5 - float(lx) * self._zoom
         self._offset_y = float(self.height()) * 0.5 - float(ly) * self._zoom
+        self._clamp_offset()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()
@@ -642,6 +724,7 @@ class FlashcardScratchpad(QWidget):
         self._zoom = target_zoom
         self._offset_x = vw * 0.5 - cx * self._zoom
         self._offset_y = vh * 0.5 - cy * self._zoom
+        self._clamp_offset()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()

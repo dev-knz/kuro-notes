@@ -1703,7 +1703,7 @@ QToolButton#FlashcardsScratchMinimapToggle:hover {{
 QToolButton#FlashcardsScratchMinimapToggle:checked {{
     background: {scratch_btn_checked};
     color: {p.text_strong};
-    border-color: {p.accent};
+    border: 1px solid {p.border};
 }}
 QToolButton#FlashcardsScratchMinimapZoomBtn {{
     background: transparent;
