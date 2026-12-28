@@ -78,6 +78,39 @@ class I18nModuleTests(unittest.TestCase):
             'Nova pasta em "Math" (Ctrl+Shift+N)',
         )
 
+    def test_study_stats_i18n_keys_and_no_pt_leak_in_en(self) -> None:
+        required_keys = (
+            "calendar.mode.calendar",
+            "calendar.mode.stats",
+            "palette.cmd.study_stats",
+            "stats.period.7d",
+            "stats.period.30d",
+            "stats.period.all",
+            "stats.heatmap.all",
+            "stats.heatmap.focus",
+            "stats.heatmap.reviews",
+            "stats.kpi.focus",
+            "stats.kpi.reviews",
+            "stats.kpi.accuracy",
+            "stats.kpi.streak",
+            "stats.section.heatmap",
+            "stats.section.subjects",
+            "stats.section.decks",
+            "stats.section.forecast",
+            "stats.overdue",
+            "stats.today",
+            "stats.general",
+        )
+        pt_markers = ("estatísticas", "calendário", "sequência", "atrasados", "revisões", "matéria", "baralho", "hoje")
+        for key in required_keys:
+            en_val = i18n.tr(key, language=i18n.LANG_EN)
+            pt_val = i18n.tr(key, language=i18n.LANG_PT_BR)
+            self.assertNotEqual(en_val, key)
+            self.assertNotEqual(pt_val, key)
+            en_low = en_val.casefold()
+            for marker in pt_markers:
+                self.assertNotIn(marker, en_low, msg=f"PT-BR leak '{marker}' in EN key '{key}': {en_val!r}")
+
     def test_editor_placeholder_i18n_and_retranslate(self) -> None:
         from mdnotes.editor import WEB_DIR, EditorView
 
