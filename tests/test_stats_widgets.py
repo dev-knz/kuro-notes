@@ -168,6 +168,39 @@ class StatsWidgetsTests(unittest.TestCase):
                 w.close()
                 w.deleteLater()
 
+    def test_heatmap_month_labels_en_pt_br_and_legend_no_clipping(self) -> None:
+        from mdnotes import i18n
+        from mdnotes.study_stats_panel import StudyStatsPanel
+
+        prev_lang = i18n.get_language()
+        panel = StudyStatsPanel()
+        try:
+            for lang, expected_months in (
+                (i18n.LANG_EN, {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}),
+                (i18n.LANG_PT_BR, {"Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"}),
+            ):
+                i18n.set_language(lang)
+                panel.retranslate_ui()
+                panel.refresh(today=date(2026, 12, 28))
+                for rw, rh in ((1280, 720), (1440, 900)):
+                    panel.resize(rw, rh)
+                    panel.show()
+                    QApplication.processEvents()
+                    hm = panel.heatmap_widget
+                    labels = hm.month_labels_rendered()
+                    self.assertGreaterEqual(len(labels), 5)
+                    for lbl in labels:
+                        self.assertNotIn("cal", lbl.casefold())
+                        self.assertIn(lbl, expected_months)
+                    leg = hm.legend_rect()
+                    self.assertFalse(leg.isNull())
+                    self.assertLessEqual(leg.bottom(), float(hm.height()) - 4.0)
+                    self.assertGreaterEqual(hm.minimumSizeHint().height(), int(leg.bottom()) + 4)
+        finally:
+            i18n.set_language(prev_lang)
+            panel.close()
+            panel.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

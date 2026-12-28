@@ -337,7 +337,7 @@ class StudyStatsPanel(QWidget):
             cards,
             reviews,
             period_days=self._period_days,
-            heatmap_days=133,
+            heatmap_days=210,
             forecast_days=self._forecast_days,
             today=ref_today,
             tz=tz,
@@ -448,7 +448,7 @@ class StudyStatsPanel(QWidget):
         self.reviews_hint_label.setText(i18n.tr("stats.empty.reviews_hint"))
 
         # Rótulos localizados dos widgets QPainter
-        months = tuple(i18n.tr(f"calendar.month.{m}")[:3] for m in range(1, 13))
+        months = tuple(i18n.tr(f"stats.month.{m}") for m in range(1, 13))
         # calendar.weekday.0 = Sun .. 6 = Sat -> Mon=1, Wed=3, Fri=5
         hm_weekdays = (
             i18n.tr("calendar.weekday.1"),

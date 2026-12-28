@@ -221,10 +221,10 @@ class StudyHeatmapWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(520, 146)
+        return QSize(640, 182)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 138)
+        return QSize(0, 178)
 
     def _level_for_day(self, day: HeatmapDay) -> int:
         if self._metric == METRIC_FOCUS:
@@ -240,10 +240,12 @@ class StudyHeatmapWidget(QWidget):
         focus_str = format_focus_duration(day.focus_minutes)
         return f"{date_str} — {focus_str} · {day.review_count} cards"
 
-    def _compute_layout(self) -> tuple[list[tuple[QRectF, HeatmapDay]], list[tuple[float, str]], float, float, float]:
+    def _compute_layout(
+        self,
+    ) -> tuple[list[tuple[QRectF, HeatmapDay]], list[tuple[float, str]], float, float, float, float]:
         days = self._series.days
         if not days:
-            return [], [], 0.0, 0.0, 0.0
+            return [], [], 0.0, 0.0, 0.0, 0.0
 
         # Alinha linhas com Domingo=0 .. Sábado=6 (mesmo padrão do CalendarView)
         def _sun_zero(d: date) -> int:
@@ -253,13 +255,13 @@ class StudyHeatmapWidget(QWidget):
         total_slots = first_row + len(days)
         num_weeks = max(1, (total_slots + 6) // 7)
 
-        left_pad = 34.0
-        right_pad = 6.0
-        top_pad = 20.0
+        left_pad = 36.0
+        right_pad = 8.0
+        top_pad = 22.0
         avail_w = max(80.0, float(self.width()) - left_pad - right_pad)
 
-        gap = 3.0 if avail_w >= num_weeks * 13 else 2.0
-        cell = min(13.0, max(7.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
+        gap = 3.0 if avail_w >= num_weeks * 12 else 2.0
+        cell = min(15.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
         grid_w = num_weeks * cell + max(0, num_weeks - 1) * gap
         origin_x = left_pad + max(0.0, (avail_w - grid_w) * 0.5)
 
@@ -278,12 +280,37 @@ class StudyHeatmapWidget(QWidget):
 
             ym = (item.day.year, item.day.month)
             if ym != seen_month and (item.day.day <= 7 or i == 0):
-                if x - last_label_x >= 32.0:
+                if x - last_label_x >= 34.0:
                     month_marks.append((x, self._month_labels[item.day.month - 1]))
                     last_label_x = x
                 seen_month = ym
 
-        return rects, month_marks, origin_x, top_pad, cell + gap
+        grid_bottom = top_pad + 7.0 * cell + 6.0 * gap
+        return rects, month_marks, origin_x, top_pad, cell + gap, grid_bottom
+
+    def month_labels_rendered(self) -> list[str]:
+        """Retorna os rótulos de mês posicionados na grade atual."""
+        _rects, month_marks, *_ = self._compute_layout()
+        return [label for _x, label in month_marks]
+
+    def legend_rect(self) -> QRectF:
+        """Retorna o retângulo ocupado pela linha de legenda `Less ... More`."""
+        rects, _marks, origin_x, _top_pad, _step, grid_bottom = self._compute_layout()
+        if not rects:
+            return QRectF()
+        label_font = create_ui_font(8.2)
+        fm = QFontMetrics(label_font)
+        sq = 10.0
+        sq_gap = 3.0
+        more_w = float(fm.horizontalAdvance(self._legend_more))
+        less_w = float(fm.horizontalAdvance(self._legend_less))
+        boxes_w = 5 * sq + 4 * sq_gap
+        total_w = less_w + 6.0 + boxes_w + 6.0 + more_w + 4.0
+        right_edge = rects[-1][0].right()
+        x = max(origin_x, right_edge - total_w)
+        legend_y = grid_bottom + 10.0
+        legend_h = max(16.0, float(fm.height()) + 2.0)
+        return QRectF(x, legend_y, total_w, legend_h)
 
     def cell_rect_for_date(self, target: date) -> QRectF | None:
         rects, *_ = self._compute_layout()
@@ -297,17 +324,17 @@ class StudyHeatmapWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         c = self._colors
-        rects, month_marks, origin_x, top_pad, step = self._compute_layout()
+        rects, month_marks, origin_x, top_pad, step, grid_bottom = self._compute_layout()
         self._cell_rects = rects
 
-        label_font = create_ui_font(8.0)
+        label_font = create_ui_font(8.2)
         painter.setFont(label_font)
         painter.setPen(c.muted)
 
         # Cabeçalho de meses
         for mx, label in month_marks:
             painter.drawText(
-                QRectF(mx, 0.0, 38.0, 16.0),
+                QRectF(mx, 0.0, 40.0, 18.0),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 label,
             )
@@ -317,7 +344,7 @@ class StudyHeatmapWidget(QWidget):
             for row_idx, text in zip((1, 3, 5), self._weekday_labels, strict=True):
                 ry = top_pad + row_idx * step
                 painter.drawText(
-                    QRectF(0.0, ry - 1.0, max(24.0, origin_x - 6.0), step),
+                    QRectF(0.0, ry - 1.0, max(26.0, origin_x - 8.0), step),
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                     text,
                 )
@@ -328,30 +355,30 @@ class StudyHeatmapWidget(QWidget):
             fill = c.heatmap_levels[lvl]
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(fill)
-            painter.drawPath(_rounded_rect_path(rect, 2.5))
+            painter.drawPath(_rounded_rect_path(rect, 2.8))
 
             if idx == self._hovered_idx:
                 pen = QPen(c.hover_ring, 1.3)
                 painter.setPen(pen)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(_rounded_rect_path(rect.adjusted(0.5, 0.5, -0.5, -0.5), 2.5))
+                painter.drawPath(_rounded_rect_path(rect.adjusted(0.5, 0.5, -0.5, -0.5), 2.8))
 
-        # Legenda discreta no rodapé direito
+        # Legenda discreta no rodapé direito com folga vertical garantida
         if rects:
-            grid_bottom = top_pad + 7 * step
-            legend_y = grid_bottom + 7.0
-            sq = 9.0
+            leg_rect = self.legend_rect()
+            sq = 10.0
             sq_gap = 3.0
             fm = QFontMetrics(label_font)
-            more_w = float(fm.horizontalAdvance(self._legend_more))
             less_w = float(fm.horizontalAdvance(self._legend_less))
-            boxes_w = 5 * sq + 4 * sq_gap
-            right_edge = rects[-1][0].right()
-            x = max(origin_x, right_edge - more_w - 6.0 - boxes_w - 6.0 - less_w)
+            more_w = float(fm.horizontalAdvance(self._legend_more))
+            x = leg_rect.left()
+            text_y = leg_rect.top()
+            text_h = leg_rect.height()
+            sq_y = text_y + max(0.0, (text_h - sq) * 0.5)
 
             painter.setPen(c.muted)
             painter.drawText(
-                QRectF(x, legend_y - 2.0, less_w + 2.0, 13.0),
+                QRectF(x, text_y, less_w + 2.0, text_h),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 self._legend_less,
             )
@@ -359,12 +386,12 @@ class StudyHeatmapWidget(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             for lvl_color in c.heatmap_levels:
                 painter.setBrush(lvl_color)
-                painter.drawPath(_rounded_rect_path(QRectF(x, legend_y, sq, sq), 2.0))
+                painter.drawPath(_rounded_rect_path(QRectF(x, sq_y, sq, sq), 2.2))
                 x += sq + sq_gap
             x += 3.0
             painter.setPen(c.muted)
             painter.drawText(
-                QRectF(x, legend_y - 2.0, more_w + 4.0, 13.0),
+                QRectF(x, text_y, more_w + 4.0, text_h),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 self._legend_more,
             )
