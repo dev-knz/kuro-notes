@@ -1514,6 +1514,228 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
             pad.close()
             pad.deleteLater()
 
+    def test_back_area_short_and_medium_answers_no_spurious_scrollbar(self) -> None:
+        import dataclasses
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+        from mdnotes.theme import LIGHT, PALETTES
+
+        short_raw = "Resposta curta: O(n log n) no caso médio.\n\n  "
+        medium_raw = " ".join(
+            f"Passo {i}: descrever a invariante do laço e a complexidade de tempo e espaço do algoritmo."
+            for i in range(1, 8)
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.apply_theme(PALETTES[LIGHT])
+            try:
+                deck = widget.store.create_deck("Algoritmos")
+                c_short = widget.store.create_card(deck.id, front="Complexidade", back=short_raw)
+                c_med = widget.store.create_card(deck.id, front="Explicação", back=medium_raw)
+                widget.start_study(deck.id)
+
+                for rw, rh in ((1440, 900), (1280, 720)):
+                    widget.resize(rw, rh)
+                    widget.show()
+                    for _ in range(3):
+                        QApplication.processEvents()
+
+                    for expanded in (False, True):
+                        saved_back = widget.store.get_card(c_short.id).back
+                        # 1) Resposta curta (inclui teste com newlines finais no objeto em memória)
+                        c_short_trailing = dataclasses.replace(c_short, back=short_raw)
+                        widget._current_card = c_short_trailing
+                        widget._answer_revealed = False
+                        widget._render_study_card()
+                        widget.set_scratchpad_expanded(expanded)
+                        widget.reveal_answer()
+                        for _ in range(4):
+                            QApplication.processEvents()
+
+                        vbar = widget.back_scroll_area.verticalScrollBar()
+                        vp_w = max(1, widget.back_scroll_area.viewport().width() - 4)
+                        lbl_h = widget.back_label.heightForWidth(vp_w)
+                        self.assertTrue(widget.back_section.isVisible())
+                        self.assertTrue(widget.back_label.isVisible())
+                        self.assertEqual(widget.back_label.text(), short_raw.rstrip("\r\n "))
+                        self.assertEqual(c_short_trailing.back, short_raw)
+                        self.assertEqual(widget.store.get_card(c_short.id).back, saved_back)
+                        self.assertEqual(vbar.maximum(), 0)
+                        self.assertFalse(vbar.isVisible())
+                        self.assertGreaterEqual(widget.back_scroll_area.viewport().height(), lbl_h)
+
+                        # 2) Resposta média (4–7 linhas quebradas): cresce sem scrollbar nem sobreposição
+                        widget._current_card = c_med
+                        widget._answer_revealed = False
+                        widget._render_study_card()
+                        widget.set_scratchpad_expanded(expanded)
+                        widget.reveal_answer()
+                        for _ in range(4):
+                            QApplication.processEvents()
+
+                        vbar = widget.back_scroll_area.verticalScrollBar()
+                        vp_w = max(1, widget.back_scroll_area.viewport().width() - 4)
+                        lbl_h = widget.back_label.heightForWidth(vp_w)
+                        self.assertEqual(vbar.maximum(), 0)
+                        self.assertFalse(vbar.isVisible())
+                        self.assertGreaterEqual(widget.back_scroll_area.viewport().height(), lbl_h)
+                        self.assertGreaterEqual(
+                            widget.scratchpad_container.geometry().top(),
+                            widget.back_section.geometry().bottom(),
+                        )
+            finally:
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
+    def test_back_area_very_long_answer_caps_height_and_scrolls_from_top(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+        from mdnotes.theme import DARK, PALETTES
+
+        long_raw = "\n".join(
+            f"Linha {i}: resolução extensa passo a passo com demonstração formal completa."
+            for i in range(1, 35)
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.apply_theme(PALETTES[DARK])
+            try:
+                deck = widget.store.create_deck("Cálculo")
+                widget.store.create_card(deck.id, front="Demonstre o teorema", back=long_raw)
+                widget.start_study(deck.id)
+
+                for rw, rh in ((1440, 900), (1280, 720)):
+                    widget.resize(rw, rh)
+                    widget.show()
+                    for _ in range(3):
+                        QApplication.processEvents()
+
+                    for expanded in (False, True):
+                        widget._answer_revealed = False
+                        widget._render_study_card()
+                        widget.set_scratchpad_expanded(expanded)
+                        widget.reveal_answer()
+                        for _ in range(4):
+                            QApplication.processEvents()
+
+                        vbar = widget.back_scroll_area.verticalScrollBar()
+                        card_vp_h = widget._study_card_scroll.viewport().height()
+                        self.assertGreater(vbar.maximum(), 0)
+                        self.assertEqual(vbar.value(), 0)
+                        self.assertLessEqual(
+                            widget.back_scroll_area.height(),
+                            max(165, int(card_vp_h * 0.45)),
+                        )
+                        self.assertGreaterEqual(widget.scratchpad_container.height(), 180)
+                        self.assertEqual(widget.action_stack.currentIndex(), 1)
+                        self.assertTrue(widget.action_stack.isVisible())
+                        for btn in widget.rate_buttons.values():
+                            self.assertTrue(btn.isVisible())
+            finally:
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
+    def test_back_area_dynamic_transitions_and_sketch_toggle(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from mdnotes.flashcards.widget import FlashcardsWidget
+        from mdnotes.theme import LIGHT, PALETTES
+
+        long_raw = "\n".join(f"Resolução linha {i}" for i in range(1, 32))
+        short_raw = "42"
+        medium_raw = " ".join(
+            f"Detalhe intermediário número {i} que quebra em múltiplas linhas no card."
+            for i in range(1, 8)
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            widget = FlashcardsWidget(workspace=ws)
+            widget.apply_theme(PALETTES[LIGHT])
+            widget.resize(1440, 900)
+            widget.show()
+            try:
+                deck = widget.store.create_deck("Transições")
+                c_long = widget.store.create_card(deck.id, front="Longa", back=long_raw)
+                c_short = widget.store.create_card(deck.id, front="Curta", back=short_raw)
+                c_med = widget.store.create_card(deck.id, front="Média", back=medium_raw)
+                widget.start_study(deck.id)
+
+                # Longa: rola até a metade
+                widget._current_card = c_long
+                widget._answer_revealed = False
+                widget._render_study_card()
+                widget.reveal_answer()
+                for _ in range(4):
+                    QApplication.processEvents()
+                vbar = widget.back_scroll_area.verticalScrollBar()
+                self.assertGreater(vbar.maximum(), 0)
+                vbar.setValue(vbar.maximum() // 2)
+                long_h = widget.back_scroll_area.height()
+
+                # Longa -> Curta: altura encolhe, scrollbar some e posição volta para 0
+                widget._current_card = c_short
+                widget._answer_revealed = False
+                widget._render_study_card()
+                widget.reveal_answer()
+                for _ in range(4):
+                    QApplication.processEvents()
+                short_h = widget.back_scroll_area.height()
+                self.assertLess(short_h, long_h)
+                self.assertEqual(widget.back_scroll_area.verticalScrollBar().maximum(), 0)
+                self.assertEqual(widget.back_scroll_area.verticalScrollBar().value(), 0)
+
+                # Curta -> Média: cresce de volta sem scrollbar
+                widget._current_card = c_med
+                widget._answer_revealed = False
+                widget._render_study_card()
+                widget.reveal_answer()
+                for _ in range(4):
+                    QApplication.processEvents()
+                med_h = widget.back_scroll_area.height()
+                self.assertGreater(med_h, short_h)
+                self.assertEqual(widget.back_scroll_area.verticalScrollBar().maximum(), 0)
+
+                # Alternar Sketch off -> on e entrar/sair do modo expandido recalcula sem quebrar
+                widget.set_scratchpad_enabled(False)
+                for _ in range(4):
+                    QApplication.processEvents()
+                self.assertEqual(widget.back_scroll_area.verticalScrollBar().maximum(), 0)
+
+                widget.set_scratchpad_enabled(True)
+                widget.set_scratchpad_expanded(True)
+                for _ in range(4):
+                    QApplication.processEvents()
+                self.assertEqual(widget.back_scroll_area.verticalScrollBar().maximum(), 0)
+                self.assertEqual(widget.back_scroll_area.verticalScrollBar().value(), 0)
+
+                widget.set_scratchpad_expanded(False)
+                widget.resize(1280, 720)
+                for _ in range(4):
+                    QApplication.processEvents()
+                self.assertEqual(widget.back_scroll_area.verticalScrollBar().maximum(), 0)
+                self.assertGreaterEqual(
+                    widget.back_scroll_area.viewport().height(),
+                    widget.back_label.heightForWidth(
+                        max(1, widget.back_scroll_area.viewport().width() - 4)
+                    ),
+                )
+            finally:
+                widget.cleanup()
+                widget.close()
+                widget.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

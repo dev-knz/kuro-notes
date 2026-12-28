@@ -857,33 +857,64 @@ class FlashcardsWidget(QWidget):
 
     def _sync_back_section_height(self) -> None:
         if not self._answer_revealed or not self.back_section.isVisible():
+            self.back_scroll_area.setVerticalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            )
             self.back_scroll_area.setMinimumHeight(0)
-            self.back_scroll_area.setMaximumHeight(16777215)
-            return
-        expanded = (
-            self.is_studying
-            and self._current_card is not None
-            and self._scratchpad_enabled
-            and self.scratchpad.is_expanded
-        )
-        if not expanded:
-            self.back_scroll_area.setMinimumHeight(0)
-            self.back_scroll_area.setMaximumHeight(16777215)
+            self.back_scroll_area.setMaximumHeight(0)
+            self.back_scroll_area.verticalScrollBar().setValue(0)
             return
 
-        avail_w = max(260, self.study_card_frame.width() - 48)
+        # Largura efetiva real do conteúdo de BACK (evita subestimar ou superestimar quebras)
+        vp_w = self.back_scroll_area.viewport().width()
+        if vp_w > 120:
+            avail_w = vp_w - 6
+        else:
+            margins = self._card_inner_layout.contentsMargins()
+            frame_w = self.study_card_frame.width()
+            if frame_w <= 120:
+                frame_w = min(self.study_card_frame.maximumWidth(), max(420, self.width() - 64))
+            avail_w = max(240, frame_w - margins.left() - margins.right() - 10)
+
         content_h = 0
         if self.back_label.isVisible():
+            self.back_label.ensurePolished()
             h_for_w = self.back_label.heightForWidth(avail_w)
-            content_h += max(24, h_for_w if h_for_w > 0 else self.back_label.sizeHint().height())
+            lbl_h = h_for_w if h_for_w > 0 else self.back_label.sizeHint().height()
+            content_h += max(22, lbl_h)
         if self.back_image_label.isVisible() and self.back_image_label.has_image():
-            content_h += self.back_image_label.sizeHint().height() + 8
-        content_h = max(32, content_h + 10)
+            img_h = self.back_image_label.sizeHint().height()
+            if content_h > 0:
+                content_h += 8
+            content_h += max(0, img_h)
 
-        max_back_h = max(140, int(max(420, self.height()) * 0.34))
-        target_h = min(max_back_h, content_h)
-        self.back_scroll_area.setMinimumHeight(target_h)
-        self.back_scroll_area.setMaximumHeight(max_back_h)
+        # Folga discreta para métricas subpixel/descendentes sem gerar scrollbar falsa
+        needed_h = max(24, content_h + 8) if content_h > 0 else 0
+
+        card_vp_h = self._study_card_scroll.viewport().height()
+        if card_vp_h <= 120:
+            card_vp_h = max(360, self.height() - 120)
+
+        if self._scratchpad_enabled:
+            # Teto proporcional (~40% da altura útil do card) preservando área de escrita e botões 1–4
+            max_back_h = max(160, int(card_vp_h * 0.40))
+        else:
+            # Sem scratchpad, mostra todo o conteúdo sem criar scrollbar aninhada
+            max_back_h = max(needed_h, card_vp_h)
+
+        if needed_h <= max_back_h:
+            self.back_scroll_area.setVerticalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            )
+            self.back_scroll_area.setMinimumHeight(needed_h)
+            self.back_scroll_area.setMaximumHeight(needed_h)
+            self.back_scroll_area.verticalScrollBar().setValue(0)
+        else:
+            self.back_scroll_area.setVerticalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            self.back_scroll_area.setMinimumHeight(max_back_h)
+            self.back_scroll_area.setMaximumHeight(max_back_h)
 
     def _update_study_card_width(self) -> None:
         has_active_card = self.is_studying and self._current_card is not None
@@ -943,6 +974,9 @@ class FlashcardsWidget(QWidget):
         self.scratchpad_container.setVisible(has_active_card and flag)
         self._card_filler.setVisible(has_active_card and not flag)
         self._update_study_card_width()
+        if self._answer_revealed:
+            self.back_scroll_area.verticalScrollBar().setValue(0)
+            QTimer.singleShot(0, self._sync_back_section_height)
 
     def toggle_scratchpad(self) -> None:
         self.set_scratchpad_enabled(not self._scratchpad_enabled)
@@ -964,8 +998,9 @@ class FlashcardsWidget(QWidget):
             )
         )
         self._update_study_card_width()
-        if self._answer_revealed and self.back_face_label.isVisible():
-            self._study_card_scroll.ensureWidgetVisible(self.back_face_label, 0, 12)
+        if self._answer_revealed and self.back_section.isVisible():
+            self.back_scroll_area.verticalScrollBar().setValue(0)
+            QTimer.singleShot(0, self._ensure_back_visible)
 
     def _update_scratchpad_expand_icon(self) -> None:
         p = self._palette or PALETTES[LIGHT]
@@ -1956,11 +1991,13 @@ class FlashcardsWidget(QWidget):
         else:
             self.card_tags_label.hide()
 
-        self._set_card_face_text(self.back_label, card.back, reveal_cloze=True)
+        display_back = card.back.rstrip("\r\n ")
+        self._set_card_face_text(self.back_label, display_back, reveal_cloze=True)
         self.back_section.setVisible(self._answer_revealed)
         self.answer_divider.setVisible(self._answer_revealed)
         self.back_face_label.setVisible(self._answer_revealed)
-        self.back_label.setVisible(self._answer_revealed and bool(card.back))
+        self.back_label.setVisible(self._answer_revealed and bool(display_back))
+        self.back_scroll_area.verticalScrollBar().setValue(0)
 
         if self._answer_revealed and card.back_image:
             back_path = self.store.resolve_media_path(card.back_image)
@@ -2084,6 +2121,8 @@ class FlashcardsWidget(QWidget):
                 self.front_image_label.refresh_pixmap(avail_w)
             if self.back_image_label.has_image():
                 self.back_image_label.refresh_pixmap(avail_w)
+            if self._answer_revealed and self.back_section.isVisible():
+                self._sync_back_section_height()
         elif (
             event.type() == QEvent.Type.Wheel
             and self.is_studying
