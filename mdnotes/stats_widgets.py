@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -19,16 +19,31 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QResizeEvent,
 )
-from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .pomodoro_log import format_focus_duration
 from .study_stats import DeckMasteryStat, ForecastDay, HeatmapDay, HeatmapSeries, SubjectStat
 from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
+from .tooltip import get_tooltip_controller
 
 METRIC_COMBINED = "combined"
 METRIC_FOCUS = "focus"
 METRIC_REVIEWS = "reviews"
+
+
+def _show_compact_tooltip(global_pos: QPoint, text: str, palette: Palette) -> None:
+    ctrl = get_tooltip_controller()
+    if ctrl is not None:
+        ctrl.apply_theme(palette)
+        ctrl.bubble.show_at(global_pos, text)
+
+
+def _hide_compact_tooltip() -> None:
+    ctrl = get_tooltip_controller()
+    if ctrl is not None:
+        ctrl.hide_tooltip()
 
 
 @dataclass(frozen=True)
@@ -186,8 +201,16 @@ class StudyHeatmapWidget(QWidget):
     def set_series(self, series: HeatmapSeries) -> None:
         self._series = series
         self._hovered_idx = -1
+        self._cell_rects = []
+        _hide_compact_tooltip()
         self.updateGeometry()
         self.update()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._cell_rects = []
+        self._hovered_idx = -1
+        _hide_compact_tooltip()
 
     def set_metric(self, metric: str) -> None:
         if metric in (METRIC_COMBINED, METRIC_FOCUS, METRIC_REVIEWS) and metric != self._metric:
@@ -396,11 +419,27 @@ class StudyHeatmapWidget(QWidget):
                 self._legend_more,
             )
 
-    def _hit_index(self, pos: QPointF) -> int:
+    def _current_cell_rects(self) -> list[tuple[QRectF, HeatmapDay]]:
         if not self._cell_rects:
             self._cell_rects, *_ = self._compute_layout()
-        for idx, (rect, _item) in enumerate(self._cell_rects):
-            if rect.adjusted(-1.5, -1.5, 1.5, 1.5).contains(pos):
+        return self._cell_rects
+
+    def day_at(self, pos: QPointF) -> HeatmapDay | None:
+        idx = self._hit_index(pos)
+        if idx < 0:
+            return None
+        return self._current_cell_rects()[idx][1]
+
+    def level_for_date(self, target: date) -> int:
+        for item in self._series.days:
+            if item.day == target:
+                return max(0, min(4, self._level_for_day(item)))
+        return 0
+
+    def _hit_index(self, pos: QPointF) -> int:
+        rects = self._current_cell_rects()
+        for idx, (rect, _item) in enumerate(rects):
+            if rect.contains(pos):
                 return idx
         return -1
 
@@ -413,10 +452,14 @@ class StudyHeatmapWidget(QWidget):
             )
             self.update()
         if idx >= 0:
-            _, day_item = self._cell_rects[idx]
-            QToolTip.showText(event.globalPosition().toPoint(), self.tooltip_for_day(day_item), self)
+            _, day_item = self._current_cell_rects()[idx]
+            _show_compact_tooltip(
+                event.globalPosition().toPoint(),
+                self.tooltip_for_day(day_item),
+                self._palette,
+            )
         else:
-            QToolTip.hideText()
+            _hide_compact_tooltip()
         super().mouseMoveEvent(event)
 
     def leaveEvent(self, event: QEvent) -> None:
@@ -424,13 +467,15 @@ class StudyHeatmapWidget(QWidget):
             self._hovered_idx = -1
             self.setCursor(Qt.CursorShape.ArrowCursor)
             self.update()
+        _hide_compact_tooltip()
         super().leaveEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             idx = self._hit_index(event.position())
             if idx >= 0:
-                _, day_item = self._cell_rects[idx]
+                _, day_item = self._current_cell_rects()[idx]
+                _hide_compact_tooltip()
                 self.day_clicked.emit(day_item.day)
                 event.accept()
                 return
@@ -695,19 +740,27 @@ class DeckMasteryWidget(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         pos = event.position()
+        matched = False
         for rect, item in self._row_rects:
             if rect.contains(pos):
                 acc = f"{item.accuracy:.0f}%" if item.accuracy is not None else "—"
                 tip = (
-                    f"{item.deck_name} ({acc})\n"
+                    f"{item.deck_name} ({acc}) — "
                     f"{self._stage_labels[0]}: {item.mastered_count} · "
                     f"{self._stage_labels[1]}: {item.review_count} · "
                     f"{self._stage_labels[2]}: {item.learning_count} · "
                     f"{self._stage_labels[3]}: {item.new_count}"
                 )
-                QToolTip.showText(event.globalPosition().toPoint(), tip, self)
+                _show_compact_tooltip(event.globalPosition().toPoint(), tip, self._palette)
+                matched = True
                 break
+        if not matched:
+            _hide_compact_tooltip()
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        _hide_compact_tooltip()
+        super().leaveEvent(event)
 
 
 class ForecastChartWidget(QWidget):
@@ -913,13 +966,18 @@ class ForecastChartWidget(QWidget):
             self.update()
         if hit >= 0:
             _, item = self._bar_rects[hit]
-            QToolTip.showText(event.globalPosition().toPoint(), self.tooltip_for_day(item), self)
+            _show_compact_tooltip(
+                event.globalPosition().toPoint(),
+                self.tooltip_for_day(item),
+                self._palette,
+            )
         else:
-            QToolTip.hideText()
+            _hide_compact_tooltip()
         super().mouseMoveEvent(event)
 
     def leaveEvent(self, event: QEvent) -> None:
         if self._hovered_idx != -1:
             self._hovered_idx = -1
             self.update()
+        _hide_compact_tooltip()
         super().leaveEvent(event)

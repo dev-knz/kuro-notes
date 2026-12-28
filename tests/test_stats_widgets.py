@@ -201,6 +201,72 @@ class StatsWidgetsTests(unittest.TestCase):
             panel.close()
             panel.deleteLater()
 
+    def test_heatmap_cell_color_matches_tooltip_and_invalidates_stale_cache(self) -> None:
+        from datetime import datetime, timezone
+
+        from mdnotes.pomodoro_log import PomodoroSession
+        from mdnotes.study_stats import build_heatmap_series
+
+        end = date(2026, 12, 28)
+        hm = StudyHeatmapWidget()
+        hm.resize(860, 182)
+        hm.show()
+        try:
+            # 1) Primeiro carrega série vazia e renderiza (popula _cell_rects)
+            empty_series = build_heatmap_series(end, 140, [], [])
+            hm.set_series(empty_series)
+            self.assertFalse(hm.grab().isNull())
+
+            # 2) Atualiza com dados reais em 2026-12-27 (revisões) e 2026-12-28 (foco) SEM pintar ainda
+            pomo = [
+                PomodoroSession(
+                    timestamp="2026-12-28T10:30:00+00:00",
+                    date="2026-12-28",
+                    duration_minutes=25,
+                    target="lei8112",
+                )
+            ]
+            revs = [
+                {
+                    "deck_id": 1,
+                    "rating": "good",
+                    "reviewed_at": datetime(2026, 12, 27, 15, 0, tzinfo=timezone.utc),
+                }
+            ]
+            populated = build_heatmap_series(end, 140, pomo, revs, tz=timezone.utc)
+            hm.set_series(populated)
+            hm.resize(960, 182)
+
+            # Hit-test imediato após set_series/resize deve refletir os NOVOS dados
+            rect_28 = hm.cell_rect_for_date(date(2026, 12, 28))
+            self.assertIsNotNone(rect_28)
+            assert rect_28 is not None
+            day_28 = hm.day_at(rect_28.center())
+            self.assertIsNotNone(day_28)
+            assert day_28 is not None
+            self.assertEqual(day_28.day, date(2026, 12, 28))
+            self.assertEqual(day_28.focus_minutes, 25)
+            self.assertGreater(hm.level_for_date(date(2026, 12, 28)), 0)
+
+            # Invariante global: para todas as células em todos os 3 modos, cor > 0 <-> dado > 0
+            for metric in (METRIC_COMBINED, METRIC_FOCUS, METRIC_REVIEWS):
+                hm.set_metric(metric)
+                for item in populated.days:
+                    lvl = hm.level_for_date(item.day)
+                    tip = hm.tooltip_for_day(item)
+                    if metric == METRIC_COMBINED:
+                        has_activity = item.focus_minutes > 0 or item.review_count > 0
+                    elif metric == METRIC_FOCUS:
+                        has_activity = item.focus_minutes > 0
+                    else:
+                        has_activity = item.review_count > 0
+                    self.assertEqual(lvl > 0, has_activity, msg=f"{metric} {item.day}: lvl={lvl}, tip={tip}")
+                    if lvl > 0:
+                        self.assertFalse("0m" in tip and "0 cards" in tip)
+        finally:
+            hm.close()
+            hm.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
