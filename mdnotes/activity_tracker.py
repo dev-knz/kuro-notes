@@ -174,7 +174,11 @@ class ActiveStudyTracker:
 
         delta = (now - self._last_ping).total_seconds()
         if delta <= 0.0:
-            self._current_subject = clean_subject
+            if clean_subject != self._current_subject:
+                self._close_open_segment()
+                self._seg_start = now
+                self._last_ping = now
+                self._current_subject = clean_subject
             return 0
 
         if delta > self._idle_timeout_s:

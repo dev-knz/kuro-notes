@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import i18n
+from .activity_tracker import ActiveStudyTracker
 from .flashcards.store import FlashcardStore
 from .pomodoro_log import PomodoroLogStore, format_focus_duration
 from .stats_widgets import (
@@ -81,6 +82,7 @@ class StudyStatsPanel(QWidget):
         *,
         pomodoro_log: PomodoroLogStore | None = None,
         flashcard_store: FlashcardStore | None = None,
+        activity_tracker: ActiveStudyTracker | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -89,6 +91,7 @@ class StudyStatsPanel(QWidget):
 
         self._pomodoro_log: PomodoroLogStore | None = pomodoro_log
         self._flashcard_store: FlashcardStore | None = flashcard_store
+        self._activity_tracker: ActiveStudyTracker | None = activity_tracker
         self._palette: Palette = PALETTES[LIGHT]
         self._period_days: int | None = 30
         self._heatmap_metric: str = METRIC_COMBINED
@@ -293,9 +296,12 @@ class StudyStatsPanel(QWidget):
         *,
         pomodoro_log: PomodoroLogStore | None = None,
         flashcard_store: FlashcardStore | None = None,
+        activity_tracker: ActiveStudyTracker | None = None,
     ) -> None:
         self._pomodoro_log = pomodoro_log
         self._flashcard_store = flashcard_store
+        if activity_tracker is not None or self._activity_tracker is None:
+            self._activity_tracker = activity_tracker
         self.refresh()
 
     def set_period(self, days: int | None) -> None:
@@ -319,8 +325,11 @@ class StudyStatsPanel(QWidget):
         self.refresh()
 
     def refresh(self, *, now: datetime | None = None, today: date | None = None) -> StudyDashboardData:
-        """Recarrega dados locais do Pomodoro e Flashcards e atualiza os widgets."""
+        """Recarrega dados locais do Pomodoro, atividade ativa e Flashcards e atualiza os widgets."""
         pomo_entries = self._pomodoro_log.list_sessions() if self._pomodoro_log is not None else []
+        activity_entries = (
+            self._activity_tracker.list_segments() if self._activity_tracker is not None else []
+        )
         if self._flashcard_store is not None:
             decks = self._flashcard_store.list_decks(now=now)
             cards = self._flashcard_store.list_cards()
@@ -336,6 +345,7 @@ class StudyStatsPanel(QWidget):
             decks,
             cards,
             reviews,
+            activity_entries=activity_entries,
             period_days=self._period_days,
             heatmap_days=210,
             forecast_days=self._forecast_days,
@@ -361,12 +371,33 @@ class StudyStatsPanel(QWidget):
                 i18n.tr("stats.kpi.due_today", count=data.due_today_total)
             )
 
-        # KPI 1: Tempo focado
+        # KPI 1: Tempo total estudado (ativo + Pomodoro deduplicado)
         self.kpi_focus.value_label.setText(format_focus_duration(data.period_focus_minutes))
-        sess_key = (
-            "stats.kpi.sessions_one" if data.period_focus_sessions == 1 else "stats.kpi.sessions_many"
+        active_mins = (
+            max(1, int(round(data.period_active_seconds / 60.0)))
+            if data.period_active_seconds >= 30
+            else 0
         )
-        self.kpi_focus.sub_label.setText(i18n.tr(sess_key, count=data.period_focus_sessions))
+        if active_mins > 0:
+            sub_key = (
+                "stats.kpi.study_sub_active_and_pomo_one"
+                if data.period_focus_sessions == 1
+                else "stats.kpi.study_sub_active_and_pomo"
+            )
+            self.kpi_focus.sub_label.setText(
+                i18n.tr(
+                    sub_key,
+                    active=format_focus_duration(active_mins),
+                    count=data.period_focus_sessions,
+                )
+            )
+        else:
+            sess_key = (
+                "stats.kpi.sessions_one"
+                if data.period_focus_sessions == 1
+                else "stats.kpi.sessions_many"
+            )
+            self.kpi_focus.sub_label.setText(i18n.tr(sess_key, count=data.period_focus_sessions))
 
         # KPI 2: Cards revisados
         self.kpi_reviews.value_label.setText(str(data.period_reviews))

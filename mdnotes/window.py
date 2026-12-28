@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __app_name__, i18n, icons, storage, theme
+from .activity_tracker import ActiveStudyTracker
 from .calendar_view import CalendarView
 from .command_bar import (
     CommandBar,
@@ -573,16 +574,20 @@ class MainWindow(QMainWindow):
         self.flashcards_view.openSourceRequested.connect(self.open_card_source)
 
         self.pomodoro_log = PomodoroLogStore()
+        self.activity_tracker = ActiveStudyTracker()
+        self._last_activity_ping_mono: float = 0.0
         self.calendar_view = CalendarView(
             settings=self.settings,
             task_store=self.task_store,
             flashcard_store=self.flashcards_view.store,
             pomodoro_log=self.pomodoro_log,
+            activity_tracker=self.activity_tracker,
         )
         self.calendar_view.studyDeckRequested.connect(self.open_flashcard_deck_study)
         self.calendar_view.dailyNoteRequested.connect(self.open_daily_note)
 
         self.central_stack = QStackedWidget()
+        self.central_stack.installEventFilter(self)
         self.central_stack.setMinimumWidth(0)
         self.central_stack.addWidget(self.workspace_splitter)
         self.central_stack.addWidget(self.calendar_view)
@@ -887,7 +892,37 @@ class MainWindow(QMainWindow):
         self.calendar_view.refresh_flashcard_reviews()
 
     def _on_flashcard_reviewed(self, _card_id: int) -> None:
+        self._record_study_activity(force=True)
         self.calendar_view.refresh_flashcard_reviews()
+
+    def _current_study_subject(self) -> str:
+        if self._active_tab == TAB_FLASHCARDS:
+            deck_id = self.flashcards_view.active_deck_id
+            if deck_id is not None:
+                deck = self.flashcards_view.store.get_deck(deck_id)
+                if deck is not None and deck.name.strip():
+                    return deck.name.strip()
+            return "Flashcards"
+        current_path = self.active_pane.current
+        if current_path is not None and self.folder is not None:
+            try:
+                rel = current_path.resolve().relative_to(self.folder.resolve())
+                if len(rel.parts) >= 2:
+                    return rel.parts[0]
+            except (ValueError, OSError):
+                pass
+        return DEFAULT_TARGET
+
+    def _record_study_activity(self, *, force: bool = False) -> None:
+        if self._closing or self.folder is None:
+            return
+        if self._active_tab == TAB_CALENDAR and not force:
+            return
+        now_mono = time.monotonic()
+        if not force and (now_mono - self._last_activity_ping_mono) < 2.0:
+            return
+        self._last_activity_ping_mono = now_mono
+        self.activity_tracker.record_activity(self._current_study_subject())
 
     def open_study_statistics(self) -> None:
         self.set_active_tab(TAB_CALENDAR)
@@ -2062,8 +2097,21 @@ class MainWindow(QMainWindow):
         if text:
             self._active_editor().find_in_page(text, backward=backward)
 
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and hasattr(self, "activity_tracker"):
+            self.activity_tracker.set_window_active(self.isActiveWindow())
+
     def eventFilter(self, obj, event) -> bool:
-        if obj is self.find_input and event.type() == QEvent.Type.KeyPress:
+        etype = event.type()
+        if obj is getattr(self, "central_stack", None) and etype in (
+            QEvent.Type.KeyPress,
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.Wheel,
+            QEvent.Type.TabletPress,
+        ):
+            self._record_study_activity()
+        if obj is self.find_input and etype == QEvent.Type.KeyPress:
             key = event.key()
             if key == Qt.Key.Key_Escape:
                 self.close_find_bar()
@@ -2079,6 +2127,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
 
     def _on_meta_updated(self, pane: DocumentPane, meta: dict) -> None:
+        self._record_study_activity()
         if pane.is_drawing():
             return
         pane.editor_dirty = False if pane.read_only else bool(meta.get("dirty", False))
@@ -2605,6 +2654,7 @@ class MainWindow(QMainWindow):
         self.right_pane.set_workspace(folder)
         self.flashcards_view.set_workspace(folder)
         self.pomodoro_log.set_workspace(folder)
+        self.activity_tracker.set_workspace(folder)
         self.calendar_view.set_workspace(folder)
         self.calendar_view.refresh_flashcard_reviews()
         self.setWindowTitle(f"{folder.name} — {__app_name__}")
@@ -3980,6 +4030,7 @@ class MainWindow(QMainWindow):
                     app.focusChanged.disconnect(self._on_app_focus_changed)
                 except (RuntimeError, TypeError):
                     pass
+            self.activity_tracker.flush()
             self._tooltip_controller.hide_tooltip()
             self._settings_overlay.cleanup()
             for pane in self._panes():

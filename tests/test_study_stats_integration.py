@@ -200,6 +200,79 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 win.deleteLater()
                 QApplication.processEvents()
 
+    def test_idle_aware_active_time_populates_stats_without_pomodoro_and_deduplicates(self) -> None:
+        from mdnotes.activity_tracker import ActiveStudyTracker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            tz = datetime.now().astimezone().tzinfo
+            today_noon = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+
+            # Simula 10 min de atividade em 'lei8112' e 5 min em 'redes' SEM Pomodoro
+            tracker = ActiveStudyTracker(ws, idle_timeout_s=300.0, flush_interval_s=3600.0)
+            tracker.record_activity("lei8112/artigos", ts=today_noon)
+            tracker.record_activity("lei8112/artigos", ts=today_noon + timedelta(minutes=5))
+            tracker.record_activity("lei8112/artigos", ts=today_noon + timedelta(minutes=10))
+            tracker.record_activity("redes/roteamento", ts=today_noon + timedelta(minutes=10))
+            tracker.record_activity("redes/roteamento", ts=today_noon + timedelta(minutes=15))
+            tracker.flush(ts=today_noon + timedelta(minutes=15))
+
+            # Recarrega em um CalendarView novo (lendo direto do disco)
+            settings = QSettings(str(ws / "stats.ini"), QSettings.Format.IniFormat)
+            pomo = PomodoroLogStore(ws)
+            fc = FlashcardStore(ws)
+            reloaded_tracker = ActiveStudyTracker(ws)
+            view = CalendarView(
+                settings=settings,
+                flashcard_store=fc,
+                workspace_folder=ws,
+                pomodoro_log=pomo,
+                activity_tracker=reloaded_tracker,
+            )
+            try:
+                view.resize(1360, 820)
+                view.show_statistics_mode()
+                view.stats_panel.refresh(now=today_noon + timedelta(minutes=20))
+                QApplication.processEvents()
+
+                data = view.stats_panel.last_data
+                self.assertIsNotNone(data)
+                assert data is not None
+                self.assertEqual(data.period_focus_minutes, 15)
+                self.assertEqual(data.period_focus_sessions, 0)
+                self.assertEqual(view.stats_panel.kpi_focus.value_label.text(), "15m")
+                self.assertIn("15m active", view.stats_panel.kpi_focus.sub_label.text())
+                self.assertEqual(data.heatmap.days[-1].focus_minutes, 15)
+                by_subj = {s.subject: s.focus_minutes for s in data.subjects}
+                self.assertEqual(by_subj["lei8112"], 10)
+                self.assertEqual(by_subj["redes"], 5)
+
+                # Troca para pt_BR e verifica subtítulo e 3 temas
+                i18n.set_language(i18n.LANG_PT_BR)
+                view.retranslate_ui()
+                self.assertIn("15m ativos", view.stats_panel.kpi_focus.sub_label.text())
+                for theme_key in (LIGHT, DARK, BLUE):
+                    view.apply_theme(PALETTES[theme_key])
+                    self.assertFalse(view.stats_panel.grab().isNull())
+
+                # Adiciona Pomodoro sobreposto exatamente em 12:00..12:25 (25 min) -> não duplica os 15m!
+                pomo.record_focus_session(
+                    duration_minutes=25,
+                    target="lei8112/artigos",
+                    now=today_noon + timedelta(minutes=25),
+                )
+                view.stats_panel.refresh(now=today_noon + timedelta(minutes=30))
+                data2 = view.stats_panel.last_data
+                assert data2 is not None
+                self.assertEqual(data2.period_focus_minutes, 25)
+                self.assertEqual(data2.period_focus_sessions, 1)
+                self.assertEqual(data2.period_active_seconds, 0)
+                self.assertEqual(tz, today_noon.tzinfo)
+            finally:
+                view.close()
+                view.deleteLater()
+                fc.close()
+
 
 if __name__ == "__main__":
     unittest.main()

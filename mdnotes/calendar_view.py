@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import i18n, icons, storage
+from .activity_tracker import ActiveStudyTracker
 from .flashcards.store import DeckReviewSummary, FlashcardStore
 from .pomodoro_log import FocusSummary, PomodoroLogStore, format_focus_duration
 from .right_sidebar import TASK_ID_ROLE, TaskRowWidget
@@ -617,6 +618,7 @@ class CalendarView(QWidget):
         flashcard_store: FlashcardStore | None = None,
         workspace_folder: Path | None = None,
         pomodoro_log: PomodoroLogStore | None = None,
+        activity_tracker: ActiveStudyTracker | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -635,6 +637,12 @@ class CalendarView(QWidget):
             else (PomodoroLogStore(workspace_folder) if workspace_folder is not None else None)
         )
         self._owns_pomodoro_log: bool = pomodoro_log is None
+        self._activity_tracker: ActiveStudyTracker | None = (
+            activity_tracker
+            if activity_tracker is not None
+            else (ActiveStudyTracker(workspace_folder) if workspace_folder is not None else None)
+        )
+        self._owns_activity_tracker: bool = activity_tracker is None
         self._daily_note_dates: set[str] = set()
         self._focus_minutes_by_date: dict[str, int] = {}
         self._reviews_cache: dict[str, list[DeckReviewSummary]] = {}
@@ -958,6 +966,7 @@ class CalendarView(QWidget):
         self.stats_panel = StudyStatsPanel(
             pomodoro_log=self._pomodoro_log,
             flashcard_store=self._flashcard_store,
+            activity_tracker=self._activity_tracker,
             parent=self,
         )
         self.stats_panel.dayClicked.connect(self._on_stats_day_clicked)
@@ -990,6 +999,7 @@ class CalendarView(QWidget):
         self.stats_panel.set_stores(
             pomodoro_log=self._pomodoro_log,
             flashcard_store=self._flashcard_store,
+            activity_tracker=self._activity_tracker,
         )
         self._mode_stack.setCurrentWidget(self.stats_panel)
         self.calendar_mode_btn.setChecked(False)
@@ -999,6 +1009,7 @@ class CalendarView(QWidget):
     def refresh_statistics(self, *, now: datetime | None = None) -> None:
         self.stats_panel._pomodoro_log = self._pomodoro_log
         self.stats_panel._flashcard_store = self._flashcard_store
+        self.stats_panel._activity_tracker = self._activity_tracker
         ref = now if now is not None else self._review_now
         self.stats_panel.refresh(now=ref)
 
@@ -1162,6 +1173,14 @@ class CalendarView(QWidget):
             else:
                 self._pomodoro_log.set_workspace(folder)
         self.stats_panel._pomodoro_log = self._pomodoro_log
+        if self._owns_activity_tracker:
+            if folder is None:
+                self._activity_tracker = None
+            elif self._activity_tracker is None:
+                self._activity_tracker = ActiveStudyTracker(folder)
+            else:
+                self._activity_tracker.set_workspace(folder)
+        self.stats_panel._activity_tracker = self._activity_tracker
         self._reload_daily_notes_cache()
         self._reload_focus_cache()
         self._refresh_grid()
