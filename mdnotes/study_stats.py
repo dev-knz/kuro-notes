@@ -94,6 +94,17 @@ class ForecastDay:
 
 
 @dataclass(frozen=True)
+class StudyTimeSlice:
+    """Bloco deduplicado de tempo de estudo (Pomodoro ou atividade passiva não sobreposta)."""
+
+    day: date
+    duration_seconds: int
+    subject: str
+    is_general: bool
+    source: str  # "pomodoro" | "active"
+
+
+@dataclass(frozen=True)
 class StudyDashboardData:
     """Snapshot consolidado para renderização do painel de estatísticas."""
 
@@ -110,6 +121,8 @@ class StudyDashboardData:
     subjects: tuple[SubjectStat, ...]
     deck_mastery: tuple[DeckMasteryStat, ...]
     forecast: tuple[ForecastDay, ...]
+    period_pomodoro_seconds: int = 0
+    period_active_seconds: int = 0
 
 
 def local_timezone(tz: tzinfo | None = None) -> tzinfo:
@@ -258,29 +271,185 @@ def _compute_streaks(active_dates: set[date], end_date: date) -> tuple[int, int]
     return current, longest
 
 
-def build_heatmap_series(
-    end_date: date,
-    days: int,
+def _parse_local_datetime(value: Any, *, tz: tzinfo | None = None) -> datetime | None:
+    if value is None:
+        return None
+    target_tz = local_timezone(tz)
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=target_tz)
+        return value.astimezone(target_tz)
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=target_tz)
+    return parsed.astimezone(target_tz)
+
+
+def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    if not intervals:
+        return []
+    ordered = sorted(intervals)
+    merged: list[tuple[float, float]] = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_s, prev_e = merged[-1]
+        if start <= prev_e:
+            merged[-1] = (prev_s, max(prev_e, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _subtract_intervals(
+    start: float,
+    end: float,
+    blocked: list[tuple[float, float]],
+) -> float:
+    """Retorna quantos segundos de `[start, end]` NÃO se sobrepõem a `blocked`."""
+    if end <= start:
+        return 0.0
+    if not blocked:
+        return end - start
+    remaining = 0.0
+    cursor = start
+    for b_start, b_end in blocked:
+        if b_end <= cursor:
+            continue
+        if b_start >= end:
+            break
+        if b_start > cursor:
+            remaining += b_start - cursor
+        cursor = max(cursor, b_end)
+        if cursor >= end:
+            break
+    if cursor < end:
+        remaining += end - cursor
+    return remaining
+
+
+def _resolve_subject_name(entry: Any) -> tuple[str, bool]:
+    """Retorna `(nome_normalizado, is_general)` para uma sessão de estudo."""
+    explicit = str(_field(entry, "subject", "") or "").strip()
+    target = str(_field(entry, "target", "") or "").strip()
+    note_path = str(_field(entry, "note_path", "") or "").strip()
+    raw = extract_subject(target or note_path, explicit)
+    if raw.casefold() in _GENERAL_ALIASES:
+        return DEFAULT_TARGET, True
+    return raw, False
+
+
+def deduplicate_study_time(
     pomodoro_entries: Iterable[Any],
-    review_events: Iterable[Any],
+    activity_entries: Iterable[Any] = (),
     *,
     tz: tzinfo | None = None,
-) -> HeatmapSeries:
-    """Constrói a série diária do heatmap e calcula streaks em horário local."""
-    span = max(1, int(days))
-    start_date = end_date - timedelta(days=span - 1)
+) -> tuple[list[StudyTimeSlice], int, int]:
+    """Combina sessões de Pomodoro e atividade automática sem dupla contagem de sobreposições.
 
-    focus_by_day: dict[date, int] = {}
-    reviews_by_day: dict[date, int] = {}
+    Retorna `(slices_deduplicados, total_pomodoro_seconds, total_active_non_overlap_seconds)`.
+    """
+    slices: list[StudyTimeSlice] = []
+    pomo_intervals: list[tuple[float, float]] = []
+    pomo_total_s = 0
 
     for entry in pomodoro_entries:
         mins = _pomodoro_minutes(entry)
         if mins <= 0:
             continue
         day = _pomodoro_local_date(entry, tz=tz)
-        if day is None or day > end_date:
+        if day is None:
             continue
-        focus_by_day[day] = focus_by_day.get(day, 0) + mins
+        secs = mins * 60
+        pomo_total_s += secs
+        name, is_general = _resolve_subject_name(entry)
+        slices.append(
+            StudyTimeSlice(
+                day=day,
+                duration_seconds=secs,
+                subject=name,
+                is_general=is_general,
+                source="pomodoro",
+            )
+        )
+        end_dt = _parse_local_datetime(_field(entry, "timestamp", None), tz=tz)
+        if end_dt is not None:
+            end_epoch = end_dt.timestamp()
+            pomo_intervals.append((end_epoch - float(secs), end_epoch))
+
+    merged_pomo = _merge_intervals(pomo_intervals)
+    active_non_overlap_s = 0
+
+    for seg in activity_entries:
+        try:
+            dur = int(_field(seg, "duration_seconds", 0) or 0)
+        except (TypeError, ValueError):
+            dur = 0
+        if dur <= 0:
+            continue
+        start_dt = _parse_local_datetime(_field(seg, "start_ts", None), tz=tz)
+        end_dt = _parse_local_datetime(_field(seg, "end_ts", None), tz=tz)
+        day = (
+            start_dt.date()
+            if start_dt is not None
+            else to_local_date(_field(seg, "date", None), tz=tz)
+        )
+        if day is None:
+            continue
+
+        if start_dt is not None and end_dt is not None and end_dt > start_dt:
+            free_s = int(round(_subtract_intervals(start_dt.timestamp(), end_dt.timestamp(), merged_pomo)))
+            effective_s = min(dur, max(0, free_s))
+        else:
+            effective_s = dur
+
+        if effective_s <= 0:
+            continue
+        active_non_overlap_s += effective_s
+        name, is_general = _resolve_subject_name(seg)
+        slices.append(
+            StudyTimeSlice(
+                day=day,
+                duration_seconds=effective_s,
+                subject=name,
+                is_general=is_general,
+                source="active",
+            )
+        )
+
+    return slices, pomo_total_s, active_non_overlap_s
+
+
+def build_heatmap_series(
+    end_date: date,
+    days: int,
+    pomodoro_entries: Iterable[Any],
+    review_events: Iterable[Any],
+    *,
+    activity_entries: Iterable[Any] = (),
+    tz: tzinfo | None = None,
+) -> HeatmapSeries:
+    """Constrói a série diária do heatmap e calcula streaks em horário local."""
+    span = max(1, int(days))
+    start_date = end_date - timedelta(days=span - 1)
+
+    focus_seconds_by_day: dict[date, int] = {}
+    reviews_by_day: dict[date, int] = {}
+
+    slices, _, _ = deduplicate_study_time(pomodoro_entries, activity_entries, tz=tz)
+    for sl in slices:
+        if sl.day > end_date or sl.duration_seconds <= 0:
+            continue
+        focus_seconds_by_day[sl.day] = focus_seconds_by_day.get(sl.day, 0) + sl.duration_seconds
+
+    focus_by_day: dict[date, int] = {
+        d: max(1, int(round(secs / 60.0))) if secs >= 30 else 0
+        for d, secs in focus_seconds_by_day.items()
+    }
 
     for event in review_events:
         day = _review_local_date(event, tz=tz)
@@ -335,25 +504,15 @@ def build_heatmap_series(
     )
 
 
-def _resolve_subject_name(entry: Any) -> tuple[str, bool]:
-    """Retorna `(nome_normalizado, is_general)` para uma sessão de Pomodoro."""
-    explicit = str(_field(entry, "subject", "") or "").strip()
-    target = str(_field(entry, "target", "") or "").strip()
-    note_path = str(_field(entry, "note_path", "") or "").strip()
-    raw = extract_subject(target or note_path, explicit)
-    if raw.casefold() in _GENERAL_ALIASES:
-        return DEFAULT_TARGET, True
-    return raw, False
-
-
 def build_subject_breakdown(
     pomodoro_entries: Iterable[Any],
     period_days: int | None = None,
     *,
+    activity_entries: Iterable[Any] = (),
     end_date: date | None = None,
     tz: tzinfo | None = None,
 ) -> list[SubjectStat]:
-    """Agrega tempo focado por pasta/matéria ordenado do maior para o menor."""
+    """Agrega tempo de estudo (Pomodoro + ativo deduplicado) por pasta/matéria."""
     ref_end = end_date if end_date is not None else local_today(tz)
     start_date = (
         ref_end - timedelta(days=max(1, int(period_days)) - 1)
@@ -361,44 +520,43 @@ def build_subject_breakdown(
         else None
     )
 
-    # key: (is_general, casefold_name) -> [display_name, is_general, minutes, sessions]
+    slices, _, _ = deduplicate_study_time(pomodoro_entries, activity_entries, tz=tz)
+
+    # key: (is_general, casefold_name) -> [display_name, is_general, seconds, sessions]
     buckets: dict[tuple[bool, str], list[Any]] = {}
-    total_minutes = 0
+    total_seconds = 0
 
-    for entry in pomodoro_entries:
-        mins = _pomodoro_minutes(entry)
-        if mins <= 0:
+    for sl in slices:
+        if sl.duration_seconds <= 0:
             continue
-        day = _pomodoro_local_date(entry, tz=tz)
-        if day is None:
+        if start_date is not None and not (start_date <= sl.day <= ref_end):
             continue
-        if start_date is not None and not (start_date <= day <= ref_end):
-            continue
-        name, is_general = _resolve_subject_name(entry)
-        key = (is_general, "" if is_general else name.casefold())
+        key = (sl.is_general, "" if sl.is_general else sl.subject.casefold())
         bucket = buckets.get(key)
+        sess_inc = 1 if sl.source == "pomodoro" else 0
         if bucket is None:
-            buckets[key] = [name, is_general, mins, 1]
+            buckets[key] = [sl.subject, sl.is_general, sl.duration_seconds, sess_inc]
         else:
-            bucket[2] += mins
-            bucket[3] += 1
-        total_minutes += mins
+            bucket[2] += sl.duration_seconds
+            bucket[3] += sess_inc
+        total_seconds += sl.duration_seconds
 
-    if total_minutes <= 0:
+    if total_seconds <= 0:
         return []
 
     stats = [
         SubjectStat(
             subject=str(b[0]),
             is_general=bool(b[1]),
-            focus_seconds=int(b[2]) * 60,
-            focus_minutes=int(b[2]),
+            focus_seconds=int(b[2]),
+            focus_minutes=max(1, int(round(int(b[2]) / 60.0))) if int(b[2]) >= 30 else 0,
             session_count=int(b[3]),
-            percent=round((int(b[2]) / total_minutes) * 100.0, 1),
+            percent=round((int(b[2]) / total_seconds) * 100.0, 1),
         )
         for b in buckets.values()
+        if int(b[2]) >= 30
     ]
-    stats.sort(key=lambda item: (-item.focus_minutes, item.is_general, item.subject.casefold()))
+    stats.sort(key=lambda item: (-item.focus_seconds, item.is_general, item.subject.casefold()))
     return stats
 
 
@@ -642,8 +800,9 @@ def build_study_dashboard(
     cards: Iterable[Any],
     review_events: Iterable[Any],
     *,
+    activity_entries: Iterable[Any] = (),
     period_days: int | None = 30,
-    heatmap_days: int = 133,
+    heatmap_days: int = 210,
     forecast_days: int = 14,
     today: date | None = None,
     tz: tzinfo | None = None,
@@ -651,6 +810,7 @@ def build_study_dashboard(
     """Agrega todas as métricas do painel de estatísticas em uma única passagem."""
     ref_today = today if today is not None else local_today(tz)
     pomo_list = list(pomodoro_entries)
+    act_list = list(activity_entries)
     deck_list = list(decks)
     card_list = list(cards)
     rev_list = list(review_events)
@@ -661,18 +821,24 @@ def build_study_dashboard(
         else None
     )
 
-    period_focus_minutes = 0
+    slices, _, _ = deduplicate_study_time(pomo_list, act_list, tz=tz)
+    period_pomodoro_seconds = 0
+    period_active_seconds = 0
     period_focus_sessions = 0
-    for entry in pomo_list:
-        mins = _pomodoro_minutes(entry)
-        if mins <= 0:
+    for sl in slices:
+        if sl.duration_seconds <= 0 or sl.day > ref_today:
             continue
-        day = _pomodoro_local_date(entry, tz=tz)
-        if day is None or day > ref_today:
-            continue
-        if start_date is None or day >= start_date:
-            period_focus_minutes += mins
-            period_focus_sessions += 1
+        if start_date is None or sl.day >= start_date:
+            if sl.source == "pomodoro":
+                period_pomodoro_seconds += sl.duration_seconds
+                period_focus_sessions += 1
+            else:
+                period_active_seconds += sl.duration_seconds
+
+    total_period_s = period_pomodoro_seconds + period_active_seconds
+    period_focus_minutes = (
+        max(1, int(round(total_period_s / 60.0))) if total_period_s >= 30 else 0
+    )
 
     period_reviews = 0
     period_positive = 0
@@ -694,12 +860,14 @@ def build_study_dashboard(
         heatmap_days,
         pomo_list,
         rev_list,
+        activity_entries=act_list,
         tz=tz,
     )
     subjects = tuple(
         build_subject_breakdown(
             pomo_list,
             period_days=period_days,
+            activity_entries=act_list,
             end_date=ref_today,
             tz=tz,
         )
@@ -741,4 +909,6 @@ def build_study_dashboard(
         subjects=subjects,
         deck_mastery=mastery,
         forecast=forecast,
+        period_pomodoro_seconds=period_pomodoro_seconds,
+        period_active_seconds=period_active_seconds,
     )
