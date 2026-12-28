@@ -134,6 +134,7 @@ class FlashcardsWidget(QWidget):
     """Aba principal de Flashcards com visão de Baralhos e modo de Estudo SM-2."""
 
     studyFinished = Signal(int)            # deck_id (0 para sessão unificada)
+    cardReviewed = Signal(int)             # card_id avaliado na revisão
     openSourceRequested = Signal(Path, int)  # (caminho_absoluto, página_1based_ou_0)
 
     def __init__(
@@ -2196,6 +2197,7 @@ class FlashcardsWidget(QWidget):
         card_id = self._current_card.id
         rate = Rating(int(rating))
         self.store.review_card(card_id, rate, now=ref)
+        self.cardReviewed.emit(card_id)
         if self._is_difficult_study and rate == Rating.AGAIN and card_id not in self._study_queue:
             self._study_queue.append(card_id)
         self._scratchpad_card_id = None

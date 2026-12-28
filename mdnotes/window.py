@@ -569,6 +569,7 @@ class MainWindow(QMainWindow):
 
         self.flashcards_view = FlashcardsWidget()
         self.flashcards_view.studyFinished.connect(self._on_flashcards_study_finished)
+        self.flashcards_view.cardReviewed.connect(self._on_flashcard_reviewed)
         self.flashcards_view.openSourceRequested.connect(self.open_card_source)
 
         self.pomodoro_log = PomodoroLogStore()
@@ -884,6 +885,13 @@ class MainWindow(QMainWindow):
 
     def _on_flashcards_study_finished(self, _deck_id: int) -> None:
         self.calendar_view.refresh_flashcard_reviews()
+
+    def _on_flashcard_reviewed(self, _card_id: int) -> None:
+        self.calendar_view.refresh_flashcard_reviews()
+
+    def open_study_statistics(self) -> None:
+        self.set_active_tab(TAB_CALENDAR)
+        self.calendar_view.show_statistics_mode()
 
     # ------------------------------------------------------------------ #
     # Ponte direta Notas / PDF -> Flashcards                             #
@@ -1951,6 +1959,26 @@ class MainWindow(QMainWindow):
                     callback=self.toggle_backlinks_panel,
                     keywords=("backlinks", "links", "conexoes", "conexões", "tags", "panel", "painel"),
                     icon_name="link",
+                ),
+                PaletteCommand(
+                    command_id="calendar.study_stats",
+                    title=i18n.tr("palette.cmd.study_stats"),
+                    callback=self.open_study_statistics,
+                    keywords=(
+                        "stats",
+                        "statistics",
+                        "estatisticas",
+                        "estatísticas",
+                        "heatmap",
+                        "pomodoro",
+                        "flashcards",
+                        "study",
+                        "estudo",
+                        "calendar",
+                        "calendario",
+                        "calendário",
+                    ),
+                    icon_name="calendar",
                 ),
             ]
         )

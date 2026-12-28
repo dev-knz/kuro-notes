@@ -3184,6 +3184,86 @@ QPushButton#BacklinksCountBtn:hover {{
     background: {p.hover};
     color: {p.text_strong};
 }}
+QFrame#CalendarModeBar {{
+    background: transparent;
+    border-bottom: 1px solid {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.09)')};
+}}
+QPushButton#CalendarModeBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0px;
+    padding: 4px 2px 6px 2px;
+    font-size: 13px;
+    font-weight: 500;
+}}
+QPushButton#CalendarModeBtn:hover {{
+    color: {p.text};
+}}
+QPushButton#CalendarModeBtn:checked {{
+    color: {p.text_strong};
+    font-weight: 600;
+    border-bottom: 2px solid {'#7DB8F2' if is_blue else ('#8DA8C7' if is_dark else p.accent)};
+}}
+QWidget#StudyStatsPanel,
+QScrollArea#StudyStatsScroll,
+QWidget#StudyStatsContent {{
+    background: transparent;
+    border: none;
+}}
+QPushButton#StudyStatsFlatBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-bottom: 1.5px solid transparent;
+    border-radius: 0px;
+    padding: 2px 4px 3px 4px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#StudyStatsFlatBtn:hover {{
+    color: {p.text};
+}}
+QPushButton#StudyStatsFlatBtn:checked {{
+    color: {p.text_strong};
+    font-weight: 600;
+    border-bottom: 1.5px solid {'#7DB8F2' if is_blue else ('#8DA8C7' if is_dark else p.accent)};
+}}
+QLabel#StudyStatsSectionTitle {{
+    color: {p.text_strong};
+    font-size: 13px;
+    font-weight: 600;
+}}
+QLabel#StudyStatsKpiLabel {{
+    color: {p.muted};
+    font-size: 11px;
+    font-weight: 500;
+}}
+QLabel#StudyStatsKpiValue {{
+    color: {p.text_strong};
+    font-size: 20px;
+    font-weight: 600;
+}}
+QLabel#StudyStatsKpiSub {{
+    color: {p.muted};
+    font-size: 11px;
+}}
+QLabel#StudyStatsDueBadge {{
+    color: {p.muted};
+    font-size: 12px;
+    font-weight: 500;
+}}
+QLabel#StudyStatsHint {{
+    color: {p.muted};
+    font-size: 11px;
+    font-style: italic;
+}}
+QFrame#StudyStatsDivider {{
+    background: {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.09)')};
+    border: none;
+    max-height: 1px;
+}}
 QStatusBar {{
     background: {p.editor_bg};
     color: {p.danger};

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from PySide6.QtCore import QDate, QEvent, QPoint, QPointF, QRectF, QSettings, QSize, Qt, Signal
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -32,6 +33,7 @@ from . import i18n, icons, storage
 from .flashcards.store import DeckReviewSummary, FlashcardStore
 from .pomodoro_log import FocusSummary, PomodoroLogStore, format_focus_duration
 from .right_sidebar import TASK_ID_ROLE, TaskRowWidget
+from .study_stats_panel import StudyStatsPanel
 from .tasks import (
     TaskStore,
     format_day_heading,
@@ -923,10 +925,87 @@ class CalendarView(QWidget):
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setSizes([580, 245])
 
+        # ---- Switcher discreto Calendário · Estatísticas ----
+        self.mode_bar = QFrame(self)
+        self.mode_bar.setObjectName("CalendarModeBar")
+        mode_lay = QHBoxLayout(self.mode_bar)
+        mode_lay.setContentsMargins(2, 0, 2, 8)
+        mode_lay.setSpacing(14)
+
+        self.calendar_mode_btn = QPushButton("Calendar", self.mode_bar)
+        self.calendar_mode_btn.setObjectName("CalendarModeBtn")
+        self.calendar_mode_btn.setCheckable(True)
+        self.calendar_mode_btn.setChecked(True)
+        self.calendar_mode_btn.setFlat(True)
+        self.calendar_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.calendar_mode_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.calendar_mode_btn.clicked.connect(self.show_calendar_mode)
+
+        self.stats_mode_btn = QPushButton("Statistics", self.mode_bar)
+        self.stats_mode_btn.setObjectName("CalendarModeBtn")
+        self.stats_mode_btn.setCheckable(True)
+        self.stats_mode_btn.setChecked(False)
+        self.stats_mode_btn.setFlat(True)
+        self.stats_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.stats_mode_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.stats_mode_btn.clicked.connect(self.show_statistics_mode)
+
+        mode_lay.addWidget(self.calendar_mode_btn)
+        mode_lay.addWidget(self.stats_mode_btn)
+        mode_lay.addStretch(1)
+
+        # ---- Painel de Estatísticas e Heatmap ----
+        self.stats_panel = StudyStatsPanel(
+            pomodoro_log=self._pomodoro_log,
+            flashcard_store=self._flashcard_store,
+            parent=self,
+        )
+        self.stats_panel.dayClicked.connect(self._on_stats_day_clicked)
+
+        self._mode_stack = QStackedWidget(self)
+        self._mode_stack.addWidget(self.splitter)
+        self._mode_stack.addWidget(self.stats_panel)
+        self._mode_stack.setCurrentWidget(self.splitter)
+
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(16, 12, 16, 16)
-        root_layout.setSpacing(0)
-        root_layout.addWidget(self.splitter, 1)
+        root_layout.setContentsMargins(16, 10, 16, 16)
+        root_layout.setSpacing(4)
+        root_layout.addWidget(self.mode_bar, 0)
+        root_layout.addWidget(self._mode_stack, 1)
+
+    # ------------------------------------------------------------------ #
+    # Alternância Calendário <-> Estatísticas                            #
+    # ------------------------------------------------------------------ #
+
+    @property
+    def active_mode(self) -> str:
+        return "stats" if self._mode_stack.currentWidget() is self.stats_panel else "calendar"
+
+    def show_calendar_mode(self) -> None:
+        self._mode_stack.setCurrentWidget(self.splitter)
+        self.calendar_mode_btn.setChecked(True)
+        self.stats_mode_btn.setChecked(False)
+
+    def show_statistics_mode(self) -> None:
+        self.stats_panel.set_stores(
+            pomodoro_log=self._pomodoro_log,
+            flashcard_store=self._flashcard_store,
+        )
+        self._mode_stack.setCurrentWidget(self.stats_panel)
+        self.calendar_mode_btn.setChecked(False)
+        self.stats_mode_btn.setChecked(True)
+        self.stats_panel.refresh(now=self._review_now)
+
+    def refresh_statistics(self, *, now: datetime | None = None) -> None:
+        self.stats_panel._pomodoro_log = self._pomodoro_log
+        self.stats_panel._flashcard_store = self._flashcard_store
+        ref = now if now is not None else self._review_now
+        self.stats_panel.refresh(now=ref)
+
+    def _on_stats_day_clicked(self, clicked_day: date) -> None:
+        if isinstance(clicked_day, date):
+            self.select_date(clicked_day.isoformat())
+        self.show_calendar_mode()
 
     # ------------------------------------------------------------------ #
     # Navegação e seleção de datas                                       #
@@ -1045,12 +1124,15 @@ class CalendarView(QWidget):
 
     def set_flashcard_store(self, store: FlashcardStore | None) -> None:
         self._flashcard_store = store
+        self.stats_panel._flashcard_store = store
         self.refresh_flashcard_reviews()
 
     def refresh_flashcard_reviews(self, *, now: datetime | None = None) -> None:
         if now is not None:
             self._review_now = now
         self._refresh_all()
+        if self.active_mode == "stats":
+            self.refresh_statistics(now=self._review_now)
 
     def reviews_for_date(self, date: QDate | str) -> list[DeckReviewSummary]:
         iso = normalize_iso_date(date)
@@ -1079,14 +1161,18 @@ class CalendarView(QWidget):
                 self._pomodoro_log = PomodoroLogStore(folder)
             else:
                 self._pomodoro_log.set_workspace(folder)
+        self.stats_panel._pomodoro_log = self._pomodoro_log
         self._reload_daily_notes_cache()
         self._reload_focus_cache()
         self._refresh_grid()
         self._refresh_weekly_summary()
+        if self.active_mode == "stats":
+            self.refresh_statistics(now=self._review_now)
 
     def set_pomodoro_log(self, store: PomodoroLogStore | None) -> None:
         self._pomodoro_log = store
         self._owns_pomodoro_log = False
+        self.stats_panel._pomodoro_log = store
         self.refresh_study_summary()
 
     def refresh_study_summary(self, *, now: datetime | None = None) -> None:
@@ -1095,6 +1181,8 @@ class CalendarView(QWidget):
         self._reload_focus_cache()
         self._refresh_grid()
         self._refresh_weekly_summary()
+        if self.active_mode == "stats":
+            self.refresh_statistics(now=self._review_now)
 
     def focus_minutes_for_date(self, date: QDate | str) -> int:
         iso = normalize_iso_date(date)
@@ -1482,8 +1570,11 @@ class CalendarView(QWidget):
             row = self.day_reviews_list.itemWidget(item)
             if isinstance(row, _ReviewDeckRowWidget):
                 row.apply_theme(p)
+        self.stats_panel.apply_theme(p)
 
     def retranslate_ui(self) -> None:
+        self.calendar_mode_btn.setText(i18n.tr("calendar.mode.calendar"))
+        self.stats_mode_btn.setText(i18n.tr("calendar.mode.stats"))
         self.today_btn.setText(i18n.tr("calendar.today"))
         self.today_btn.setToolTip(i18n.tr("calendar.today_tooltip"))
         self.prev_month_btn.setToolTip(i18n.tr("calendar.prev_month_tooltip"))
@@ -1499,3 +1590,4 @@ class CalendarView(QWidget):
         self._refresh_grid()
         self._refresh_day_panel()
         self._refresh_weekly_summary()
+        self.stats_panel.retranslate_ui()
