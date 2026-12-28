@@ -1,0 +1,173 @@
+"""Testes de renderização, interação e temas dos widgets de estatísticas (`mdnotes.stats_widgets`)."""
+
+from __future__ import annotations
+
+import os
+import unittest
+from datetime import date, timedelta
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication
+
+from mdnotes.stats_widgets import (
+    METRIC_COMBINED,
+    METRIC_FOCUS,
+    METRIC_REVIEWS,
+    DeckMasteryWidget,
+    ForecastChartWidget,
+    StudyHeatmapWidget,
+    SubjectBarsWidget,
+    stats_colors,
+)
+from mdnotes.study_stats import (
+    DeckMasteryStat,
+    ForecastDay,
+    HeatmapDay,
+    HeatmapSeries,
+    SubjectStat,
+)
+from mdnotes.theme import BLUE, DARK, LIGHT, PALETTES
+
+
+def _mouse_event(
+    etype: QEvent.Type,
+    pos: QPointF,
+    button: Qt.MouseButton = Qt.MouseButton.LeftButton,
+) -> QMouseEvent:
+    buttons = button if etype in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove) else Qt.MouseButton.NoButton
+    return QMouseEvent(etype, pos, pos, button, buttons, Qt.KeyboardModifier.NoModifier)
+
+
+class StatsWidgetsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def _sample_series(self) -> HeatmapSeries:
+        end = date(2026, 12, 28)
+        days = tuple(
+            HeatmapDay(
+                day=end - timedelta(days=132 - i),
+                focus_minutes=25 if i % 3 == 0 else 0,
+                review_count=12 if i % 4 == 0 else 0,
+                level_combined=(i % 5),
+                level_focus=(i % 5),
+                level_reviews=((i + 2) % 5),
+            )
+            for i in range(133)
+        )
+        return HeatmapSeries(
+            days=days,
+            current_streak=3,
+            longest_streak=7,
+            active_days=45,
+            total_focus_minutes=1100,
+            total_reviews=380,
+        )
+
+    def test_theme_palettes_distinct_for_light_dark_and_blue(self) -> None:
+        c_light = stats_colors(PALETTES[LIGHT])
+        c_dark = stats_colors(PALETTES[DARK])
+        c_blue = stats_colors(PALETTES[BLUE])
+
+        self.assertEqual(len(c_light.heatmap_levels), 5)
+        self.assertEqual(len(c_dark.heatmap_levels), 5)
+        self.assertEqual(len(c_blue.heatmap_levels), 5)
+        # Azul-ardósia deve ter paleta própria (não cair no ramo dark genérico)
+        self.assertNotEqual(c_blue.heatmap_levels[0].name(), c_dark.heatmap_levels[0].name())
+        self.assertNotEqual(c_blue.heatmap_levels[4].name(), c_dark.heatmap_levels[4].name())
+        self.assertNotEqual(c_light.heatmap_levels[0].name(), c_dark.heatmap_levels[0].name())
+
+    def test_heatmap_renders_emits_day_clicked_and_formats_tooltip(self) -> None:
+        hm = StudyHeatmapWidget()
+        series = self._sample_series()
+        hm.set_series(series)
+        hm.resize(820, 150)
+        hm.show()
+        try:
+            self.assertEqual(hm.minimumWidth(), 0)
+            for theme_key in (LIGHT, DARK, BLUE):
+                hm.apply_theme(PALETTES[theme_key])
+                for metric in (METRIC_COMBINED, METRIC_FOCUS, METRIC_REVIEWS):
+                    hm.set_metric(metric)
+                    self.assertFalse(hm.grab().isNull())
+
+            target_day = date(2026, 12, 28)
+            rect = hm.cell_rect_for_date(target_day)
+            self.assertIsNotNone(rect)
+            assert rect is not None
+            # Célula inteira dentro dos limites do widget (sem clipping)
+            self.assertGreaterEqual(rect.left(), 0.0)
+            self.assertLessEqual(rect.right(), float(hm.width()))
+            self.assertLessEqual(rect.bottom(), float(hm.height()))
+
+            clicked: list[date] = []
+            hm.day_clicked.connect(clicked.append)
+            center = rect.center()
+            hm.mouseMoveEvent(_mouse_event(QEvent.Type.MouseMove, center, Qt.MouseButton.NoButton))
+            hm.mousePressEvent(_mouse_event(QEvent.Type.MouseButtonPress, center, Qt.MouseButton.LeftButton))
+            self.assertEqual(clicked, [target_day])
+
+            tip = hm.tooltip_for_day(series.days[-1])
+            self.assertIn("2026-12-28", tip)
+            self.assertIn("cards", tip)
+        finally:
+            hm.close()
+            hm.deleteLater()
+
+    def test_subject_bars_deck_mastery_and_forecast_render_empty_and_populated(self) -> None:
+        subj = SubjectBarsWidget()
+        mastery = DeckMasteryWidget()
+        forecast = ForecastChartWidget()
+        try:
+            for w in (subj, mastery, forecast):
+                w.resize(460, 200)
+                w.show()
+                self.assertEqual(w.minimumWidth(), 0)
+                # Estado vazio
+                self.assertFalse(w.grab().isNull())
+
+            subj.set_data(
+                [
+                    SubjectStat("Matemática", False, 7200, 120, 4, 66.7),
+                    SubjectStat("Geral", True, 3600, 60, 2, 33.3),
+                ]
+            )
+            mastery.set_data(
+                [
+                    DeckMasteryStat(1, "Cálculo", 20, 4, 3, 5, 8, 6, 2, 15, 13, 86.7),
+                    DeckMasteryStat(2, "História", 10, 10, 0, 0, 0, 10, 0, 0, 0, None),
+                ]
+            )
+            today = date(2026, 12, 28)
+            f_days = [
+                ForecastDay(today, 0, 5, 3, (("Cálculo", 5), ("História", 3))),
+                *[
+                    ForecastDay(today + timedelta(days=i), i, i % 4, 0, (("Cálculo", i % 4),))
+                    for i in range(1, 14)
+                ],
+            ]
+            forecast.set_data(f_days)
+
+            for theme_key in (LIGHT, DARK, BLUE):
+                p = PALETTES[theme_key]
+                for w in (subj, mastery, forecast):
+                    w.apply_theme(p)
+                    w.resize(460, max(w.sizeHint().height(), 180))
+                    self.assertFalse(w.grab().isNull())
+
+            tip0 = forecast.tooltip_for_day(f_days[0])
+            self.assertIn("Today", tip0)
+            self.assertIn("Overdue", tip0)
+            self.assertIn("Cálculo", tip0)
+        finally:
+            for w in (subj, mastery, forecast):
+                w.close()
+                w.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()
