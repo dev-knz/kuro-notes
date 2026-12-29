@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeyEvent
+from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QKeyEvent, QPainter, QPainterPath, QPalette, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -15,6 +15,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
@@ -35,6 +38,105 @@ from .scheduler import (
     format_interval,
 )
 from .store import Card, FlashcardStore, FlashcardStoreError
+
+
+class DeckTableItemDelegate(QStyledItemDelegate):
+    """Pinta linhas da tabela de Flashcards sem bordas duplas nem perda de cor semântica."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._divider_color = QColor("#e2e0da")
+        self._selected_bg = QColor(0, 0, 0, 11)
+        self._corner_radius = 7.0
+
+    def set_theme(self, palette: Palette) -> None:
+        is_blue = palette.name == BLUE
+        is_dark = palette.name == DARK
+        self._divider_color = QColor(palette.border)
+        if is_blue:
+            self._selected_bg = QColor(116, 176, 234, 34)
+        elif is_dark:
+            self._selected_bg = QColor(255, 255, 255, 16)
+        else:
+            self._selected_bg = QColor(0, 0, 0, 11)
+
+    @staticmethod
+    def _effective_foreground(index: QModelIndex) -> QBrush | None:
+        fg = index.data(Qt.ItemDataRole.ForegroundRole)
+        if isinstance(fg, QBrush) and fg.style() != Qt.BrushStyle.NoBrush:
+            return fg
+        if isinstance(fg, QColor) and fg.isValid():
+            return QBrush(fg)
+        return None
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        is_selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+
+        # Controlamos seleção e removemos foco pontilhado para evitar bordas/quinas
+        # quebradas e preservar cores semânticas (New/Learning/Review/Total/0).
+        opt.state &= ~QStyle.StateFlag.State_HasFocus
+        opt.state &= ~QStyle.StateFlag.State_Selected
+        opt.state &= ~QStyle.StateFlag.State_MouseOver
+
+        model = index.model()
+        row_count = model.rowCount() if model is not None else 0
+        col_count = model.columnCount() if model is not None else 0
+        is_last_row = row_count > 0 and index.row() == row_count - 1
+        is_first_col = index.column() == 0
+        is_last_col = col_count > 0 and index.column() == col_count - 1
+
+        fg_brush = self._effective_foreground(index)
+        if fg_brush is not None:
+            opt.palette.setBrush(QPalette.ColorRole.Text, fg_brush)
+            opt.palette.setBrush(QPalette.ColorRole.HighlightedText, fg_brush)
+        elif is_selected:
+            opt.palette.setBrush(
+                QPalette.ColorRole.Text,
+                opt.palette.brush(QPalette.ColorRole.HighlightedText),
+            )
+
+        if is_selected:
+            painter.save()
+            rect = QRectF(opt.rect)
+            if is_last_row and (is_first_col or is_last_col):
+                r = min(self._corner_radius, rect.height() / 2.0, rect.width() / 2.0)
+                path = QPainterPath()
+                x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
+                path.moveTo(x, y)
+                path.lineTo(x + w, y)
+                if is_last_col:
+                    path.lineTo(x + w, y + h - r)
+                    path.quadTo(x + w, y + h, x + w - r, y + h)
+                else:
+                    path.lineTo(x + w, y + h)
+                if is_first_col:
+                    path.lineTo(x + r, y + h)
+                    path.quadTo(x, y + h, x, y + h - r)
+                else:
+                    path.lineTo(x, y + h)
+                path.closeSubpath()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                painter.fillPath(path, self._selected_bg)
+            else:
+                painter.fillRect(opt.rect, self._selected_bg)
+            painter.restore()
+
+        super().paint(painter, opt, index)
+
+        # Divisor horizontal de 1px apenas entre linhas (nunca na última linha)
+        if not is_last_row:
+            painter.save()
+            painter.setPen(QPen(self._divider_color, 1))
+            y_line = opt.rect.bottom()
+            painter.drawLine(opt.rect.left(), y_line, opt.rect.right(), y_line)
+            painter.restore()
 
 
 def summarize_one_line(text: str, max_chars: int = 80) -> str:
@@ -141,6 +243,10 @@ class CardBrowserWidget(QWidget):
 
         self.cards_table = QTableWidget(0, 6, self.table_card)
         self.cards_table.setObjectName("FlashcardsDeckTable")
+        self.cards_table.setFrameShape(QFrame.Shape.NoFrame)
+        self.cards_table.viewport().setAutoFillBackground(False)
+        self._table_delegate = DeckTableItemDelegate(self.cards_table)
+        self.cards_table.setItemDelegate(self._table_delegate)
         self.cards_table.setHorizontalHeaderLabels(
             ["Frente", "Verso", "Baralho", "Tags", "Próxima revisão", "Ações"]
         )
@@ -154,6 +260,7 @@ class CardBrowserWidget(QWidget):
         self.cards_table.installEventFilter(self)
 
         header = self.cards_table.horizontalHeader()
+        header.setFixedHeight(36)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
@@ -189,8 +296,11 @@ class CardBrowserWidget(QWidget):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self._table_delegate.set_theme(p)
         self.back_btn.setIcon(icons.icon("chevron_left", p.muted))
-        self.new_card_btn.setIcon(icons.icon("plus", p.input_bg))
+        self.new_card_btn.setIcon(
+            icons.icon("plus", p.text_strong if p.name == BLUE else p.input_bg)
+        )
         self._reload_cards()
 
     def open_for_deck(self, deck_id: int | None = None, *, clear_search: bool = True) -> None:
@@ -360,6 +470,7 @@ class CardBrowserWidget(QWidget):
             act_layout.addWidget(reset_btn)
             act_layout.addWidget(del_btn)
             act_layout.addStretch(1)
+            self.cards_table.setItem(row_idx, 5, QTableWidgetItem(""))
             self.cards_table.setCellWidget(row_idx, 5, actions_w)
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:

@@ -1569,6 +1569,125 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         self.assertLessEqual(widget.deck_card.height(), widget.height())
         self.assertGreater(widget.deck_card.height(), 400)
 
+    def test_deck_table_clean_borders_and_selected_semantic_colors(self) -> None:
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtWidgets import QFrame, QStyle, QStyleOptionViewItem
+
+        from mdnotes import theme
+        from mdnotes.flashcards import FlashcardsWidget
+
+        widget = self._track(FlashcardsWidget(workspace=self.ws1))
+        now = datetime(2026, 12, 29, 12, 0, 0, tzinfo=timezone.utc)
+        widget._study_now = now
+
+        # Cria 2 baralhos; o último ("Sistema Operacional") tem 1 card em Review
+        d_first = widget.store.create_deck("Estatuto da UFMS", now=now)
+        c1 = widget.store.create_card(d_first.id, "Q1", "A1", now=now - timedelta(days=5))
+        widget.store.review_card(c1.id, Rating.EASY, now=now - timedelta(days=5))
+
+        d_last = widget.store.create_deck("Sistema Operacional", now=now)
+        c2 = widget.store.create_card(d_last.id, "Q2", "A2", now=now - timedelta(days=5))
+        widget.store.review_card(c2.id, Rating.EASY, now=now - timedelta(days=5))
+
+        self.assertEqual(widget.deck_table.frameShape(), QFrame.Shape.NoFrame)
+
+        expected_review_by_theme = {
+            theme.LIGHT: "#15803d",
+            theme.DARK: "#4ade80",
+            theme.BLUE: "#76c7a3",
+        }
+
+        for theme_name, expected_rev_hex in expected_review_by_theme.items():
+            pal = theme.palette(theme_name)
+            qss = theme.stylesheet(pal)
+            # Itens internos sem borda/border-radius próprio (evita bordas duplas/cantos picotados)
+            self.assertIn(
+                "QTableWidget#FlashcardsDeckTable::item {\n    padding: 6px 10px;\n"
+                "    border: none;\n    border-radius: 0px;\n}",
+                qss,
+            )
+            self.assertIn(
+                "QTableWidget#FlashcardsDeckTable QHeaderView::section:first {\n"
+                "    border-top-left-radius: 7px;\n}",
+                qss,
+            )
+            self.assertIn(
+                "QTableWidget#FlashcardsDeckTable QHeaderView::section:last {\n"
+                "    border-top-right-radius: 7px;\n}",
+                qss,
+            )
+
+            widget.apply_theme(pal)
+            widget.deck_table.selectRow(1)  # Seleciona a última linha ("Sistema Operacional")
+            self._app.processEvents()
+
+            # Coluna 5 tem item de fundo para o delegate pintar divisor e seleção na linha inteira
+            self.assertIsNotNone(widget.deck_table.item(0, 5))
+            self.assertIsNotNone(widget.deck_table.item(1, 5))
+
+            delegate = widget.deck_table.itemDelegate()
+            model = widget.deck_table.model()
+
+            # 1) Linha 0 (não última) desenha o divisor 1px na borda inferior
+            img_row0 = QImage(92, 46, QImage.Format.Format_ARGB32)
+            img_row0.fill(QColor(pal.input_bg))
+            p0 = QPainter(img_row0)
+            opt0 = QStyleOptionViewItem()
+            opt0.rect = QRect(0, 0, 92, 46)
+            opt0.widget = widget.deck_table
+            delegate.paint(p0, opt0, model.index(0, 3))
+            p0.end()
+            self.assertEqual(
+                img_row0.pixelColor(46, 45).name().lower(),
+                QColor(pal.border).name().lower(),
+            )
+
+            # 2) Última linha (row 1) NÃO desenha divisor inferior (sem borda dupla com o QFrame)
+            img_row1 = QImage(92, 46, QImage.Format.Format_ARGB32)
+            img_row1.fill(QColor(pal.input_bg))
+            p1 = QPainter(img_row1)
+            opt1 = QStyleOptionViewItem()
+            opt1.rect = QRect(0, 0, 92, 46)
+            opt1.widget = widget.deck_table
+            delegate.paint(p1, opt1, model.index(1, 3))
+            p1.end()
+            self.assertEqual(
+                img_row1.pixelColor(46, 45).name().lower(),
+                QColor(pal.input_bg).name().lower(),
+            )
+
+            # 3) Com a última linha selecionada, a cor semântica de Review=1 (verde) é preservada
+            #    (não vira branco de selection-color)
+            img_sel = QImage(92, 46, QImage.Format.Format_ARGB32)
+            img_sel.fill(QColor(pal.input_bg))
+            ps = QPainter(img_sel)
+            opt_sel = QStyleOptionViewItem()
+            opt_sel.rect = QRect(0, 0, 92, 46)
+            opt_sel.widget = widget.deck_table
+            opt_sel.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Selected
+            delegate.paint(ps, opt_sel, model.index(1, 3))
+            ps.end()
+
+            target_rgb = QColor(expected_rev_hex)
+            found_semantic_pixel = False
+            for y in range(6, 40):
+                for x in range(25, 67):
+                    c = img_sel.pixelColor(x, y)
+                    if (
+                        abs(c.red() - target_rgb.red()) <= 35
+                        and abs(c.green() - target_rgb.green()) <= 35
+                        and abs(c.blue() - target_rgb.blue()) <= 35
+                    ):
+                        found_semantic_pixel = True
+                        break
+                if found_semantic_pixel:
+                    break
+            self.assertTrue(
+                found_semantic_pixel,
+                f"Expected semantic green ({expected_rev_hex}) preserved on selected last row in {theme_name}",
+            )
+
 
 class CardFormattingTests(unittest.TestCase):
     def test_detection_escaping_markdown_lists_code_and_cloze(self) -> None:

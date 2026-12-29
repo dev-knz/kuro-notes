@@ -1585,20 +1585,23 @@ QPushButton#FlashcardsStudyDueBtn:disabled {{
 QFrame#FlashcardsDeckCard {{
     background: {p.input_bg};
     border: 1px solid {p.border};
-    border-radius: 12px;
+    border-radius: 8px;
 }}
 QTableWidget#FlashcardsDeckTable {{
     background: transparent;
     color: {p.text};
     border: none;
-    gridline-color: {p.border};
+    border-radius: 0px;
+    outline: none;
+    gridline-color: transparent;
     font-size: 13px;
-    selection-background-color: {p.hover};
+    selection-background-color: {'rgba(116, 176, 234, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.06)' if is_dark else 'rgba(0, 0, 0, 0.04)')};
     selection-color: {p.text_strong};
 }}
 QTableWidget#FlashcardsDeckTable::item {{
     padding: 6px 10px;
-    border-bottom: 1px solid {p.border};
+    border: none;
+    border-radius: 0px;
 }}
 QHeaderView::section {{
     background: {p.sidebar_bg};
@@ -1608,6 +1611,27 @@ QHeaderView::section {{
     padding: 7px 10px;
     font-size: 11.5px;
     font-weight: 600;
+}}
+QTableWidget#FlashcardsDeckTable QHeaderView {{
+    background: transparent;
+    border: none;
+    border-radius: 0px;
+}}
+QTableWidget#FlashcardsDeckTable QHeaderView::section {{
+    background: {p.sidebar_bg};
+    color: {p.muted};
+    border: none;
+    border-bottom: 1px solid {p.border};
+    border-radius: 0px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+}}
+QTableWidget#FlashcardsDeckTable QHeaderView::section:first {{
+    border-top-left-radius: 7px;
+}}
+QTableWidget#FlashcardsDeckTable QHeaderView::section:last {{
+    border-top-right-radius: 7px;
 }}
 QFrame#FlashcardsStudyCard {{
     background: {p.input_bg};

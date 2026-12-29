@@ -38,7 +38,7 @@ from ..flashcard_scratchpad import (
     resolve_scratchpad_colors,
 )
 from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font
-from .browser import CardBrowserWidget
+from .browser import CardBrowserWidget, DeckTableItemDelegate
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
 from .scheduler import (
@@ -297,6 +297,10 @@ class FlashcardsWidget(QWidget):
 
         self.deck_table = QTableWidget(0, 6, self.deck_card)
         self.deck_table.setObjectName("FlashcardsDeckTable")
+        self.deck_table.setFrameShape(QFrame.Shape.NoFrame)
+        self.deck_table.viewport().setAutoFillBackground(False)
+        self._deck_table_delegate = DeckTableItemDelegate(self.deck_table)
+        self.deck_table.setItemDelegate(self._deck_table_delegate)
         self.deck_table.setHorizontalHeaderLabels(
             [
                 i18n.tr("flashcards.col.deck"),
@@ -319,6 +323,7 @@ class FlashcardsWidget(QWidget):
         self.deck_table.installEventFilter(self)
 
         header = self.deck_table.horizontalHeader()
+        header.setFixedHeight(36)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in (1, 2, 3, 4):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
@@ -1093,6 +1098,7 @@ class FlashcardsWidget(QWidget):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        self._deck_table_delegate.set_theme(p)
         self.stats_btn.setIcon(icons.icon("bar_chart", p.muted))
         self.import_btn.setIcon(icons.icon("upload", p.muted))
         self.export_btn.setIcon(icons.icon("download", p.muted))
@@ -1291,8 +1297,8 @@ class FlashcardsWidget(QWidget):
 
         self.empty_decks_label.hide()
         self.deck_table.show()
-        header_h = max(self.deck_table.horizontalHeader().sizeHint().height(), 38)
-        self.deck_card.setMaximumHeight(header_h + len(self._decks) * 46 + 4)
+        header_h = self.deck_table.horizontalHeader().height() or 36
+        self.deck_card.setMaximumHeight(header_h + len(self._decks) * 46 + 2)
 
         is_blue = self._palette is not None and self._palette.name == BLUE
         is_dark = self._palette is not None and self._palette.name == DARK
@@ -1391,6 +1397,7 @@ class FlashcardsWidget(QWidget):
             act_layout.addWidget(export_row_btn)
             act_layout.addWidget(rename_btn)
             act_layout.addWidget(del_btn)
+            self.deck_table.setItem(row_idx, 5, QTableWidgetItem(""))
             self.deck_table.setCellWidget(row_idx, 5, actions_widget)
 
     def _on_deck_row_double_clicked(self, row: int, _col: int) -> None:
