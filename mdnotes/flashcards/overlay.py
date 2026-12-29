@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import i18n, icons
-from ..theme import DARK, Palette, create_mono_font, create_ui_font
+from ..theme import BLUE, Palette, create_mono_font, create_ui_font, is_dark_theme
 from .formatting import has_card_formatting, render_card_html, strip_card_formatting
 from .scheduler import DEFAULT_EASE_FACTOR
 from .store import (
@@ -1108,8 +1108,10 @@ class FlashcardModalOverlay(QWidget):
         self.back_add_image_btn.setIcon(icons.icon("image_plus", p.muted))
         self.front_remove_image_btn.setIcon(icons.icon("trash", p.muted))
         self.back_remove_image_btn.setIcon(icons.icon("trash", p.muted))
-        self.stats_train_difficult_btn.setIcon(icons.icon("play", p.input_bg))
-        self.stats_mastery_bar.set_dark(p.name == DARK)
+        self.stats_train_difficult_btn.setIcon(
+            icons.icon("play", p.text_strong if p.name == BLUE else p.input_bg)
+        )
+        self.stats_mastery_bar.set_dark(is_dark_theme(p))
         if self._preview_mode:
             self._refresh_card_preview()
         if (
@@ -1826,12 +1828,13 @@ class FlashcardModalOverlay(QWidget):
         self._open_page(self._PAGE_IMPORT, "Importar baralho", self.import_deck_combo)
 
     def _render_statistics(self, stats: StudyStatistics) -> None:
-        is_dark = self._palette is not None and self._palette.name == DARK
-        col_new = "#60a5fa" if is_dark else "#2563eb"
-        col_learn = "#fbbf24" if is_dark else "#d97706"
-        col_cons = "#4ade80" if is_dark else "#16a34a"
-        col_difficult = "#fbbf24" if is_dark else "#b45309"
-        col_ok = "#4ade80" if is_dark else "#15803d"
+        is_blue = self._palette is not None and self._palette.name == BLUE
+        is_dark = self._palette is not None and is_dark_theme(self._palette)
+        col_new = "#7CC2FA" if is_blue else ("#60a5fa" if is_dark else "#2563eb")
+        col_learn = "#E0B96A" if is_blue else ("#fbbf24" if is_dark else "#d97706")
+        col_cons = "#76C7A3" if is_blue else ("#4ade80" if is_dark else "#16a34a")
+        col_difficult = "#E0B96A" if is_blue else ("#fbbf24" if is_dark else "#b45309")
+        col_ok = "#76C7A3" if is_blue else ("#4ade80" if is_dark else "#15803d")
         col_muted = self._palette.muted if self._palette else "#8f8e8a"
 
         # Bloco 1: Domínio geral + Retenção

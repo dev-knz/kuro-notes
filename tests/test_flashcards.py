@@ -1489,6 +1489,86 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             self.assertEqual(active_item.foreground().color().name().lower(), hex_color)
             self.assertEqual(zero_item.foreground().color().name().lower(), "#9aa3b2")
 
+        # Tema azul-ardósia (BLUE): Total claro, semânticos suaves e bom contraste WCAG sobre #243B5C
+        def _rel_luminance(hex_rgb: str) -> float:
+            h = hex_rgb.lstrip("#")
+            chans = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+            lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in chans]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
+            l1, l2 = _rel_luminance(fg_hex), _rel_luminance(bg_hex)
+            hi, lo = max(l1, l2), min(l1, l2)
+            return (hi + 0.05) / (lo + 0.05)
+
+        blue_palette = theme.palette(theme.BLUE)
+        widget.apply_theme(blue_palette)
+        widget.resize(1440, 900)
+        widget.show()
+        self._app.processEvents()
+
+        blue_expected = {
+            1: "#7cc2fa",
+            2: "#e0b96a",
+            3: "#76c7a3",
+            4: "#eaf1fa",
+        }
+        row_bg = blue_palette.input_bg  # #243B5C
+        for col, hex_color in blue_expected.items():
+            active_item = widget.deck_table.item(0, col)
+            zero_item = widget.deck_table.item(1, col)
+            assert active_item is not None and zero_item is not None
+            fg_hex = active_item.foreground().color().name().lower()
+            zero_hex = zero_item.foreground().color().name().lower()
+            self.assertEqual(fg_hex, hex_color)
+            self.assertEqual(zero_hex, "#7e99ba")
+            self.assertGreaterEqual(
+                _contrast_ratio(fg_hex, row_bg),
+                4.5,
+                f"Low contrast for column {col} ({fg_hex} on {row_bg})",
+            )
+            self.assertGreaterEqual(
+                _contrast_ratio(zero_hex, row_bg),
+                3.0,
+                f"Low contrast for zero counter ({zero_hex} on {row_bg})",
+            )
+
+        # QSS do tema azul não usa branco chapado nem grafite-carvão nos botões dos Flashcards
+        blue_qss = theme.stylesheet(blue_palette)
+        self.assertIn(
+            "QPushButton#FlashcardsPrimaryBtn {\n    background-color: #365785;", blue_qss
+        )
+        self.assertIn(
+            "QPushButton#FlashcardsStudyDueBtn {\n    background-color: #467BB5;", blue_qss
+        )
+        self.assertIn(
+            "QTableWidget QPushButton#FlashcardsStudyRowBtn {\n    background-color: #467BB5;",
+            blue_qss,
+        )
+        self.assertIn(
+            "QTableWidget QPushButton#FlashcardsStudyRowBtn:disabled {\n    background-color: #203452;",
+            blue_qss,
+        )
+        self.assertNotIn(
+            "QTableWidget QPushButton#FlashcardsStudyRowBtn {\n    background-color: #e6e9ef;",
+            blue_qss,
+        )
+        self.assertNotIn(
+            "QTableWidget QPushButton#FlashcardsStudyRowBtn:disabled {\n    background-color: #262a33;",
+            blue_qss,
+        )
+
+        # Moldura da tabela abraça as 2 linhas sem esticar um bloco vazio gigante até o fim da janela
+        self.assertLess(widget.deck_card.height(), 260)
+
+        # Com muitos baralhos, a moldura limita-se à altura útil da janela (com scroll na tabela)
+        for idx in range(25):
+            widget.store.create_deck(f"Extra {idx:02d}", now=now)
+        widget.refresh()
+        self._app.processEvents()
+        self.assertLessEqual(widget.deck_card.height(), widget.height())
+        self.assertGreater(widget.deck_card.height(), 400)
+
 
 class CardFormattingTests(unittest.TestCase):
     def test_detection_escaping_markdown_lists_code_and_cloze(self) -> None:

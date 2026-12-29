@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpacerItem,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -36,7 +37,7 @@ from ..flashcard_scratchpad import (
     FlashcardScratchpad,
     resolve_scratchpad_colors,
 )
-from ..theme import DARK, LIGHT, PALETTES, Palette, create_mono_font
+from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font
 from .browser import CardBrowserWidget
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
@@ -345,6 +346,9 @@ class FlashcardsWidget(QWidget):
         card_layout.addWidget(self.deck_table, 1)
         card_layout.addWidget(self.empty_decks_label, 1)
         layout.addWidget(self.deck_card, 1)
+        layout.addSpacerItem(
+            QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
+        )
 
         return page
 
@@ -1094,7 +1098,9 @@ class FlashcardsWidget(QWidget):
         self.export_btn.setIcon(icons.icon("download", p.muted))
         self.browse_cards_btn.setIcon(icons.icon("toc", p.muted))
         self.new_deck_btn.setIcon(icons.icon("plus", p.muted))
-        self.new_card_btn.setIcon(icons.icon("plus", p.input_bg))
+        self.new_card_btn.setIcon(
+            icons.icon("plus", p.text_strong if p.name == BLUE else p.input_bg)
+        )
         self.back_btn.setIcon(icons.icon("chevron_left", p.muted))
         self.expanded_back_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
         self.edit_card_btn.setIcon(icons.icon("pencil", p.muted))
@@ -1258,11 +1264,12 @@ class FlashcardsWidget(QWidget):
             if enabled
             else i18n.tr("flashcards.study_due_empty_tooltip")
         )
+        is_blue = self._palette is not None and self._palette.name == BLUE
         is_dark = self._palette is not None and self._palette.name == DARK
         if enabled:
-            icon_color = "#93c5fd" if is_dark else "#1d4ed8"
+            icon_color = "#F7FAFF" if is_blue else ("#93c5fd" if is_dark else "#1d4ed8")
         else:
-            icon_color = "#7f8899" if is_dark else "#85837c"
+            icon_color = "#738EAE" if is_blue else ("#7f8899" if is_dark else "#85837c")
         self.study_due_btn.setIcon(icons.icon("play", icon_color))
 
     def _populate_deck_table(self) -> None:
@@ -1279,17 +1286,21 @@ class FlashcardsWidget(QWidget):
         if not self._decks:
             self.deck_table.hide()
             self.empty_decks_label.show()
+            self.deck_card.setMaximumHeight(220)
             return
 
         self.empty_decks_label.hide()
         self.deck_table.show()
+        header_h = max(self.deck_table.horizontalHeader().sizeHint().height(), 38)
+        self.deck_card.setMaximumHeight(header_h + len(self._decks) * 46 + 4)
 
+        is_blue = self._palette is not None and self._palette.name == BLUE
         is_dark = self._palette is not None and self._palette.name == DARK
-        col_new = QColor("#60a5fa" if is_dark else "#1d4ed8")
-        col_learn = QColor("#fbbf24" if is_dark else "#b45309")
-        col_rev = QColor("#4ade80" if is_dark else "#15803d")
-        col_total = QColor("#e6e9ef" if is_dark else "#18181b")
-        col_zero = QColor("#9aa3b2" if is_dark else "#71717a")
+        col_new = QColor("#7CC2FA" if is_blue else ("#60a5fa" if is_dark else "#1d4ed8"))
+        col_learn = QColor("#E0B96A" if is_blue else ("#fbbf24" if is_dark else "#b45309"))
+        col_rev = QColor("#76C7A3" if is_blue else ("#4ade80" if is_dark else "#15803d"))
+        col_total = QColor("#EAF1FA" if is_blue else ("#e6e9ef" if is_dark else "#18181b"))
+        col_zero = QColor("#7E99BA" if is_blue else ("#9aa3b2" if is_dark else "#71717a"))
         col_muted = QColor(self._palette.muted if self._palette else "#85837c")
 
         font_active = create_mono_font(pixel_size=14, weight=QFont.Weight.DemiBold)

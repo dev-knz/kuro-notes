@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import icons
-from ..theme import DARK, Palette, create_mono_font
+from ..theme import BLUE, DARK, Palette, create_mono_font
 from .formatting import strip_card_formatting
 from .overlay import FlashcardModalOverlay
 from .scheduler import (
@@ -263,10 +263,11 @@ class CardBrowserWidget(QWidget):
         self.empty_label.hide()
         self.cards_table.show()
 
+        is_blue = self._palette is not None and self._palette.name == BLUE
         is_dark = self._palette is not None and self._palette.name == DARK
-        col_new = QColor("#6fa0d1" if is_dark else "#3f6f9f")
-        col_learn = QColor("#d99a4e" if is_dark else "#c07a2c")
-        col_rev = QColor("#63ab8f" if is_dark else "#3f846b")
+        col_new = QColor("#7CC2FA" if is_blue else ("#6fa0d1" if is_dark else "#3f6f9f"))
+        col_learn = QColor("#E0B96A" if is_blue else ("#d99a4e" if is_dark else "#c07a2c"))
+        col_rev = QColor("#76C7A3" if is_blue else ("#63ab8f" if is_dark else "#3f846b"))
         col_muted = QColor(self._palette.muted if self._palette else "#8f8e8a")
         mono_font = create_mono_font(pixel_size=11)
 

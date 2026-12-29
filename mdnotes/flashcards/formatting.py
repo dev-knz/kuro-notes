@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import re
 
-from ..theme import DARK, MONO_FONT, Palette
+from ..theme import MONO_FONT, Palette, is_dark_theme
 
 _FENCE_OPEN_RE = re.compile(r"^```[ \t]*([A-Za-z0-9_+-]*)[ \t]*$")
 _FENCE_CLOSE_RE = re.compile(r"^```[ \t]*$")
@@ -93,7 +93,7 @@ def strip_card_formatting(text: str) -> str:
 
 
 def _theme_tokens(palette: Palette | None) -> dict[str, str]:
-    is_dark = palette is not None and palette.name == DARK
+    is_dark = palette is not None and is_dark_theme(palette)
     return {
         "code_bg": palette.sidebar_bg if palette is not None else "#f2f1ee",
         "code_fg": palette.text_strong if palette is not None else "#2a2925",

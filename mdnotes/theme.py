@@ -1532,22 +1532,22 @@ QLabel#FlashcardsSubtitle {{
     background: transparent;
 }}
 QPushButton#FlashcardsPrimaryBtn {{
-    background-color: {'#e6e9ef' if is_dark else '#1f2328'};
-    color: {'#181a1f' if is_dark else '#ffffff'};
-    border: 1px solid {'#e6e9ef' if is_dark else '#1f2328'};
+    background-color: {'#365785' if is_blue else ('#e6e9ef' if is_dark else '#1f2328')};
+    color: {'#F7FAFF' if is_blue else ('#181a1f' if is_dark else '#ffffff')};
+    border: 1px solid {'#527BB3' if is_blue else ('#e6e9ef' if is_dark else '#1f2328')};
     border-radius: 7px;
     padding: 5px 14px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsPrimaryBtn:hover {{
-    background-color: {'#ffffff' if is_dark else '#32383f'};
-    border-color: {'#ffffff' if is_dark else '#32383f'};
+    background-color: {'#41679B' if is_blue else ('#ffffff' if is_dark else '#32383f')};
+    border-color: {'#6B97D1' if is_blue else ('#ffffff' if is_dark else '#32383f')};
 }}
 QPushButton#FlashcardsPrimaryBtn:disabled {{
-    background-color: {'#262a33' if is_dark else '#eae8e1'};
-    color: {'#9aa3b2' if is_dark else '#6e6d69'};
-    border-color: {'#2e3340' if is_dark else '#d9d6cc'};
+    background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#eae8e1')};
+    color: {'#738EAE' if is_blue else ('#9aa3b2' if is_dark else '#6e6d69')};
+    border-color: {'#314D74' if is_blue else ('#2e3340' if is_dark else '#d9d6cc')};
 }}
 QPushButton#FlashcardsSecondaryBtn {{
     background: {p.input_bg};
@@ -1564,23 +1564,23 @@ QPushButton#FlashcardsSecondaryBtn:hover {{
     border-color: {p.accent};
 }}
 QPushButton#FlashcardsStudyDueBtn {{
-    background-color: {'rgba(96, 165, 250, 0.16)' if is_dark else '#eff6ff'};
-    color: {'#93c5fd' if is_dark else '#1d4ed8'};
-    border: 1px solid {'rgba(96, 165, 250, 0.42)' if is_dark else '#bfdbfe'};
+    background-color: {'#467BB5' if is_blue else ('rgba(96, 165, 250, 0.16)' if is_dark else '#eff6ff')};
+    color: {'#F7FAFF' if is_blue else ('#93c5fd' if is_dark else '#1d4ed8')};
+    border: 1px solid {'#5D94CE' if is_blue else ('rgba(96, 165, 250, 0.42)' if is_dark else '#bfdbfe')};
     border-radius: 7px;
     padding: 5px 13px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsStudyDueBtn:hover {{
-    background-color: {'rgba(96, 165, 250, 0.25)' if is_dark else '#dbeafe'};
-    color: {'#dbeafe' if is_dark else '#1e40af'};
-    border-color: {'rgba(147, 197, 253, 0.65)' if is_dark else '#93c5fd'};
+    background-color: {'#5289C4' if is_blue else ('rgba(96, 165, 250, 0.25)' if is_dark else '#dbeafe')};
+    color: {'#FFFFFF' if is_blue else ('#dbeafe' if is_dark else '#1e40af')};
+    border-color: {'#74B0EA' if is_blue else ('rgba(147, 197, 253, 0.65)' if is_dark else '#93c5fd')};
 }}
 QPushButton#FlashcardsStudyDueBtn:disabled {{
-    background-color: {'#262a33' if is_dark else '#f1efe9'};
-    color: {'#7f8899' if is_dark else '#85837c'};
-    border-color: {'#2e3340' if is_dark else '#e2e0d8'};
+    background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#f1efe9')};
+    color: {'#738EAE' if is_blue else ('#7f8899' if is_dark else '#85837c')};
+    border-color: {'#314D74' if is_blue else ('#2e3340' if is_dark else '#e2e0d8')};
 }}
 QFrame#FlashcardsDeckCard {{
     background: {p.input_bg};
@@ -1744,30 +1744,30 @@ QLabel#FlashcardsTagBadge {{
     font-size: 11px;
 }}
 QLabel#FlashcardsDeckBadge {{
-    color: {'#93c5fd' if is_dark else '#1d4ed8'};
-    background: {'rgba(96, 165, 250, 0.14)' if is_dark else '#eff6ff'};
-    border: 1px solid {'rgba(96, 165, 250, 0.36)' if is_dark else '#bfdbfe'};
+    color: {'#A8D4FA' if is_blue else ('#93c5fd' if is_dark else '#1d4ed8')};
+    background: {'rgba(116, 176, 234, 0.16)' if is_blue else ('rgba(96, 165, 250, 0.14)' if is_dark else '#eff6ff')};
+    border: 1px solid {'rgba(116, 176, 234, 0.34)' if is_blue else ('rgba(96, 165, 250, 0.36)' if is_dark else '#bfdbfe')};
     border-radius: 6px;
     padding: 2px 9px;
     font-size: 11px;
     font-weight: 600;
 }}
 QLabel#FlashcardsCountNew {{
-    color: {'#60a5fa' if is_dark else '#1d4ed8'};
+    color: {'#7CC2FA' if is_blue else ('#60a5fa' if is_dark else '#1d4ed8')};
     font-family: {MONO_FONT};
     font-size: 13px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#FlashcardsCountLearn {{
-    color: {'#fbbf24' if is_dark else '#b45309'};
+    color: {'#E0B96A' if is_blue else ('#fbbf24' if is_dark else '#b45309')};
     font-family: {MONO_FONT};
     font-size: 13px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#FlashcardsCountReview {{
-    color: {'#4ade80' if is_dark else '#15803d'};
+    color: {'#76C7A3' if is_blue else ('#4ade80' if is_dark else '#15803d')};
     font-family: {MONO_FONT};
     font-size: 13px;
     font-weight: 600;
@@ -1788,23 +1788,23 @@ QPushButton#FlashcardsRateEasy {{
 }}
 QPushButton#FlashcardsRateAgain:hover {{
     background: {p.hover};
-    border-color: {'#e07a6a' if is_dark else '#c45544'};
-    color: {'#e07a6a' if is_dark else '#c45544'};
+    border-color: {'#E08A7B' if is_blue else ('#e07a6a' if is_dark else '#c45544')};
+    color: {'#E08A7B' if is_blue else ('#e07a6a' if is_dark else '#c45544')};
 }}
 QPushButton#FlashcardsRateHard:hover {{
     background: {p.hover};
-    border-color: {'#d99a4e' if is_dark else '#c07a2c'};
-    color: {'#d99a4e' if is_dark else '#c07a2c'};
+    border-color: {'#E0B96A' if is_blue else ('#d99a4e' if is_dark else '#c07a2c')};
+    color: {'#E0B96A' if is_blue else ('#d99a4e' if is_dark else '#c07a2c')};
 }}
 QPushButton#FlashcardsRateGood:hover {{
     background: {p.hover};
-    border-color: {'#63ab8f' if is_dark else '#3f846b'};
-    color: {'#63ab8f' if is_dark else '#3f846b'};
+    border-color: {'#76C7A3' if is_blue else ('#63ab8f' if is_dark else '#3f846b')};
+    color: {'#76C7A3' if is_blue else ('#63ab8f' if is_dark else '#3f846b')};
 }}
 QPushButton#FlashcardsRateEasy:hover {{
     background: {p.hover};
-    border-color: {'#6fa0d1' if is_dark else '#3f6f9f'};
-    color: {'#6fa0d1' if is_dark else '#3f6f9f'};
+    border-color: {'#7CC2FA' if is_blue else ('#6fa0d1' if is_dark else '#3f6f9f')};
+    color: {'#7CC2FA' if is_blue else ('#6fa0d1' if is_dark else '#3f6f9f')};
 }}
 QPlainTextEdit#FlashcardsEditorField {{
     background: {p.input_bg};
@@ -1818,22 +1818,22 @@ QPlainTextEdit#FlashcardsEditorField:focus {{
     border-color: {p.accent};
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn {{
-    background-color: {'#e6e9ef' if is_dark else '#1f2328'};
-    color: {'#181a1f' if is_dark else '#ffffff'};
-    border: 1px solid {'#e6e9ef' if is_dark else '#1f2328'};
+    background-color: {'#467BB5' if is_blue else ('#e6e9ef' if is_dark else '#1f2328')};
+    color: {'#F7FAFF' if is_blue else ('#181a1f' if is_dark else '#ffffff')};
+    border: 1px solid {'#5D94CE' if is_blue else ('#e6e9ef' if is_dark else '#1f2328')};
     border-radius: 6px;
     padding: 0px 12px;
     font-size: 12px;
     font-weight: 600;
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn:hover {{
-    background-color: {'#ffffff' if is_dark else '#32383f'};
-    border-color: {'#ffffff' if is_dark else '#32383f'};
+    background-color: {'#5289C4' if is_blue else ('#ffffff' if is_dark else '#32383f')};
+    border-color: {'#74B0EA' if is_blue else ('#ffffff' if is_dark else '#32383f')};
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn:disabled {{
-    background-color: {'#262a33' if is_dark else '#eae8e1'};
-    color: {'#9aa3b2' if is_dark else '#6e6d69'};
-    border-color: {'#2e3340' if is_dark else '#d9d6cc'};
+    background-color: {'#203452' if is_blue else ('#262a33' if is_dark else '#eae8e1')};
+    color: {'#738EAE' if is_blue else ('#9aa3b2' if is_dark else '#6e6d69')};
+    border-color: {'#324E76' if is_blue else ('#2e3340' if is_dark else '#d9d6cc')};
 }}
 QFrame#FlashcardsModalPanel {{
     background: {p.input_bg};
