@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 
 from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QKeyEvent, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetrics,
+    QKeyEvent,
+    QPainter,
+    QPainterPath,
+    QPalette,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -26,7 +37,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import icons
-from ..theme import BLUE, DARK, Palette, create_mono_font
+from ..stats_widgets import StatsPalette, stats_colors
+from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 from .formatting import strip_card_formatting
 from .overlay import FlashcardModalOverlay
 from .scheduler import (
@@ -39,26 +51,64 @@ from .scheduler import (
 )
 from .store import Card, FlashcardStore, FlashcardStoreError
 
+DECK_META_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+
+@dataclass(frozen=True)
+class DeckRowMeta:
+    """Metadados editoriais da linha de baralho (subtítulo e segmentos da microbarra)."""
+
+    subtitle: str
+    total_cards: int = 0
+    mastered_count: int = 0
+    review_count: int = 0
+    learning_count: int = 0
+    has_history: bool = False
+
 
 class DeckTableItemDelegate(QStyledItemDelegate):
-    """Pinta linhas da tabela de Flashcards sem bordas duplas nem perda de cor semântica."""
+    """Pinta linhas da tabela de Flashcards sem bordas verticais, com microbarra de domínio."""
+
+    MICROBAR_HEIGHT = 3.0
+    MICROBAR_MAX_WIDTH = 156.0
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._palette: Palette = PALETTES[LIGHT]
+        self._stats_colors: StatsPalette = stats_colors(self._palette)
         self._divider_color = QColor("#e2e0da")
         self._selected_bg = QColor(0, 0, 0, 11)
-        self._corner_radius = 7.0
+        self._hover_bg = QColor(0, 0, 0, 6)
+        self._hovered_row: int = -1
+        self._corner_radius = 0.0
+
+    @property
+    def divider_color(self) -> QColor:
+        return self._divider_color
+
+    def set_hovered_row(self, row: int) -> None:
+        if row == self._hovered_row:
+            return
+        self._hovered_row = row
+        parent = self.parent()
+        if isinstance(parent, QAbstractItemView):
+            parent.viewport().update()
 
     def set_theme(self, palette: Palette) -> None:
+        self._palette = palette
+        self._stats_colors = stats_colors(palette)
         is_blue = palette.name == BLUE
-        is_dark = palette.name == DARK
+        is_dark = is_dark_theme(palette)
         self._divider_color = QColor(palette.border)
         if is_blue:
-            self._selected_bg = QColor(116, 176, 234, 34)
+            self._selected_bg = QColor(116, 176, 234, 28)
+            self._hover_bg = QColor(190, 216, 248, 16)
         elif is_dark:
-            self._selected_bg = QColor(255, 255, 255, 16)
+            self._selected_bg = QColor(255, 255, 255, 14)
+            self._hover_bg = QColor(255, 255, 255, 8)
         else:
-            self._selected_bg = QColor(0, 0, 0, 11)
+            self._selected_bg = QColor(38, 62, 86, 12)
+            self._hover_bg = QColor(38, 62, 86, 7)
 
     @staticmethod
     def _effective_foreground(index: QModelIndex) -> QBrush | None:
@@ -69,6 +119,95 @@ class DeckTableItemDelegate(QStyledItemDelegate):
             return QBrush(fg)
         return None
 
+    def _paint_deck_cell(
+        self,
+        painter: QPainter,
+        rect: QRectF,
+        title: str,
+        meta: DeckRowMeta,
+    ) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        left_pad = 4.0
+        right_pad = 14.0
+        avail_w = max(40.0, rect.width() - left_pad - right_pad)
+        x = rect.left() + left_pad
+
+        # 1) Nome do baralho (Inter Medium ~14.5px)
+        name_font = create_ui_font()
+        name_font.setPixelSize(14)
+        name_font.setWeight(QFont.Weight.Medium)
+        name_fm = QFontMetrics(name_font)
+        elided_name = name_fm.elidedText(title, Qt.TextElideMode.ElideRight, int(avail_w))
+
+        # 2) Subtítulo compacto abaixo
+        sub_font = create_ui_font()
+        sub_font.setPixelSize(11)
+        sub_font.setWeight(QFont.Weight.Normal)
+        sub_fm = QFontMetrics(sub_font)
+        elided_sub = sub_fm.elidedText(meta.subtitle, Qt.TextElideMode.ElideRight, int(avail_w))
+
+        block_h = 19.0 + 15.0 + 5.0 + self.MICROBAR_HEIGHT
+        top_y = rect.top() + max(6.0, (rect.height() - block_h) * 0.5)
+
+        painter.setFont(name_font)
+        painter.setPen(QColor(self._palette.text_strong))
+        painter.drawText(
+            QRectF(x, top_y, avail_w, 19.0),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_name,
+        )
+
+        sub_y = top_y + 19.0
+        painter.setFont(sub_font)
+        painter.setPen(QColor(self._palette.muted))
+        painter.drawText(
+            QRectF(x, sub_y, avail_w, 15.0),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            elided_sub,
+        )
+
+        # 3) Microbarra horizontal de progresso (3px, cantos arredondados)
+        bar_y = sub_y + 15.0 + 5.0
+        bar_w = min(self.MICROBAR_MAX_WIDTH, avail_w)
+        bar_h = self.MICROBAR_HEIGHT
+        radius = bar_h * 0.5
+        track_rect = QRectF(x, bar_y, bar_w, bar_h)
+
+        track_path = QPainterPath()
+        track_path.addRoundedRect(track_rect, radius, radius)
+
+        c = self._stats_colors
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(c.bar_track)
+        painter.drawPath(track_path)
+
+        # Baralho sem cards ou sem progresso/histórico exibe apenas a trilha neutra vazia
+        has_progress = (
+            meta.total_cards > 0
+            and (meta.mastered_count > 0 or meta.review_count > 0 or meta.learning_count > 0)
+        )
+        if has_progress:
+            painter.save()
+            painter.setClipPath(track_path)
+            segments = (
+                (meta.mastered_count, c.mastered_fill),
+                (meta.review_count, c.review_fill),
+                (meta.learning_count, c.learning_fill),
+            )
+            sx = x
+            for count, seg_color in segments:
+                if count <= 0:
+                    continue
+                seg_w = bar_w * (count / meta.total_cards)
+                painter.setBrush(seg_color)
+                painter.drawRect(QRectF(sx, bar_y, seg_w + 0.5, bar_h))
+                sx += seg_w
+            painter.restore()
+
+        painter.restore()
+
     def paint(
         self,
         painter: QPainter,
@@ -78,8 +217,9 @@ class DeckTableItemDelegate(QStyledItemDelegate):
         opt = QStyleOptionViewItem(option)
         self.initStyleOption(opt, index)
         is_selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+        is_hovered = (index.row() == self._hovered_row) and not is_selected
 
-        # Controlamos seleção e removemos foco pontilhado para evitar bordas/quinas
+        # Controlamos seleção e hover e removemos foco pontilhado para evitar bordas
         # quebradas e preservar cores semânticas (New/Learning/Review/Total/0).
         opt.state &= ~QStyle.StateFlag.State_HasFocus
         opt.state &= ~QStyle.StateFlag.State_Selected
@@ -87,10 +227,7 @@ class DeckTableItemDelegate(QStyledItemDelegate):
 
         model = index.model()
         row_count = model.rowCount() if model is not None else 0
-        col_count = model.columnCount() if model is not None else 0
         is_last_row = row_count > 0 and index.row() == row_count - 1
-        is_first_col = index.column() == 0
-        is_last_col = col_count > 0 and index.column() == col_count - 1
 
         fg_brush = self._effective_foreground(index)
         if fg_brush is not None:
@@ -104,33 +241,21 @@ class DeckTableItemDelegate(QStyledItemDelegate):
 
         if is_selected:
             painter.save()
-            rect = QRectF(opt.rect)
-            if is_last_row and (is_first_col or is_last_col):
-                r = min(self._corner_radius, rect.height() / 2.0, rect.width() / 2.0)
-                path = QPainterPath()
-                x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
-                path.moveTo(x, y)
-                path.lineTo(x + w, y)
-                if is_last_col:
-                    path.lineTo(x + w, y + h - r)
-                    path.quadTo(x + w, y + h, x + w - r, y + h)
-                else:
-                    path.lineTo(x + w, y + h)
-                if is_first_col:
-                    path.lineTo(x + r, y + h)
-                    path.quadTo(x, y + h, x, y + h - r)
-                else:
-                    path.lineTo(x, y + h)
-                path.closeSubpath()
-                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-                painter.fillPath(path, self._selected_bg)
-            else:
-                painter.fillRect(opt.rect, self._selected_bg)
+            painter.fillRect(opt.rect, self._selected_bg)
+            painter.restore()
+        elif is_hovered:
+            painter.save()
+            painter.fillRect(opt.rect, self._hover_bg)
             painter.restore()
 
-        super().paint(painter, opt, index)
+        meta = index.data(DECK_META_ROLE) if index.column() == 0 else None
+        if isinstance(meta, DeckRowMeta):
+            title = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+            self._paint_deck_cell(painter, QRectF(opt.rect), title, meta)
+        else:
+            super().paint(painter, opt, index)
 
-        # Divisor horizontal de 1px apenas entre linhas (nunca na última linha)
+        # Divisor horizontal hairline de 1px apenas entre linhas (nunca na última linha)
         if not is_last_row:
             painter.save()
             painter.setPen(QPen(self._divider_color, 1))
