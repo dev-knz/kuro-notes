@@ -138,7 +138,7 @@ class DeckTableItemDelegate(QStyledItemDelegate):
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        left_pad = 4.0
+        left_pad = 0.0
         right_pad = 14.0
         avail_w = max(40.0, rect.width() - left_pad - right_pad)
         x = rect.left() + left_pad

@@ -1641,9 +1641,9 @@ QLabel#FlashcardsTitle {{
 QLabel#FlashcardsEditorialTitle {{
     font-family: {SERIF_FONT};
     color: {p.text_strong};
-    font-size: 28px;
+    font-size: 34px;
     font-weight: 400;
-    letter-spacing: -0.3px;
+    letter-spacing: -0.45px;
     background: transparent;
 }}
 QLabel#FlashcardsSubtitle {{
@@ -1823,7 +1823,7 @@ QTableWidget#FlashcardsDeckTable QHeaderView::section {{
     border: none;
     border-bottom: 1px solid {cal_hairline};
     border-radius: 0px;
-    padding: 6px 8px;
+    padding: 6px 0px;
     font-size: 11px;
     font-weight: 500;
 }}

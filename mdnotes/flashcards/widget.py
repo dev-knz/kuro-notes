@@ -78,8 +78,8 @@ _RATE_BTN_OBJECT_NAMES: dict[Rating, str] = {
 }
 
 
-def _create_editorial_heading_font(pixel_size: int = 28) -> QFont:
-    """Cria fonte serifada editorial vertical para o título da aba Flashcards."""
+def _create_editorial_heading_font(pixel_size: int = 34) -> QFont:
+    """Cria fonte serifada editorial vertical idêntica ao cabeçalho do Calendário."""
     from ..stats_widgets import resolve_editorial_serif_family
 
     font = QFont(resolve_editorial_serif_family())
@@ -87,6 +87,7 @@ def _create_editorial_heading_font(pixel_size: int = 28) -> QFont:
     font.setWeight(QFont.Weight.Normal)
     font.setItalic(False)
     font.setPixelSize(pixel_size)
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.45)
     font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     return font
@@ -280,10 +281,16 @@ class FlashcardsWidget(QWidget):
 
         self.title_label = QLabel(i18n.tr("flashcards.title"), self._decks_container)
         self.title_label.setObjectName("FlashcardsEditorialTitle")
-        self.title_label.setFont(_create_editorial_heading_font(28))
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.title_label.setIndent(0)
+        self.title_label.setFont(_create_editorial_heading_font(34))
 
         self.subtitle_label = QLabel("", self._decks_container)
         self.subtitle_label.setObjectName("FlashcardsSubtitle")
+        self.subtitle_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.subtitle_label.setIndent(0)
         title_col.addWidget(self.title_label)
         title_col.addWidget(self.subtitle_label)
 

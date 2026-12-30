@@ -2699,13 +2699,37 @@ class EditorialDeckListTests(unittest.TestCase):
             self.assertGreaterEqual(self.widget._decks_container.maximumWidth(), 980)
             self.assertLessEqual(self.widget._decks_container.maximumWidth(), 1040)
 
-            # Título "Flashcards" usa família serifada editorial (seguro em Windows offscreen e com QSS ativo)
-            title_font = self.widget.title_label.font()
-            self.assertIn(title_font.family(), EDITORIAL_SERIF_FAMILIES)
-            self.assertFalse(title_font.italic())
-            self.assertEqual(title_font.weight(), QFont.Weight.Normal)
-            self.assertGreaterEqual(title_font.pixelSize(), 26)
-            self.assertLessEqual(title_font.pixelSize(), 30)
+            # Título "Flashcards" usa a mesma fonte serifada editorial do Calendar (34px, peso 400)
+            for theme_name in (theme.LIGHT, theme.DARK):
+                pal = theme.palette(theme_name)
+                self.widget.setStyleSheet(theme.stylesheet(pal))
+                self.widget.apply_theme(pal)
+                self.widget.resize(1280, 720)
+                self.widget.show()
+                self._app.processEvents()
+
+                title_font = self.widget.title_label.font()
+                self.assertIn(title_font.family(), EDITORIAL_SERIF_FAMILIES)
+                self.assertFalse(title_font.italic())
+                self.assertEqual(title_font.weight(), QFont.Weight.Normal)
+                self.assertGreaterEqual(title_font.pixelSize(), 32)
+                self.assertLessEqual(title_font.pixelSize(), 36)
+                self.assertEqual(self.widget.title_label.indent(), 0)
+                self.assertEqual(self.widget.subtitle_label.indent(), 0)
+
+                # Alinhamento à esquerda na mesma coluna (x) entre "Flashcards", subtítulo e "deck"
+                container = self.widget._decks_container
+                title_x = self.widget.title_label.mapTo(
+                    container, self.widget.title_label.rect().topLeft()
+                ).x()
+                sub_x = self.widget.subtitle_label.mapTo(
+                    container, self.widget.subtitle_label.rect().topLeft()
+                ).x()
+                table_x = self.widget.deck_table.mapTo(
+                    container, self.widget.deck_table.rect().topLeft()
+                ).x()
+                self.assertEqual(title_x, sub_x)
+                self.assertEqual(title_x, table_x)
 
             # Subtítulo dinâmico singular/plural em en e rodapé silencioso
             d1 = self.store.create_deck("Redes", now=self.now)
@@ -2721,10 +2745,11 @@ class EditorialDeckListTests(unittest.TestCase):
             self.widget.refresh(now=self.now)
             self.assertEqual(self.widget.subtitle_label.text(), "2 decks · 2 cards · 2 due today")
 
-            # Paridade em pt_BR (singular/plural, cabeçalhos em caixa baixa, rodapé)
+            # Paridade em pt_BR (singular/plural, cabeçalhos em caixa baixa, rodapé e alinhamento)
             i18n.set_language(i18n.LANG_PT_BR)
             self.widget.retranslate_ui()
             self.widget.refresh(now=self.now)
+            self._app.processEvents()
             self.assertEqual(self.widget.subtitle_label.text(), "2 baralhos · 2 cards · 2 para hoje")
             self.assertEqual(
                 self.widget.footer_label.text(), "Repetição espaçada SM-2 · 100% offline"
@@ -2735,6 +2760,14 @@ class EditorialDeckListTests(unittest.TestCase):
                     for c in range(6)
                 ],
                 ["baralho", "novos", "aprender", "revisar", "total", "ações"],
+            )
+            self.assertEqual(
+                self.widget.title_label.mapTo(
+                    self.widget._decks_container, self.widget.title_label.rect().topLeft()
+                ).x(),
+                self.widget.deck_table.mapTo(
+                    self.widget._decks_container, self.widget.deck_table.rect().topLeft()
+                ).x(),
             )
         finally:
             i18n.set_language(prev_lang)
