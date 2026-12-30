@@ -373,7 +373,7 @@ class StudyStatsPanel(QWidget):
         self._mid_left.setMinimumWidth(0)
         ml_lay = QVBoxLayout(self._mid_left)
         ml_lay.setContentsMargins(0, 0, 0, 0)
-        ml_lay.setSpacing(6)
+        ml_lay.setSpacing(4)
 
         cons_hdr_box = QWidget(self._mid_left)
         cons_hdr_box.setFixedHeight(28)
@@ -398,7 +398,7 @@ class StudyStatsPanel(QWidget):
         ml_lay.addWidget(self.weekly_widget)
 
         hm_ctrl = QHBoxLayout()
-        hm_ctrl.setContentsMargins(0, 0, 0, 0)
+        hm_ctrl.setContentsMargins(0, 8, 0, 0)
         hm_ctrl.setSpacing(8)
         self.heatmap_hint = QLabel("", self._mid_left)
         self.heatmap_hint.setObjectName("StudyStatsHint")
@@ -760,7 +760,7 @@ class StudyStatsPanel(QWidget):
             reviews,
             activity_entries=activity_entries,
             period_days=self._period_days,
-            heatmap_days=168,
+            heatmap_days=119,
             forecast_days=self._forecast_days,
             today=today,
         )

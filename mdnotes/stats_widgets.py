@@ -84,11 +84,11 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
 
     if is_blue:
         levels = (
-            QColor("#284164"),
-            QColor("#315482"),
-            QColor("#4370A8"),
-            QColor("#5C91CC"),
-            QColor("#7DB8F2"),
+            QColor("#2A4469"),
+            QColor("#355B8D"),
+            QColor("#4879B5"),
+            QColor("#6299D6"),
+            QColor("#85BFF7"),
         )
         return StatsPalette(
             heatmap_levels=levels,
@@ -113,11 +113,11 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
 
     if is_dark:
         levels = (
-            QColor("#2C313C"),
-            QColor("#324254"),
-            QColor("#425B76"),
-            QColor("#57789B"),
-            QColor("#7AA3CC"),
+            QColor("#2F3542"),
+            QColor("#384D64"),
+            QColor("#4B6A8B"),
+            QColor("#628AB3"),
+            QColor("#82B0DC"),
         )
         return StatsPalette(
             heatmap_levels=levels,
@@ -142,10 +142,10 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
 
     # Claro (LIGHT)
     levels = (
-        QColor("#E3DFD5"),
-        QColor("#CFDDE7"),
-        QColor("#9EBBD0"),
-        QColor("#608EB1"),
+        QColor("#E2DED4"),
+        QColor("#CCE0EE"),
+        QColor("#97BAD2"),
+        QColor("#5A8CB1"),
         QColor("#2B5B84"),
     )
     return StatsPalette(
@@ -394,25 +394,25 @@ class WeeklyConsistencyWidget(QWidget):
                 painter.setBrush(fill)
                 painter.drawPath(path)
 
-                # Checkmark nítido centralizado
+                # Checkmark nítido centralizado com traço fino arredondado
                 cx = rect.center().x()
                 cy = rect.center().y()
                 chk_pen = QPen(
                     check_color,
-                    1.7,
+                    1.6,
                     Qt.PenStyle.SolidLine,
                     Qt.PenCapStyle.RoundCap,
                     Qt.PenJoinStyle.RoundJoin,
                 )
                 painter.setPen(chk_pen)
-                painter.drawLine(QPointF(cx - 4.0, cy + 0.2), QPointF(cx - 1.2, cy + 3.0))
-                painter.drawLine(QPointF(cx - 1.2, cy + 3.0), QPointF(cx + 4.4, cy - 3.0))
+                painter.drawLine(QPointF(cx - 3.8, cy + 0.2), QPointF(cx - 1.1, cy + 2.8))
+                painter.drawLine(QPointF(cx - 1.1, cy + 2.8), QPointF(cx + 4.0, cy - 2.8))
             else:
                 fill = QColor(c.bar_track)
                 if idx == self._hovered_idx:
-                    fill.setAlpha(min(255, fill.alpha() + 22))
+                    fill.setAlpha(min(255, fill.alpha() + 18))
                 painter.setPen(
-                    QPen(c.hover_ring, 1.0) if item.is_today else QPen(c.border, 0.8)
+                    QPen(c.hover_ring, 1.0) if item.is_today else Qt.PenStyle.NoPen
                 )
                 painter.setBrush(fill)
                 painter.drawPath(path)
@@ -479,7 +479,7 @@ class StudyHeatmapWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("StudyHeatmapWidget")
         self.setMinimumWidth(0)
-        self.setMinimumHeight(192)
+        self.setMinimumHeight(196)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -560,10 +560,10 @@ class StudyHeatmapWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(820, 194)
+        return QSize(820, 198)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 192)
+        return QSize(0, 196)
 
     def _level_for_day(self, day: HeatmapDay) -> int:
         if self._metric == METRIC_FOCUS:
@@ -596,8 +596,8 @@ class StudyHeatmapWidget(QWidget):
         top_pad = 18.0
         avail_w = max(80.0, float(self.width()) - left_pad - right_pad)
 
-        gap = 3.5 if avail_w >= num_weeks * 16 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
-        cell = min(16.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
+        gap = 4.0 if avail_w >= num_weeks * 16 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
+        cell = min(17.0, max(10.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
         origin_x = left_pad
 
         rects: list[tuple[QRectF, HeatmapDay]] = []
@@ -676,7 +676,7 @@ class StudyHeatmapWidget(QWidget):
 
         # Rótulos dos dias da semana (Seg=0, Qua=2, Sex=4)
         if step > 0.0:
-            label_w = max(12.0, origin_x - 5.0)
+            label_w = max(12.0, origin_x - 4.0)
             for row_idx, text in zip((0, 2, 4), self._weekday_labels, strict=True):
                 ry = top_pad + row_idx * step
                 painter.drawText(
@@ -685,19 +685,19 @@ class StudyHeatmapWidget(QWidget):
                     text,
                 )
 
-        # Células do heatmap
+        # Células do heatmap (quadrados maiores com cantos macios 4px)
         for idx, (rect, item) in enumerate(rects):
             lvl = max(0, min(4, self._level_for_day(item)))
             fill = c.heatmap_levels[lvl]
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(fill)
-            painter.drawPath(_rounded_rect_path(rect, 3.2))
+            painter.drawPath(_rounded_rect_path(rect, 4.0))
 
             if idx == self._hovered_idx:
                 pen = QPen(c.hover_ring, 1.3)
                 painter.setPen(pen)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(_rounded_rect_path(rect.adjusted(0.5, 0.5, -0.5, -0.5), 3.2))
+                painter.drawPath(_rounded_rect_path(rect.adjusted(0.5, 0.5, -0.5, -0.5), 4.0))
 
         # Legenda discreta no rodapé direito com folga vertical garantida
         if rects:

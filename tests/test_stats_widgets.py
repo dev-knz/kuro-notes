@@ -188,10 +188,13 @@ class StatsWidgetsTests(unittest.TestCase):
                     QApplication.processEvents()
                     hm = panel.heatmap_widget
                     labels = hm.month_labels_rendered()
-                    self.assertGreaterEqual(len(labels), 5)
+                    self.assertGreaterEqual(len(labels), 4)
                     for lbl in labels:
                         self.assertNotIn("cal", lbl.casefold())
                         self.assertIn(lbl, expected_months)
+                    rects, _marks, *_ = hm._compute_layout()
+                    self.assertTrue(rects)
+                    self.assertGreaterEqual(rects[0][0].width(), 13.0)
                     leg = hm.legend_rect()
                     self.assertFalse(leg.isNull())
                     self.assertLessEqual(leg.bottom(), float(hm.height()) - 4.0)
@@ -594,23 +597,38 @@ class StatsWidgetsTests(unittest.TestCase):
             fc.close()
             fc.deleteLater()
 
-        # 2) Heatmap Jul-Dec (168 dias) exibe Aug/Ago sem overlap
+        # 2) Heatmap padrão compacto (16–18 semanas, células >= 13px, sem overlap) + Jul-Dec com Aug/Ago
+        from mdnotes.study_stats import build_heatmap_series
+
         prev_lang = i18n.get_language()
         panel = StudyStatsPanel()
         try:
             panel.resize(1440, 900)
             panel.show()
-            for lang, expected_aug in ((i18n.LANG_EN, "Aug"), (i18n.LANG_PT_BR, "Ago")):
+            for lang, expected_sep, expected_aug in (
+                (i18n.LANG_EN, "Sep", "Aug"),
+                (i18n.LANG_PT_BR, "Set", "Ago"),
+            ):
                 i18n.set_language(lang)
                 panel.retranslate_ui()
                 panel.refresh(today=date(2026, 12, 30))
                 QApplication.processEvents()
                 hm = panel.heatmap_widget
-                _rects, month_marks, *_ = hm._compute_layout()
+                rects, month_marks, *_ = hm._compute_layout()
+                num_days = len(rects)
+                self.assertGreaterEqual(num_days, 112)  # >= 16 semanas
+                self.assertLessEqual(num_days, 126)     # <= 18 semanas
+                self.assertGreaterEqual(rects[0][0].width(), 13.0)
                 rendered = [lbl for _x, lbl in month_marks]
-                self.assertIn(expected_aug, rendered)
-                # Sem sobreposição entre rótulos consecutivos
+                self.assertIn(expected_sep, rendered)
                 for (x1, _), (x2, _) in zip(month_marks, month_marks[1:], strict=False):
+                    self.assertGreaterEqual(x2 - x1, 24.0)
+
+                # Também garante que em janela maior (168 dias Jul-Dec) Aug/Ago aparece sem overlap
+                hm.set_series(build_heatmap_series(date(2026, 12, 30), 168, [], []))
+                _r2, marks_168, *_ = hm._compute_layout()
+                self.assertIn(expected_aug, [lbl for _x, lbl in marks_168])
+                for (x1, _), (x2, _) in zip(marks_168, marks_168[1:], strict=False):
                     self.assertGreaterEqual(x2 - x1, 24.0)
         finally:
             i18n.set_language(prev_lang)
