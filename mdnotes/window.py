@@ -3961,6 +3961,7 @@ class MainWindow(QMainWindow):
         self.right_sidebar.retranslate_ui()
         self.calendar_view.retranslate_ui()
         self.flashcards_view.retranslate_ui()
+        self._modal_overlay.retranslate_ui()
         self._settings_overlay.retranslate_ui(self.language)
         for pane in self._panes():
             if pane.is_initialized:

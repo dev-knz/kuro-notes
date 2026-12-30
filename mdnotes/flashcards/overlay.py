@@ -65,6 +65,21 @@ def _resolve_host(owner: QWidget) -> QWidget:
     return top if top is not None else owner
 
 
+def _create_modal_serif_font(pixel_size: int = 24) -> QFont:
+    """Cria fonte serifada editorial segura (Windows offscreen) compartilhada com Statistics/Calendar."""
+    from ..stats_widgets import resolve_editorial_serif_family
+
+    font = QFont(resolve_editorial_serif_family())
+    font.setStyleHint(QFont.StyleHint.Serif)
+    font.setWeight(QFont.Weight.Normal)
+    font.setItalic(False)
+    font.setPixelSize(pixel_size)
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.3)
+    font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return font
+
+
 def _summarize_card_front(card: Card, *, max_len: int = 72) -> str:
     """Retorna um resumo em linha única da frente do card para a lista de difíceis."""
     plain = strip_card_formatting(card.front or "")
@@ -226,6 +241,9 @@ class FlashcardModalOverlay(QWidget):
         self._preview_mode: bool = False
         self._last_edit_side: str = "front"
         self._current_stats: StudyStatistics | None = None
+        self._card_modal_kind: str = "new"  # "edit" | "new" | "quick"
+        self._card_decks: list[tuple[int, str]] = []
+        self._source_ref_label: str = ""
 
         self._card_submit_cb: Callable[[int, str, str, str, str, str], str | None] | None = None
         self._card_quick_submit_cb: (
@@ -264,39 +282,64 @@ class FlashcardModalOverlay(QWidget):
         self.panel.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
 
         panel_layout = QVBoxLayout(self.panel)
+        self._panel_layout = panel_layout
         panel_layout.setContentsMargins(20, 18, 20, 18)
         panel_layout.setSpacing(14)
 
-        # Cabeçalho comum (título + seletor Editar|Preview no editor de card + botão fechar)
+        # Cabeçalho comum (título + chip de baralho no editor + seletor Edit|Preview central + fechar)
         hdr = QHBoxLayout()
         hdr.setContentsMargins(0, 0, 0, 0)
-        hdr.setSpacing(8)
+        hdr.setSpacing(10)
 
         self.title_label = QLabel("", self.panel)
         self.title_label.setObjectName("FlashcardsModalTitle")
+        self.title_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+        self.deck_combo = QComboBox(self.panel)
+        self.deck_combo.setObjectName("FlashcardsDeckChipCombo")
+        self.deck_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.deck_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.deck_combo.setMinimumContentsLength(6)
+        self.deck_combo.setMaximumWidth(280)
+        self.deck_combo.setToolTip(i18n.tr("flashcards.card.deck_label"))
+        self.deck_combo.installEventFilter(self)
+        self.deck_combo.hide()
+
+        self.quick_new_deck_btn = QToolButton(self.panel)
+        self.quick_new_deck_btn.setObjectName("FlashcardsQuickDeckBtn")
+        self.quick_new_deck_btn.setText(i18n.tr("flashcards.card.new_deck_short"))
+        self.quick_new_deck_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.quick_new_deck_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.quick_new_deck_btn.setToolTip(i18n.tr("flashcards.card.new_deck_tooltip"))
+        self.quick_new_deck_btn.clicked.connect(lambda: self._toggle_quick_deck_row())
+        self.quick_new_deck_btn.hide()
 
         self.card_mode_toggle_frame = QFrame(self.panel)
         self.card_mode_toggle_frame.setObjectName("FlashcardsModeToggle")
         toggle_lay = QHBoxLayout(self.card_mode_toggle_frame)
-        toggle_lay.setContentsMargins(2, 2, 2, 2)
+        toggle_lay.setContentsMargins(3, 3, 3, 3)
         toggle_lay.setSpacing(2)
 
-        self.edit_mode_btn = QPushButton("Editar", self.card_mode_toggle_frame)
+        self.edit_mode_btn = QPushButton(
+            i18n.tr("flashcards.card.mode_edit"), self.card_mode_toggle_frame
+        )
         self.edit_mode_btn.setObjectName("FlashcardsModeToggleBtn")
         self.edit_mode_btn.setCheckable(True)
         self.edit_mode_btn.setChecked(True)
         self.edit_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit_mode_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.edit_mode_btn.setToolTip("Editar texto e imagens do card  (Ctrl+P)")
+        self.edit_mode_btn.setToolTip(i18n.tr("flashcards.card.mode_edit_tooltip"))
         self.edit_mode_btn.clicked.connect(lambda: self.set_card_preview_mode(False))
 
-        self.preview_mode_btn = QPushButton("Preview", self.card_mode_toggle_frame)
+        self.preview_mode_btn = QPushButton(
+            i18n.tr("flashcards.card.mode_preview"), self.card_mode_toggle_frame
+        )
         self.preview_mode_btn.setObjectName("FlashcardsModeToggleBtn")
         self.preview_mode_btn.setCheckable(True)
         self.preview_mode_btn.setChecked(False)
         self.preview_mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.preview_mode_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.preview_mode_btn.setToolTip("Pré-visualizar formatação e imagens  (Ctrl+P)")
+        self.preview_mode_btn.setToolTip(i18n.tr("flashcards.card.mode_preview_tooltip"))
         self.preview_mode_btn.clicked.connect(lambda: self.set_card_preview_mode(True))
 
         toggle_lay.addWidget(self.edit_mode_btn)
@@ -305,15 +348,25 @@ class FlashcardModalOverlay(QWidget):
 
         self.close_btn = QToolButton(self.panel)
         self.close_btn.setIconSize(QSize(15, 15))
-        self.close_btn.setFixedSize(26, 26)
+        self.close_btn.setFixedSize(28, 28)
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.close_btn.setToolTip("Fechar  (Esc)")
+        self.close_btn.setToolTip(i18n.tr("flashcards.card.close_tooltip"))
         self.close_btn.clicked.connect(self.dismiss)
 
-        hdr.addWidget(self.title_label, 1)
-        hdr.addWidget(self.card_mode_toggle_frame)
-        hdr.addWidget(self.close_btn)
+        hdr.addWidget(self.title_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addWidget(self.deck_combo, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addWidget(self.quick_new_deck_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addStretch(1)
+        hdr.addWidget(self.card_mode_toggle_frame, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addStretch(1)
+        hdr.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         panel_layout.addLayout(hdr)
+
+        self.card_header_divider = QFrame(self.panel)
+        self.card_header_divider.setObjectName("FlashcardsModalHairline")
+        self.card_header_divider.setFixedHeight(1)
+        self.card_header_divider.hide()
+        panel_layout.addWidget(self.card_header_divider)
 
         self.pages = _AdaptiveStackedWidget(self.panel)
         self.pages.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
@@ -324,7 +377,7 @@ class FlashcardModalOverlay(QWidget):
         self.pages.addWidget(self._build_import_page())
         self.pages.addWidget(self._build_stats_page())
         self.pages.addWidget(self._build_free_review_page())
-        panel_layout.addWidget(self.pages)
+        panel_layout.addWidget(self.pages, 1)
 
         for ctrl in (
             self.close_btn,
@@ -373,7 +426,11 @@ class FlashcardModalOverlay(QWidget):
         remove_btn.setFixedSize(26, 26)
         remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         remove_btn.setToolTip(
-            "Remover imagem da frente" if side == "front" else "Remover imagem do verso"
+            i18n.tr(
+                "flashcards.card.remove_front_image_tooltip"
+                if side == "front"
+                else "flashcards.card.remove_back_image_tooltip"
+            )
         )
         remove_btn.clicked.connect(lambda _=False, s=side: self.clear_side_image(s))
 
@@ -387,23 +444,23 @@ class FlashcardModalOverlay(QWidget):
         self, parent: QWidget, side: str, *, include_cloze: bool
     ) -> dict[str, QToolButton]:
         specs: list[tuple[str, str, str]] = [
-            ("bold", "B", "Negrito  (Ctrl+B)"),
-            ("italic", "I", "Itálico  (Ctrl+I)"),
-            ("code", "</>", "Código  (Ctrl+E)"),
-            ("highlight", "==", "Destaque  (Ctrl+H)"),
+            ("bold", "B", "flashcards.card.fmt.bold"),
+            ("italic", "I", "flashcards.card.fmt.italic"),
+            ("code", "</>", "flashcards.card.fmt.code"),
+            ("highlight", "==", "flashcards.card.fmt.highlight"),
         ]
         if include_cloze:
-            specs.append(("cloze", "[…]", "Omissão Cloze  (Ctrl+Shift+C)"))
+            specs.append(("cloze", "[…]", "flashcards.card.fmt.cloze"))
 
         buttons: dict[str, QToolButton] = {}
-        for kind, label, tip in specs:
+        for kind, label, tip_key in specs:
             btn = QToolButton(parent)
             btn.setObjectName("FlashcardsFormatBtn")
             btn.setText(label)
             btn.setFixedHeight(22)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setToolTip(tip)
+            btn.setToolTip(i18n.tr(tip_key))
             btn.clicked.connect(lambda _=False, s=side, k=kind: self.apply_text_format(s, k))
             buttons[kind] = btn
         return buttons
@@ -413,38 +470,21 @@ class FlashcardModalOverlay(QWidget):
         page.setObjectName("FlashcardsCardInner")
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(10)
 
-        deck_lbl = QLabel("Baralho", page)
-        deck_lbl.setObjectName("PanelTitle")
-        self.deck_combo = QComboBox(page)
-        self.deck_combo.installEventFilter(self)
-
-        self.quick_new_deck_btn = QToolButton(page)
-        self.quick_new_deck_btn.setObjectName("FlashcardsQuickDeckBtn")
-        self.quick_new_deck_btn.setText("+ Novo")
-        self.quick_new_deck_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.quick_new_deck_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.quick_new_deck_btn.setToolTip("Criar um novo baralho sem sair daqui")
-        self.quick_new_deck_btn.clicked.connect(lambda: self._toggle_quick_deck_row())
-        self.quick_new_deck_btn.hide()
-
-        deck_row = QHBoxLayout()
-        deck_row.setContentsMargins(0, 0, 0, 0)
-        deck_row.setSpacing(6)
-        deck_row.addWidget(self.deck_combo, 1)
-        deck_row.addWidget(self.quick_new_deck_btn)
-
+        # Linha inline de criação rápida de baralho (visível apenas no modal rápido)
         self.quick_deck_row = QWidget(page)
         quick_deck_lay = QHBoxLayout(self.quick_deck_row)
-        quick_deck_lay.setContentsMargins(0, 0, 0, 0)
+        quick_deck_lay.setContentsMargins(0, 4, 0, 4)
         quick_deck_lay.setSpacing(6)
         self.quick_deck_input = QLineEdit(self.quick_deck_row)
         self.quick_deck_input.setObjectName("SidebarSearch")
-        self.quick_deck_input.setPlaceholderText("Nome do novo baralho…")
+        self.quick_deck_input.setPlaceholderText(i18n.tr("flashcards.card.new_deck_placeholder"))
         self.quick_deck_input.installEventFilter(self)
         self.quick_deck_input.returnPressed.connect(self.create_quick_deck)
-        self.quick_deck_create_btn = QPushButton("Criar", self.quick_deck_row)
+        self.quick_deck_create_btn = QPushButton(
+            i18n.tr("flashcards.card.create_btn"), self.quick_deck_row
+        )
         self.quick_deck_create_btn.setObjectName("FlashcardsSecondaryBtn")
         self.quick_deck_create_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.quick_deck_create_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -452,125 +492,154 @@ class FlashcardModalOverlay(QWidget):
         quick_deck_lay.addWidget(self.quick_deck_input, 1)
         quick_deck_lay.addWidget(self.quick_deck_create_btn)
         self.quick_deck_row.hide()
-
-        layout.addWidget(deck_lbl)
-        layout.addLayout(deck_row)
         layout.addWidget(self.quick_deck_row)
 
-        # Corpo alternável entre Editar (0) e Preview (1) preservando altura do modal
+        # Corpo alternável entre Editar (0) e Preview (1) em 2 colunas abertas
         self.card_body_stack = QStackedWidget(page)
         self.card_body_stack.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
 
-        # ---- Página 0: Editar (Frente + Verso + Anexos) ----
+        # ---- Página 0: Editar (2 colunas abertas com divisor vertical + botão ⇄) ----
         self.card_edit_body = QWidget(self.card_body_stack)
         self.card_edit_body.setObjectName("FlashcardsCardInner")
-        edit_layout = QVBoxLayout(self.card_edit_body)
-        edit_layout.setContentsMargins(0, 0, 0, 0)
-        edit_layout.setSpacing(8)
+        edit_split = QHBoxLayout(self.card_edit_body)
+        edit_split.setContentsMargins(0, 6, 0, 4)
+        edit_split.setSpacing(0)
 
-        # Frente + formatação rápida + botão de anexo de imagem
+        # Coluna esquerda: FRONT (QUESTION)
+        front_col = QWidget(self.card_edit_body)
+        front_col.setObjectName("FlashcardsCardInner")
+        front_col_lay = QVBoxLayout(front_col)
+        front_col_lay.setContentsMargins(0, 4, 20, 4)
+        front_col_lay.setSpacing(10)
+
         front_hdr = QHBoxLayout()
         front_hdr.setContentsMargins(0, 0, 0, 0)
         front_hdr.setSpacing(3)
-        front_lbl = QLabel("Frente (pergunta)", self.card_edit_body)
-        front_lbl.setObjectName("PanelTitle")
+        self._front_col_label = QLabel(i18n.tr("flashcards.card.front_header"), front_col)
+        self._front_col_label.setObjectName("FlashcardsCardFaceLabel")
         self.front_format_buttons = self._build_format_buttons(
-            self.card_edit_body, "front", include_cloze=True
+            front_col, "front", include_cloze=True
         )
-        self.front_add_image_btn = QPushButton("Imagem", self.card_edit_body)
+        self.front_add_image_btn = QPushButton(i18n.tr("flashcards.card.image_btn"), front_col)
         self.front_add_image_btn.setObjectName("FlashcardsImageBtn")
         self.front_add_image_btn.setIconSize(QSize(13, 13))
         self.front_add_image_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.front_add_image_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.front_add_image_btn.setToolTip(
-            "Anexar imagem na frente (.png, .jpg, .webp) ou cole com Ctrl+V"
-        )
+        self.front_add_image_btn.setToolTip(i18n.tr("flashcards.card.front_image_tooltip"))
         self.front_add_image_btn.clicked.connect(lambda: self.choose_image_file("front"))
-        front_hdr.addWidget(front_lbl, 1)
+        front_hdr.addWidget(self._front_col_label, 1)
         for btn in self.front_format_buttons.values():
             front_hdr.addWidget(btn)
-        front_hdr.addSpacing(3)
+        front_hdr.addSpacing(2)
         front_hdr.addWidget(self.front_add_image_btn)
-        edit_layout.addLayout(front_hdr)
+        front_col_lay.addLayout(front_hdr)
 
-        self.front_edit = _ImagePastePlainTextEdit(self.card_edit_body)
-        self.front_edit.setObjectName("FlashcardsEditorField")
-        self.front_edit.setPlaceholderText("Digite a pergunta ou cole uma imagem (Ctrl+V)…")
-        self.front_edit.setMinimumHeight(76)
-        self.front_edit.setMaximumHeight(140)
+        self.front_edit = _ImagePastePlainTextEdit(front_col)
+        self.front_edit.setObjectName("FlashcardsOpenFrontEdit")
+        self.front_edit.setFont(_create_modal_serif_font(18))
+        self.front_edit.setPlaceholderText(i18n.tr("flashcards.card.front_placeholder"))
+        self.front_edit.setMinimumHeight(140)
+        self.front_edit.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self.front_edit.installEventFilter(self)
         self.front_edit.imagePasted.connect(lambda img: self.set_side_image("front", img))
         self.front_edit.imageFilePasted.connect(lambda p: self.set_side_image("front", p))
-        edit_layout.addWidget(self.front_edit)
+        front_col_lay.addWidget(self.front_edit, 1)
 
         (
             self.front_image_bar,
             self.front_image_thumb,
             self.front_image_info,
             self.front_remove_image_btn,
-        ) = self._build_image_preview_bar(self.card_edit_body, "front")
-        edit_layout.addWidget(self.front_image_bar)
+        ) = self._build_image_preview_bar(front_col, "front")
+        front_col_lay.addWidget(self.front_image_bar)
 
-        # Botão compacto para trocar Frente e Verso em um clique
-        swap_row = QHBoxLayout()
-        swap_row.setContentsMargins(0, 0, 0, 0)
-        swap_row.addStretch(1)
-        self.swap_sides_btn = QPushButton("⇄ Inverter", self.card_edit_body)
-        self.swap_sides_btn.setObjectName("FlashcardsSwapBtn")
+        # Divisor vertical central hairline 1px com botão ícone ⇄ discreto
+        center_div = QWidget(self.card_edit_body)
+        center_div.setObjectName("FlashcardsCardInner")
+        center_div.setFixedWidth(26)
+        center_lay = QVBoxLayout(center_div)
+        center_lay.setContentsMargins(0, 0, 0, 0)
+        center_lay.setSpacing(6)
+
+        div_top = QFrame(center_div)
+        div_top.setObjectName("FlashcardsSplitDivider")
+        div_top.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+
+        self.swap_sides_btn = QToolButton(center_div)
+        self.swap_sides_btn.setObjectName("FlashcardsSplitSwapBtn")
+        self.swap_sides_btn.setText("⇄")
+        self.swap_sides_btn.setFixedSize(24, 24)
         self.swap_sides_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.swap_sides_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.swap_sides_btn.setToolTip("Trocar o conteúdo da Frente e do Verso")
+        self.swap_sides_btn.setToolTip(i18n.tr("flashcards.card.swap_tooltip"))
         self.swap_sides_btn.clicked.connect(self.swap_card_sides)
-        swap_row.addWidget(self.swap_sides_btn)
-        swap_row.addStretch(1)
-        edit_layout.addLayout(swap_row)
 
-        # Verso + formatação rápida + botão de anexo de imagem
+        div_bottom = QFrame(center_div)
+        div_bottom.setObjectName("FlashcardsSplitDivider")
+        div_bottom.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+
+        center_lay.addWidget(div_top, 1, Qt.AlignmentFlag.AlignHCenter)
+        center_lay.addWidget(self.swap_sides_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        center_lay.addWidget(div_bottom, 1, Qt.AlignmentFlag.AlignHCenter)
+
+        # Coluna direita: BACK
+        back_col = QWidget(self.card_edit_body)
+        back_col.setObjectName("FlashcardsCardInner")
+        back_col_lay = QVBoxLayout(back_col)
+        back_col_lay.setContentsMargins(20, 4, 0, 4)
+        back_col_lay.setSpacing(10)
+
         back_hdr = QHBoxLayout()
         back_hdr.setContentsMargins(0, 0, 0, 0)
         back_hdr.setSpacing(3)
-        back_lbl = QLabel("Verso (resposta)", self.card_edit_body)
-        back_lbl.setObjectName("PanelTitle")
+        self._back_col_label = QLabel(i18n.tr("flashcards.card.back_header"), back_col)
+        self._back_col_label.setObjectName("FlashcardsCardFaceLabel")
         self.back_format_buttons = self._build_format_buttons(
-            self.card_edit_body, "back", include_cloze=False
+            back_col, "back", include_cloze=False
         )
-        self.back_add_image_btn = QPushButton("Imagem", self.card_edit_body)
+        self.back_add_image_btn = QPushButton(i18n.tr("flashcards.card.image_btn"), back_col)
         self.back_add_image_btn.setObjectName("FlashcardsImageBtn")
         self.back_add_image_btn.setIconSize(QSize(13, 13))
         self.back_add_image_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.back_add_image_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.back_add_image_btn.setToolTip(
-            "Anexar imagem no verso (.png, .jpg, .webp) ou cole com Ctrl+V"
-        )
+        self.back_add_image_btn.setToolTip(i18n.tr("flashcards.card.back_image_tooltip"))
         self.back_add_image_btn.clicked.connect(lambda: self.choose_image_file("back"))
-        back_hdr.addWidget(back_lbl, 1)
+        back_hdr.addWidget(self._back_col_label, 1)
         for btn in self.back_format_buttons.values():
             back_hdr.addWidget(btn)
-        back_hdr.addSpacing(3)
+        back_hdr.addSpacing(2)
         back_hdr.addWidget(self.back_add_image_btn)
-        edit_layout.addLayout(back_hdr)
+        back_col_lay.addLayout(back_hdr)
 
-        self.back_edit = _ImagePastePlainTextEdit(self.card_edit_body)
-        self.back_edit.setObjectName("FlashcardsEditorField")
-        self.back_edit.setPlaceholderText("Digite a resposta ou cole uma imagem (Ctrl+V)…")
-        self.back_edit.setMinimumHeight(82)
-        self.back_edit.setMaximumHeight(150)
+        self.back_edit = _ImagePastePlainTextEdit(back_col)
+        self.back_edit.setObjectName("FlashcardsOpenBackEdit")
+        self.back_edit.setPlaceholderText(i18n.tr("flashcards.card.back_placeholder"))
+        self.back_edit.setMinimumHeight(140)
+        self.back_edit.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
         self.back_edit.installEventFilter(self)
         self.back_edit.imagePasted.connect(lambda img: self.set_side_image("back", img))
         self.back_edit.imageFilePasted.connect(lambda p: self.set_side_image("back", p))
-        edit_layout.addWidget(self.back_edit)
+        back_col_lay.addWidget(self.back_edit, 1)
 
         (
             self.back_image_bar,
             self.back_image_thumb,
             self.back_image_info,
             self.back_remove_image_btn,
-        ) = self._build_image_preview_bar(self.card_edit_body, "back")
-        edit_layout.addWidget(self.back_image_bar)
+        ) = self._build_image_preview_bar(back_col, "back")
+        back_col_lay.addWidget(self.back_image_bar)
 
-        # ---- Página 1: Preview (renderização fiel à tela de revisão) ----
+        edit_split.addWidget(front_col, 1)
+        edit_split.addWidget(center_div, 0)
+        edit_split.addWidget(back_col, 1)
+
+        # ---- Página 1: Preview (2 colunas espelhadas com renderização editorial) ----
         self.card_preview_body = QScrollArea(self.card_body_stack)
         self.card_preview_body.setObjectName("FlashcardsCardScroll")
         self.card_preview_body.setFrameShape(QFrame.Shape.NoFrame)
@@ -579,43 +648,62 @@ class FlashcardModalOverlay(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.card_preview_body.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
 
         self.card_preview_card = QFrame()
-        self.card_preview_card.setObjectName("FlashcardsStudyCard")
+        self.card_preview_card.setObjectName("FlashcardsCardInner")
         self.card_preview_card.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.card_preview_card.setToolTip("Clique para voltar à edição  (Ctrl+P)")
+        self.card_preview_card.setToolTip(i18n.tr("flashcards.card.preview_click_tooltip"))
         self.card_preview_card.installEventFilter(self)
 
-        prev_layout = QVBoxLayout(self.card_preview_card)
-        prev_layout.setContentsMargins(16, 14, 16, 14)
-        prev_layout.setSpacing(10)
+        prev_split = QHBoxLayout(self.card_preview_card)
+        prev_split.setContentsMargins(0, 10, 0, 10)
+        prev_split.setSpacing(0)
 
-        prev_front_face = QLabel("FRENTE", self.card_preview_card)
-        prev_front_face.setObjectName("FlashcardsCardFaceLabel")
+        prev_left = QWidget(self.card_preview_card)
+        prev_left.setObjectName("FlashcardsCardInner")
+        prev_left_lay = QVBoxLayout(prev_left)
+        prev_left_lay.setContentsMargins(0, 0, 22, 0)
+        prev_left_lay.setSpacing(10)
 
-        self.preview_front_label = QLabel("", self.card_preview_card)
+        self._prev_front_face = QLabel(i18n.tr("flashcards.front"), prev_left)
+        self._prev_front_face.setObjectName("FlashcardsCardFaceLabel")
+
+        self.preview_front_label = QLabel("", prev_left)
         self.preview_front_label.setObjectName("FlashcardsCardPrompt")
+        self.preview_front_label.setFont(_create_modal_serif_font(20))
         self.preview_front_label.setWordWrap(True)
         self.preview_front_label.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
         )
         self.preview_front_label.installEventFilter(self)
 
-        self.preview_front_image = QLabel(self.card_preview_card)
+        self.preview_front_image = QLabel(prev_left)
         self.preview_front_image.setObjectName("FlashcardsStudyImage")
         self.preview_front_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_front_image.installEventFilter(self)
         self.preview_front_image.hide()
 
+        prev_left_lay.addWidget(self._prev_front_face)
+        prev_left_lay.addWidget(self.preview_front_label)
+        prev_left_lay.addWidget(self.preview_front_image)
+        prev_left_lay.addStretch(1)
+
         prev_divider = QFrame(self.card_preview_card)
-        prev_divider.setObjectName("SidebarDivider")
+        prev_divider.setObjectName("FlashcardsSplitDivider")
+        prev_divider.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
 
-        prev_back_face = QLabel("VERSO", self.card_preview_card)
-        prev_back_face.setObjectName("FlashcardsCardFaceLabel")
+        prev_right = QWidget(self.card_preview_card)
+        prev_right.setObjectName("FlashcardsCardInner")
+        prev_right_lay = QVBoxLayout(prev_right)
+        prev_right_lay.setContentsMargins(22, 0, 0, 0)
+        prev_right_lay.setSpacing(10)
 
-        self.preview_back_label = QLabel("", self.card_preview_card)
+        self._prev_back_face = QLabel(i18n.tr("flashcards.back"), prev_right)
+        self._prev_back_face.setObjectName("FlashcardsCardFaceLabel")
+
+        self.preview_back_label = QLabel("", prev_right)
         self.preview_back_label.setObjectName("FlashcardsCardAnswer")
         self.preview_back_label.setWordWrap(True)
         self.preview_back_label.setAlignment(
@@ -623,44 +711,26 @@ class FlashcardModalOverlay(QWidget):
         )
         self.preview_back_label.installEventFilter(self)
 
-        self.preview_back_image = QLabel(self.card_preview_card)
+        self.preview_back_image = QLabel(prev_right)
         self.preview_back_image.setObjectName("FlashcardsStudyImage")
         self.preview_back_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_back_image.installEventFilter(self)
         self.preview_back_image.hide()
 
-        prev_layout.addWidget(prev_front_face)
-        prev_layout.addWidget(self.preview_front_label)
-        prev_layout.addWidget(self.preview_front_image)
-        prev_layout.addSpacing(2)
-        prev_layout.addWidget(prev_divider)
-        prev_layout.addWidget(prev_back_face)
-        prev_layout.addWidget(self.preview_back_label)
-        prev_layout.addWidget(self.preview_back_image)
-        prev_layout.addStretch(1)
+        prev_right_lay.addWidget(self._prev_back_face)
+        prev_right_lay.addWidget(self.preview_back_label)
+        prev_right_lay.addWidget(self.preview_back_image)
+        prev_right_lay.addStretch(1)
+
+        prev_split.addWidget(prev_left, 1)
+        prev_split.addWidget(prev_divider, 0)
+        prev_split.addWidget(prev_right, 1)
 
         self.card_preview_body.setWidget(self.card_preview_card)
 
         self.card_body_stack.addWidget(self.card_edit_body)
         self.card_body_stack.addWidget(self.card_preview_body)
-        layout.addWidget(self.card_body_stack)
-
-        tags_lbl = QLabel("Tags (opcional, separadas por vírgula)", page)
-        tags_lbl.setObjectName("PanelTitle")
-        self.tags_edit = QLineEdit(page)
-        self.tags_edit.setObjectName("SidebarSearch")
-        self.tags_edit.setPlaceholderText("ex.: revisão, prova, capítulo 2")
-        self.tags_edit.installEventFilter(self)
-        layout.addWidget(tags_lbl)
-        layout.addWidget(self.tags_edit)
-
-        self.link_source_checkbox = QCheckBox("Vincular à nota de origem", page)
-        self.link_source_checkbox.setObjectName("FlashcardsSourceCheck")
-        self.link_source_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.link_source_checkbox.setChecked(True)
-        self.link_source_checkbox.installEventFilter(self)
-        self.link_source_checkbox.hide()
-        layout.addWidget(self.link_source_checkbox)
+        layout.addWidget(self.card_body_stack, 1)
 
         self.card_error_label = QLabel("", page)
         self.card_error_label.setObjectName("FlashcardsModalError")
@@ -668,29 +738,69 @@ class FlashcardModalOverlay(QWidget):
         self.card_error_label.hide()
         layout.addWidget(self.card_error_label)
 
-        btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(0, 6, 0, 0)
-        btn_row.setSpacing(8)
+        footer_divider = QFrame(page)
+        footer_divider.setObjectName("FlashcardsModalHairline")
+        footer_divider.setFixedHeight(1)
+        layout.addWidget(footer_divider)
 
-        self.card_hint_label = QLabel(
-            "Ctrl+Enter salvar · Ctrl+V imagem · Esc sair", page
-        )
+        # Rodapé enxuto: Tags + vínculo opcional + atalhos à esquerda; Cancel + Save card à direita
+        footer_row = QHBoxLayout()
+        footer_row.setContentsMargins(0, 4, 0, 0)
+        footer_row.setSpacing(16)
+
+        footer_left = QVBoxLayout()
+        footer_left.setContentsMargins(0, 0, 0, 0)
+        footer_left.setSpacing(4)
+
+        tags_row = QHBoxLayout()
+        tags_row.setContentsMargins(0, 0, 0, 0)
+        tags_row.setSpacing(6)
+        self._tags_label = QLabel(i18n.tr("flashcards.card.tags_label"), page)
+        self._tags_label.setObjectName("FlashcardsTagsInlineLabel")
+        self._tags_label.setToolTip(i18n.tr("flashcards.card.tags_tooltip"))
+        self.tags_edit = QLineEdit(page)
+        self.tags_edit.setObjectName("FlashcardsTagsInlineEdit")
+        self.tags_edit.setPlaceholderText(i18n.tr("flashcards.card.tags_placeholder"))
+        self.tags_edit.setToolTip(i18n.tr("flashcards.card.tags_tooltip"))
+        self.tags_edit.installEventFilter(self)
+        tags_row.addWidget(self._tags_label)
+        tags_row.addWidget(self.tags_edit, 1)
+        footer_left.addLayout(tags_row)
+
+        self.link_source_checkbox = QCheckBox(i18n.tr("flashcards.card.link_source"), page)
+        self.link_source_checkbox.setObjectName("FlashcardsSourceCheck")
+        self.link_source_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.link_source_checkbox.setChecked(True)
+        self.link_source_checkbox.installEventFilter(self)
+        self.link_source_checkbox.hide()
+        footer_left.addWidget(self.link_source_checkbox)
+
+        self.card_hint_label = QLabel(i18n.tr("flashcards.card.shortcuts_hint"), page)
         self.card_hint_label.setObjectName("FlashcardsSubtitle")
+        footer_left.addWidget(self.card_hint_label)
 
-        self.card_cancel_btn = QPushButton("Cancelar", page)
-        self.card_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
+        footer_right = QHBoxLayout()
+        footer_right.setContentsMargins(0, 0, 0, 0)
+        footer_right.setSpacing(10)
+
+        self.card_cancel_btn = QPushButton(i18n.tr("flashcards.card.cancel"), page)
+        self.card_cancel_btn.setObjectName("FlashcardsGhostCancelBtn")
         self.card_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.card_cancel_btn.clicked.connect(self.dismiss)
 
-        self.card_save_btn = QPushButton("Salvar card", page)
-        self.card_save_btn.setObjectName("FlashcardsPrimaryBtn")
+        self.card_save_btn = QPushButton(i18n.tr("flashcards.card.save"), page)
+        self.card_save_btn.setObjectName("FlashcardsPrimaryPillBtn")
+        self.card_save_btn.setFixedHeight(36)
+        self.card_save_btn.setMinimumWidth(112)
         self.card_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.card_save_btn.clicked.connect(self.submit_card)
 
-        btn_row.addWidget(self.card_hint_label, 1)
-        btn_row.addWidget(self.card_cancel_btn)
-        btn_row.addWidget(self.card_save_btn)
-        layout.addLayout(btn_row)
+        footer_right.addWidget(self.card_cancel_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        footer_right.addWidget(self.card_save_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        footer_row.addLayout(footer_left, 1)
+        footer_row.addLayout(footer_right, 0)
+        layout.addLayout(footer_row)
         return page
 
     def _build_text_page(self) -> QWidget:
@@ -1260,23 +1370,136 @@ class FlashcardModalOverlay(QWidget):
         self._stats_train_cb = None
         self._cancel_cb = None
 
+    def retranslate_ui(self) -> None:
+        """Atualiza todos os rótulos, tooltips e placeholders do overlay ao trocar idioma ao vivo."""
+        self.deck_combo.setToolTip(i18n.tr("flashcards.card.deck_label"))
+        self.quick_new_deck_btn.setText(i18n.tr("flashcards.card.new_deck_short"))
+        self.quick_new_deck_btn.setToolTip(i18n.tr("flashcards.card.new_deck_tooltip"))
+        self.quick_deck_input.setPlaceholderText(i18n.tr("flashcards.card.new_deck_placeholder"))
+        self.quick_deck_create_btn.setText(i18n.tr("flashcards.card.create_btn"))
+        self.edit_mode_btn.setText(i18n.tr("flashcards.card.mode_edit"))
+        self.edit_mode_btn.setToolTip(i18n.tr("flashcards.card.mode_edit_tooltip"))
+        self.preview_mode_btn.setText(i18n.tr("flashcards.card.mode_preview"))
+        self.preview_mode_btn.setToolTip(i18n.tr("flashcards.card.mode_preview_tooltip"))
+        self.close_btn.setToolTip(i18n.tr("flashcards.card.close_tooltip"))
+
+        self._front_col_label.setText(i18n.tr("flashcards.card.front_header"))
+        self._back_col_label.setText(i18n.tr("flashcards.card.back_header"))
+        self.front_edit.setPlaceholderText(i18n.tr("flashcards.card.front_placeholder"))
+        self.back_edit.setPlaceholderText(i18n.tr("flashcards.card.back_placeholder"))
+        self.front_add_image_btn.setText(i18n.tr("flashcards.card.image_btn"))
+        self.front_add_image_btn.setToolTip(i18n.tr("flashcards.card.front_image_tooltip"))
+        self.back_add_image_btn.setText(i18n.tr("flashcards.card.image_btn"))
+        self.back_add_image_btn.setToolTip(i18n.tr("flashcards.card.back_image_tooltip"))
+        self.front_remove_image_btn.setToolTip(
+            i18n.tr("flashcards.card.remove_front_image_tooltip")
+        )
+        self.back_remove_image_btn.setToolTip(
+            i18n.tr("flashcards.card.remove_back_image_tooltip")
+        )
+        self.swap_sides_btn.setToolTip(i18n.tr("flashcards.card.swap_tooltip"))
+
+        fmt_tips = {
+            "bold": "flashcards.card.fmt.bold",
+            "italic": "flashcards.card.fmt.italic",
+            "code": "flashcards.card.fmt.code",
+            "highlight": "flashcards.card.fmt.highlight",
+            "cloze": "flashcards.card.fmt.cloze",
+        }
+        for group in (self.front_format_buttons, self.back_format_buttons):
+            for kind, btn in group.items():
+                btn.setToolTip(i18n.tr(fmt_tips[kind]))
+
+        self.card_preview_card.setToolTip(i18n.tr("flashcards.card.preview_click_tooltip"))
+        self._prev_front_face.setText(i18n.tr("flashcards.front"))
+        self._prev_back_face.setText(i18n.tr("flashcards.back"))
+        self._tags_label.setText(i18n.tr("flashcards.card.tags_label"))
+        self._tags_label.setToolTip(i18n.tr("flashcards.card.tags_tooltip"))
+        self.tags_edit.setPlaceholderText(i18n.tr("flashcards.card.tags_placeholder"))
+        self.tags_edit.setToolTip(i18n.tr("flashcards.card.tags_tooltip"))
+        if self._source_ref_label:
+            self.link_source_checkbox.setText(
+                i18n.tr("flashcards.card.link_source_ref", ref=self._source_ref_label)
+            )
+        else:
+            self.link_source_checkbox.setText(i18n.tr("flashcards.card.link_source"))
+        self.card_hint_label.setText(i18n.tr("flashcards.card.shortcuts_hint"))
+        self.card_cancel_btn.setText(i18n.tr("flashcards.card.cancel"))
+        if self._card_modal_kind == "edit":
+            self.card_save_btn.setText(i18n.tr("flashcards.card.save"))
+            if self.is_open and self.pages.currentIndex() == self._PAGE_CARD:
+                self.title_label.setText(i18n.tr("flashcards.card.edit_title"))
+        elif self._card_modal_kind == "quick":
+            self.card_save_btn.setText(i18n.tr("flashcards.card.create_card"))
+            if self.is_open and self.pages.currentIndex() == self._PAGE_CARD:
+                self.title_label.setText(i18n.tr("flashcards.card.quick_title"))
+        else:
+            self.card_save_btn.setText(i18n.tr("flashcards.card.add"))
+            if self.is_open and self.pages.currentIndex() == self._PAGE_CARD:
+                self.title_label.setText(i18n.tr("flashcards.card.new_title"))
+
+        # Atualiza o prefixo "in {deck}" / "em {deck}" no chip de baralho
+        for idx, (_did, dname) in enumerate(self._card_decks):
+            if idx < self.deck_combo.count():
+                self.deck_combo.setItemText(
+                    idx, i18n.tr("flashcards.card.in_deck", deck=dname)
+                )
+
+        self.text_cancel_btn.setText(i18n.tr("dialog.cancel"))
+        self.confirm_cancel_btn.setText(i18n.tr("dialog.cancel"))
+        self.export_cancel_btn.setText(i18n.tr("dialog.cancel"))
+        self.import_cancel_btn.setText(i18n.tr("flashcards.import.cancel"))
+        self.free_review_cancel_btn.setText(i18n.tr("flashcards.import.cancel"))
+
+        if self._preview_mode:
+            self._refresh_card_preview()
+
     def _open_page(self, page_index: int, title: str, focus_widget: QWidget) -> None:
         self._previous_focus = QApplication.focusWidget()
         self._sync_host()
+        is_card_page = page_index == self._PAGE_CARD
         self.title_label.setText(title)
-        self.card_mode_toggle_frame.setVisible(page_index == self._PAGE_CARD)
+        if is_card_page:
+            self.title_label.setObjectName("FlashcardsModalEditorialTitle")
+            self.title_label.setFont(_create_modal_serif_font(24))
+            self._panel_layout.setContentsMargins(28, 20, 28, 18)
+            self._panel_layout.setSpacing(12)
+        else:
+            self.title_label.setObjectName("FlashcardsModalTitle")
+            self.title_label.setFont(create_ui_font())
+            self._panel_layout.setContentsMargins(20, 18, 20, 18)
+            self._panel_layout.setSpacing(14)
+        st = self.title_label.style()
+        if st is not None:
+            st.unpolish(self.title_label)
+            st.polish(self.title_label)
+
+        self.deck_combo.setVisible(is_card_page)
+        if not is_card_page:
+            self.quick_new_deck_btn.hide()
+        self.card_mode_toggle_frame.setVisible(is_card_page)
+        self.card_header_divider.setVisible(is_card_page)
 
         for idx in range(self.pages.count()):
             page = self.pages.widget(idx)
             if idx == page_index:
                 page.setMinimumHeight(0)
                 page.setMaximumHeight(16777215)
-                page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+                v_pol = (
+                    QSizePolicy.Policy.Expanding
+                    if is_card_page
+                    else QSizePolicy.Policy.Maximum
+                )
+                page.setSizePolicy(QSizePolicy.Policy.Expanding, v_pol)
             else:
                 page.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
                 page.setMinimumHeight(0)
                 page.setMaximumHeight(0)
 
+        self.pages.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding if is_card_page else QSizePolicy.Policy.Maximum,
+        )
         self.pages.setCurrentIndex(page_index)
         self._update_panel_dimensions(page_index)
         self.show()
@@ -1286,11 +1509,14 @@ class FlashcardModalOverlay(QWidget):
 
     def _update_panel_dimensions(self, page_index: int) -> None:
         avail_w = max(320, self._host.width() - 48)
+        avail_h = max(360, self._host.height() - 48)
         if page_index == self._PAGE_CARD:
-            target_w = min(520, avail_w)
+            responsive_w = int(self._host.width() * 0.86)
+            target_w = min(1120, max(560, min(avail_w, responsive_w)))
+            responsive_h = int(self._host.height() * 0.78)
+            target_h = min(720, max(440, min(avail_h, responsive_h)))
             self.panel.setFixedWidth(target_w)
-            self.panel.setMinimumHeight(0)
-            self.panel.setMaximumHeight(max(480, self._host.height() - 48))
+            self.panel.setFixedHeight(target_h)
             self.pages.setMaximumHeight(16777215)
         elif page_index == self._PAGE_STATS:
             responsive_w = int(self._host.width() * 0.90)
@@ -1332,7 +1558,8 @@ class FlashcardModalOverlay(QWidget):
             self.panel.layout().invalidate()
         self.pages.updateGeometry()
         self.panel.updateGeometry()
-        self.panel.adjustSize()
+        if page_index != self._PAGE_CARD:
+            self.panel.adjustSize()
         if self.layout() is not None:
             self.layout().invalidate()
             self.layout().activate()
@@ -1421,34 +1648,36 @@ class FlashcardModalOverlay(QWidget):
             if not pix.isNull():
                 label_text = f"{Path(rel).name} ({pix.width()}×{pix.height()})"
             else:
-                label_text = f"{Path(rel).name} (arquivo ausente)"
+                label_text = i18n.tr(
+                    "flashcards.card.img_missing_suffix", name=Path(rel).name
+                )
             self._set_side_state(side, rel)
         elif isinstance(source, Path):
             if not source.is_file():
-                self.card_error_label.setText("Arquivo de imagem não encontrado.")
+                self.card_error_label.setText(i18n.tr("flashcards.card.err_img_missing"))
                 self.card_error_label.show()
                 return False
             if source.suffix.lower() not in SUPPORTED_IMAGE_EXTENSIONS:
-                self.card_error_label.setText(
-                    "Formato não suportado. Selecione PNG, JPG ou WEBP."
-                )
+                self.card_error_label.setText(i18n.tr("flashcards.card.err_img_format"))
                 self.card_error_label.show()
                 return False
             pix = QPixmap(str(source))
             if pix.isNull():
-                self.card_error_label.setText("Não foi possível carregar a imagem selecionada.")
+                self.card_error_label.setText(i18n.tr("flashcards.card.err_img_load"))
                 self.card_error_label.show()
                 return False
             label_text = f"{source.name} ({pix.width()}×{pix.height()})"
             self._set_side_state(side, source)
         elif isinstance(source, QImage):
             if source.isNull():
-                self.card_error_label.setText("Imagem da área de transferência inválida.")
+                self.card_error_label.setText(i18n.tr("flashcards.card.err_img_clipboard"))
                 self.card_error_label.show()
                 return False
             detached = QImage(source)
             pix = QPixmap.fromImage(detached)
-            label_text = f"Imagem colada ({detached.width()}×{detached.height()})"
+            label_text = i18n.tr(
+                "flashcards.card.img_pasted", w=detached.width(), h=detached.height()
+            )
             self._set_side_state(side, detached)
         else:
             return False
@@ -1481,9 +1710,9 @@ class FlashcardModalOverlay(QWidget):
         )
         file_str, _ = QFileDialog.getOpenFileName(
             self._host,
-            "Selecionar imagem",
+            i18n.tr("flashcards.card.select_image_title"),
             start_dir,
-            "Imagens (*.png *.jpg *.jpeg *.webp)",
+            i18n.tr("flashcards.card.select_image_filter"),
         )
         if not file_str:
             return False
@@ -1510,7 +1739,7 @@ class FlashcardModalOverlay(QWidget):
         return False
 
     # ------------------------------------------------------------------ #
-    # Modo Pré-visualização (Editar | Preview)                           #
+    # Modo Pré-visualização (Edit | Preview)                             #
     # ------------------------------------------------------------------ #
 
     @property
@@ -1572,8 +1801,8 @@ class FlashcardModalOverlay(QWidget):
             label.clear()
             label.hide()
             return False
-        max_w = max(240, self.panel.width() - 88)
-        max_h = 180
+        max_w = max(200, (self.panel.width() // 2) - 64)
+        max_h = 200
         if pix.width() > max_w or pix.height() > max_h:
             scaled = pix.scaled(
                 max_w,
@@ -1599,14 +1828,14 @@ class FlashcardModalOverlay(QWidget):
             self.front_edit.toPlainText(),
             reveal_cloze=False,
             has_image=has_front_img,
-            empty_placeholder="(Frente vazia)",
+            empty_placeholder=i18n.tr("flashcards.card.preview_empty_front"),
         )
         self._set_preview_face_text(
             self.preview_back_label,
             self.back_edit.toPlainText(),
             reveal_cloze=True,
             has_image=has_back_img,
-            empty_placeholder="(Verso vazio)",
+            empty_placeholder=i18n.tr("flashcards.card.preview_empty_back"),
         )
 
     def set_card_preview_mode(
@@ -1677,7 +1906,7 @@ class FlashcardModalOverlay(QWidget):
             return False
         name = self.quick_deck_input.text().strip()
         if not name:
-            self.card_error_label.setText("Informe um nome para o novo baralho.")
+            self.card_error_label.setText(i18n.tr("flashcards.card.err_no_deck_name"))
             self.card_error_label.show()
             self.quick_deck_input.setFocus()
             return False
@@ -1690,7 +1919,10 @@ class FlashcardModalOverlay(QWidget):
         # Adiciona ou seleciona o baralho retornado
         existing_idx = self.deck_combo.findData(result.id)
         if existing_idx < 0:
-            self.deck_combo.addItem(result.name, result.id)
+            self._card_decks.append((result.id, result.name))
+            self.deck_combo.addItem(
+                i18n.tr("flashcards.card.in_deck", deck=result.name), result.id
+            )
             existing_idx = self.deck_combo.count() - 1
         self.deck_combo.setCurrentIndex(existing_idx)
         self.quick_deck_input.clear()
@@ -1714,6 +1946,8 @@ class FlashcardModalOverlay(QWidget):
         self._card_submit_cb = on_submit
         self._cancel_cb = on_cancel
         self._last_edit_side = "front"
+        self._card_modal_kind = "edit" if card is not None else "new"
+        self._source_ref_label = ""
         self.set_card_preview_mode(False)
 
         self.quick_new_deck_btn.hide()
@@ -1723,10 +1957,13 @@ class FlashcardModalOverlay(QWidget):
         self.link_source_checkbox.setChecked(False)
 
         self.deck_combo.clear()
+        self._card_decks = [(d.id, d.name) for d in decks]
         target_deck_id = card.deck_id if card is not None else selected_deck_id
         selected_idx = 0
         for idx, deck in enumerate(decks):
-            self.deck_combo.addItem(deck.name, deck.id)
+            self.deck_combo.addItem(
+                i18n.tr("flashcards.card.in_deck", deck=deck.name), deck.id
+            )
             if target_deck_id is not None and deck.id == target_deck_id:
                 selected_idx = idx
         if decks:
@@ -1738,9 +1975,13 @@ class FlashcardModalOverlay(QWidget):
         self.set_side_image("front", card.front_image if card is not None else None)
         self.set_side_image("back", card.back_image if card is not None else None)
         self.card_error_label.hide()
-        self.card_save_btn.setText("Salvar card" if card is not None else "Adicionar card")
+        self.retranslate_ui()
 
-        title = "Editar card" if card is not None else "Novo card"
+        title = (
+            i18n.tr("flashcards.card.edit_title")
+            if card is not None
+            else i18n.tr("flashcards.card.new_title")
+        )
         self._open_page(self._PAGE_CARD, title, self.front_edit)
 
     def open_quick_card_editor(
@@ -1769,12 +2010,16 @@ class FlashcardModalOverlay(QWidget):
         self._source_page_pending = source_page if self._source_path_pending else None
         self._cancel_cb = on_cancel
         self._last_edit_side = "front"
+        self._card_modal_kind = "quick"
         self.set_card_preview_mode(False)
 
         self.deck_combo.clear()
+        self._card_decks = [(d.id, d.name) for d in decks]
         selected_idx = 0
         for idx, deck in enumerate(decks):
-            self.deck_combo.addItem(deck.name, deck.id)
+            self.deck_combo.addItem(
+                i18n.tr("flashcards.card.in_deck", deck=deck.name), deck.id
+            )
             if selected_deck_id is not None and deck.id == selected_deck_id:
                 selected_idx = idx
         if decks:
@@ -1785,8 +2030,6 @@ class FlashcardModalOverlay(QWidget):
         self.quick_deck_input.setText(suggested_new_deck_name if not decks else "")
         self.quick_deck_row.setVisible(can_create_deck and not decks)
 
-        self.swap_sides_btn.setText(f"⇄ {i18n.tr('flashcards.card.swap')}")
-        self.swap_sides_btn.setToolTip(i18n.tr("flashcards.card.swap_tooltip"))
         self.front_edit.setPlainText(initial_front)
         self.back_edit.setPlainText(initial_back)
         self.tags_edit.setText(initial_tags.strip())
@@ -1803,16 +2046,20 @@ class FlashcardModalOverlay(QWidget):
                 )
             else:
                 ref = source_label or note_stem
-            self.link_source_checkbox.setText(f"Vincular à nota de origem ({ref})")
+            self._source_ref_label = ref
+            self.link_source_checkbox.setText(
+                i18n.tr("flashcards.card.link_source_ref", ref=ref)
+            )
             self.link_source_checkbox.setToolTip(self._source_path_pending)
             self.link_source_checkbox.setChecked(True)
             self.link_source_checkbox.show()
         else:
+            self._source_ref_label = ""
             self.link_source_checkbox.setChecked(False)
             self.link_source_checkbox.hide()
 
         self.card_error_label.hide()
-        self.card_save_btn.setText("Criar card")
+        self.retranslate_ui()
 
         has_front_prefill = bool(initial_front) or self.has_side_image("front")
         has_back_prefill = bool(initial_back) or self.has_side_image("back")
@@ -1821,7 +2068,9 @@ class FlashcardModalOverlay(QWidget):
             if (can_create_deck and not decks)
             else (self.back_edit if (has_front_prefill and not has_back_prefill) else self.front_edit)
         )
-        self._open_page(self._PAGE_CARD, "Criar flashcard", focus_widget)
+        self._open_page(
+            self._PAGE_CARD, i18n.tr("flashcards.card.quick_title"), focus_widget
+        )
 
     def open_text_prompt(
         self,
@@ -2277,7 +2526,7 @@ class FlashcardModalOverlay(QWidget):
         if isinstance(state, str):
             return state.strip()
         if self._store is None:
-            raise FlashcardStoreError("Nenhum workspace aberto para salvar imagens.")
+            raise FlashcardStoreError(i18n.tr("flashcards.card.err_no_workspace"))
         saved_rel = self._store.save_media_image(state)
         newly_saved.append(saved_rel)
         return saved_rel
@@ -2291,7 +2540,7 @@ class FlashcardModalOverlay(QWidget):
                 if not self.create_quick_deck():
                     return False
             else:
-                self.card_error_label.setText("Crie um baralho antes de adicionar um card.")
+                self.card_error_label.setText(i18n.tr("flashcards.card.err_no_deck"))
                 self.card_error_label.show()
                 if not self.quick_deck_row.isHidden():
                     self.quick_deck_input.setFocus()
@@ -2299,12 +2548,12 @@ class FlashcardModalOverlay(QWidget):
         front = self.front_edit.toPlainText().strip()
         back = self.back_edit.toPlainText().strip()
         if not front and not self.has_side_image("front"):
-            self.card_error_label.setText("A frente do card não pode ficar vazia.")
+            self.card_error_label.setText(i18n.tr("flashcards.card.err_empty_front"))
             self.card_error_label.show()
             self.front_edit.setFocus()
             return False
         if not back and not self.has_side_image("back"):
-            self.card_error_label.setText("O verso do card não pode ficar vazio.")
+            self.card_error_label.setText(i18n.tr("flashcards.card.err_empty_back"))
             self.card_error_label.show()
             self.back_edit.setFocus()
             return False
@@ -2359,7 +2608,7 @@ class FlashcardModalOverlay(QWidget):
     def submit_text(self) -> bool:
         value = self.text_input.text().strip()
         if not value:
-            self.text_error_label.setText("O nome não pode ficar vazio.")
+            self.text_error_label.setText(i18n.tr("flashcards.card.err_empty_name"))
             self.text_error_label.show()
             self.text_input.setFocus()
             return False
@@ -2644,18 +2893,18 @@ class FlashcardModalOverlay(QWidget):
         selected = cursor.selectedText().replace("\u2029", "\n")
 
         if kind == "bold":
-            prefix, suffix, placeholder = "**", "**", "negrito"
+            prefix, suffix, placeholder = "**", "**", i18n.tr("flashcards.card.fmt_ph.bold")
         elif kind == "italic":
-            prefix, suffix, placeholder = "*", "*", "itálico"
+            prefix, suffix, placeholder = "*", "*", i18n.tr("flashcards.card.fmt_ph.italic")
         elif kind == "code":
             if "\n" in selected:
-                prefix, suffix, placeholder = "```\n", "\n```", "código"
+                prefix, suffix, placeholder = "```\n", "\n```", i18n.tr("flashcards.card.fmt_ph.code")
             else:
-                prefix, suffix, placeholder = "`", "`", "código"
+                prefix, suffix, placeholder = "`", "`", i18n.tr("flashcards.card.fmt_ph.code")
         elif kind == "highlight":
-            prefix, suffix, placeholder = "==", "==", "destaque"
+            prefix, suffix, placeholder = "==", "==", i18n.tr("flashcards.card.fmt_ph.highlight")
         elif kind == "cloze":
-            prefix, suffix, placeholder = "{{c1::", "}}", "omissão"
+            prefix, suffix, placeholder = "{{c1::", "}}", i18n.tr("flashcards.card.fmt_ph.cloze")
         else:
             return
 
