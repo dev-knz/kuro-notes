@@ -355,6 +355,48 @@ class CalendarFlashcardsUITests(unittest.TestCase):
         self.assertEqual({r.deck_name for r in future_revs}, {"Redes", "Lei 8112"})
         self.assertEqual(sum(r.count for r in future_revs), 2)
 
+    def test_editorial_month_heading_scale_and_no_clipping(self) -> None:
+        from mdnotes import i18n
+
+        prev_lang = i18n.get_language()
+        settings = QSettings(str(self.root / "cal_typo.ini"), QSettings.Format.IniFormat)
+        task_store = TaskStore(settings=settings)
+        cal = self._track(CalendarView(settings=settings, task_store=task_store))
+        cal.show()
+        try:
+            for pal_name in (theme.LIGHT, theme.DARK):
+                p = theme.palette(pal_name)
+                cal.setStyleSheet(theme.stylesheet(p))
+                cal.apply_theme(p)
+
+                month_px = cal.month_label.font().pixelSize()
+                day_px = cal.day_title_label.font().pixelSize()
+                self.assertGreaterEqual(month_px, 32)
+                self.assertLessEqual(month_px, 36)
+                self.assertGreater(month_px, day_px)
+
+                for lang, months in (
+                    (i18n.LANG_EN, (9, 11, 12)),
+                    (i18n.LANG_PT_BR, (2, 9, 12)),
+                ):
+                    i18n.set_language(lang)
+                    cal.retranslate_ui()
+                    for width, height in ((1280, 720), (1440, 900)):
+                        cal.resize(width, height)
+                        for month in months:
+                            cal.select_date(QDate(2026, month, 15))
+                            self.app.processEvents()
+                            hint = cal.month_label.sizeHint()
+                            self.assertGreaterEqual(cal.month_label.width(), hint.width())
+                            self.assertGreaterEqual(cal.month_label.height(), hint.height())
+                            # Garante que o rodapé continua integralmente visível
+                            bar_bottom = cal.weekly_summary_bar.mapTo(
+                                cal, cal.weekly_summary_bar.rect().bottomLeft()
+                            ).y()
+                            self.assertLessEqual(bar_bottom, cal.height())
+        finally:
+            i18n.set_language(prev_lang)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1404,9 +1404,10 @@ QSplitter#CalendarSplitter::handle {{
 QLabel#CalendarMonthTitle {{
     font-family: {SERIF_FONT};
     color: {cal_text};
-    font-size: 26px;
+    font-size: 34px;
     font-weight: 400;
-    letter-spacing: -0.2px;
+    letter-spacing: -0.45px;
+    padding: 0px 0px 1px 0px;
     background: transparent;
 }}
 QLabel#CalendarMonthSubtitle {{

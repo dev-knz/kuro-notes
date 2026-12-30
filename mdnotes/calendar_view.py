@@ -747,14 +747,16 @@ class CalendarView(QWidget):
 
         self.month_label = QLabel("")
         self.month_label.setObjectName("CalendarMonthTitle")
-        self.month_label.setFont(_create_calendar_serif_font(26))
+        month_font = _create_calendar_serif_font(34)
+        month_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.45)
+        self.month_label.setFont(month_font)
 
         self.month_stats_badge = QLabel("")
         self.month_stats_badge.setObjectName("CalendarMonthSubtitle")
 
         month_title_col = QVBoxLayout()
         month_title_col.setContentsMargins(0, 0, 0, 0)
-        month_title_col.setSpacing(3)
+        month_title_col.setSpacing(2)
         month_title_col.addWidget(self.month_label)
         month_title_col.addWidget(self.month_stats_badge)
 
@@ -782,7 +784,7 @@ class CalendarView(QWidget):
         self.next_month_btn.clicked.connect(self.next_month)
 
         header_row = QHBoxLayout()
-        header_row.setContentsMargins(10, 14, 10, 16)
+        header_row.setContentsMargins(10, 10, 10, 12)
         header_row.setSpacing(6)
         header_row.addLayout(month_title_col)
         header_row.addStretch(1)
