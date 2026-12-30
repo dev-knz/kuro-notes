@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QModelIndex, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -37,7 +38,6 @@ from PySide6.QtWidgets import (
 )
 
 from .. import icons
-from ..stats_widgets import StatsPalette, stats_colors
 from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 from .formatting import strip_card_formatting
 from .overlay import FlashcardModalOverlay
@@ -50,6 +50,9 @@ from .scheduler import (
     format_interval,
 )
 from .store import Card, FlashcardStore, FlashcardStoreError
+
+if TYPE_CHECKING:
+    from ..stats_widgets import StatsPalette
 
 DECK_META_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 
@@ -74,6 +77,8 @@ class DeckTableItemDelegate(QStyledItemDelegate):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        from ..stats_widgets import stats_colors
+
         self._palette: Palette = PALETTES[LIGHT]
         self._stats_colors: StatsPalette = stats_colors(self._palette)
         self._divider_color = QColor("#e2e0da")
@@ -95,6 +100,8 @@ class DeckTableItemDelegate(QStyledItemDelegate):
             parent.viewport().update()
 
     def set_theme(self, palette: Palette) -> None:
+        from ..stats_widgets import stats_colors
+
         self._palette = palette
         self._stats_colors = stats_colors(palette)
         is_blue = palette.name == BLUE

@@ -6,6 +6,7 @@ import random
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeyEvent, QPainter, QPixmap, QPolygonF
@@ -38,8 +39,6 @@ from ..flashcard_scratchpad import (
     FlashcardScratchpad,
     resolve_scratchpad_colors,
 )
-from ..stats_widgets import resolve_editorial_serif_family
-from ..study_stats import DeckMasteryStat, build_deck_mastery
 from ..theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, is_dark_theme
 from .browser import DECK_META_ROLE, CardBrowserWidget, DeckRowMeta, DeckTableItemDelegate
 from .formatting import has_card_formatting, render_card_html
@@ -63,6 +62,9 @@ from .transfer import (
     suggest_export_filename,
 )
 
+if TYPE_CHECKING:
+    from ..study_stats import DeckMasteryStat
+
 STUDY_LEARN_AHEAD_MINUTES = 20
 STUDY_IMAGE_MAX_HEIGHT = 340
 MAX_DECKS_CONTENT_WIDTH = 1020
@@ -78,6 +80,8 @@ _RATE_BTN_OBJECT_NAMES: dict[Rating, str] = {
 
 def _create_editorial_heading_font(pixel_size: int = 28) -> QFont:
     """Cria fonte serifada editorial vertical para o título da aba Flashcards."""
+    from ..stats_widgets import resolve_editorial_serif_family
+
     font = QFont(resolve_editorial_serif_family())
     font.setStyleHint(QFont.StyleHint.Serif)
     font.setWeight(QFont.Weight.Normal)
@@ -1511,6 +1515,8 @@ class FlashcardsWidget(QWidget):
 
         mastery_by_deck: dict[int, DeckMasteryStat] = {}
         if has_workspace:
+            from ..study_stats import build_deck_mastery
+
             all_cards = self.store.list_cards()
             review_logs = self.store.list_review_logs()
             ref_today = self._study_now.date() if self._study_now is not None else None

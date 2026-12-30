@@ -1639,7 +1639,9 @@ QLabel#FlashcardsTitle {{
     background: transparent;
 }}
 QLabel#FlashcardsEditorialTitle {{
+    font-family: {SERIF_FONT};
     color: {p.text_strong};
+    font-size: 28px;
     font-weight: 400;
     letter-spacing: -0.3px;
     background: transparent;

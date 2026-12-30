@@ -2685,22 +2685,23 @@ class EditorialDeckListTests(unittest.TestCase):
         from PySide6.QtGui import QFont
 
         from mdnotes import i18n, theme
-        from mdnotes.stats_widgets import resolve_editorial_serif_family
+        from mdnotes.stats_widgets import EDITORIAL_SERIF_FAMILIES
 
         prev_lang = i18n.get_language()
         try:
             i18n.set_language(i18n.LANG_EN)
             self.widget.retranslate_ui()
-            self.widget.apply_theme(theme.palette(theme.LIGHT))
+            light_pal = theme.palette(theme.LIGHT)
+            self.widget.setStyleSheet(theme.stylesheet(light_pal))
+            self.widget.apply_theme(light_pal)
 
             # Container editorial centralizado (~980–1040px)
             self.assertGreaterEqual(self.widget._decks_container.maximumWidth(), 980)
             self.assertLessEqual(self.widget._decks_container.maximumWidth(), 1040)
 
-            # Título "Flashcards" usa o helper serifado compartilhado (seguro em Windows offscreen)
+            # Título "Flashcards" usa família serifada editorial (seguro em Windows offscreen e com QSS ativo)
             title_font = self.widget.title_label.font()
-            self.assertEqual(title_font.family(), resolve_editorial_serif_family())
-            self.assertEqual(title_font.styleHint(), QFont.StyleHint.Serif)
+            self.assertIn(title_font.family(), EDITORIAL_SERIF_FAMILIES)
             self.assertFalse(title_font.italic())
             self.assertEqual(title_font.weight(), QFont.Weight.Normal)
             self.assertGreaterEqual(title_font.pixelSize(), 26)
