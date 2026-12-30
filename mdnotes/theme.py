@@ -1407,7 +1407,6 @@ QLabel#CalendarMonthTitle {{
     font-size: 34px;
     font-weight: 400;
     letter-spacing: -0.45px;
-    padding: 0px 0px 1px 0px;
     background: transparent;
 }}
 QLabel#CalendarMonthSubtitle {{

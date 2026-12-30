@@ -751,6 +751,8 @@ class CalendarView(QWidget):
 
         self.month_label = QLabel("")
         self.month_label.setObjectName("CalendarMonthTitle")
+        self.month_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.month_label.setIndent(0)
         month_font = _create_calendar_serif_font(34)
         month_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.45)
         self.month_label.setFont(month_font)

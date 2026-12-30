@@ -374,6 +374,11 @@ class CalendarFlashcardsUITests(unittest.TestCase):
                 self.assertGreaterEqual(month_px, 32)
                 self.assertLessEqual(month_px, 36)
                 self.assertGreater(month_px, day_px)
+                self.assertEqual(cal.month_label.indent(), 0)
+                self.assertEqual(
+                    cal.month_label.mapTo(cal, cal.month_label.rect().topLeft()).x(),
+                    cal.month_stats_badge.mapTo(cal, cal.month_stats_badge.rect().topLeft()).x(),
+                )
 
                 for lang, months in (
                     (i18n.LANG_EN, (9, 11, 12)),
