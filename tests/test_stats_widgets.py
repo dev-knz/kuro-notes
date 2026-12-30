@@ -633,6 +633,51 @@ class StatsWidgetsTests(unittest.TestCase):
                 self.assertEqual(wday.active, hm_day.level_combined > 0, wday.date)
         self.assertEqual(dash.weekly.active_days, 2)
 
+    def test_hero_readiness_numeral_scale_and_no_clipping(self) -> None:
+        from mdnotes import i18n
+        from mdnotes.study_stats_panel import StudyStatsPanel
+        from mdnotes.theme import stylesheet
+
+        prev_lang = i18n.get_language()
+        app = QApplication.instance()
+        prev_qss = app.styleSheet() if isinstance(app, QApplication) else ""
+        panel = StudyStatsPanel()
+        try:
+            self.assertGreaterEqual(panel.hero_value_label.font().pixelSize(), 64)
+            self.assertLessEqual(panel.hero_value_label.font().pixelSize(), 76)
+            self.assertGreaterEqual(panel.hero_word_label.font().pixelSize(), 28)
+            self.assertLessEqual(panel.hero_word_label.font().pixelSize(), 34)
+            self.assertTrue(panel.hero_word_label.font().italic())
+
+            for theme_key in (LIGHT, DARK, BLUE):
+                pal = PALETTES[theme_key]
+                if isinstance(app, QApplication):
+                    app.setStyleSheet(stylesheet(pal))
+                panel.apply_theme(pal)
+                for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
+                    i18n.set_language(lang)
+                    panel.retranslate_ui()
+                    panel.hero_value_label.setText("95%")
+                    for rw, rh in ((1280, 720), (1440, 900)):
+                        panel.resize(rw, rh)
+                        panel.show()
+                        QApplication.processEvents()
+                        self.assertGreaterEqual(
+                            panel.hero_value_label.height(),
+                            panel.hero_value_label.sizeHint().height(),
+                        )
+                        self.assertGreaterEqual(
+                            panel.hero_word_label.height(),
+                            panel.hero_word_label.sizeHint().height(),
+                        )
+                        self.assertFalse(panel.grab().isNull())
+        finally:
+            i18n.set_language(prev_lang)
+            if isinstance(app, QApplication):
+                app.setStyleSheet(prev_qss)
+            panel.close()
+            panel.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

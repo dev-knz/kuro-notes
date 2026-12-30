@@ -3302,14 +3302,18 @@ QLabel#StudyStatsSectionTitle {{
 }}
 QLabel#StudyStatsHeroValue {{
     color: {p.text_strong};
-    font-size: 54px;
-    font-weight: 600;
+    font-size: 68px;
+    font-weight: 700;
+    padding: 0px;
+    margin: 0px;
     background: transparent;
 }}
 QLabel#StudyStatsHeroWord {{
     color: {'#7DB8F2' if is_blue else ('#88ACD0' if is_dark else '#3E6E96')};
-    font-size: 28px;
+    font-size: 31px;
     font-style: italic;
+    padding: 0px 0px 8px 0px;
+    margin: 0px;
     background: transparent;
 }}
 QLabel#StudyStatsHeroSub {{

@@ -231,23 +231,28 @@ class StudyStatsPanel(QWidget):
         self._hero_left.setMinimumWidth(0)
         hl_lay = QVBoxLayout(self._hero_left)
         hl_lay.setContentsMargins(0, 0, 0, 0)
-        hl_lay.setSpacing(8)
+        hl_lay.setSpacing(4)
 
         self.readiness_kicker = QLabel("", self._hero_left)
         self.readiness_kicker.setObjectName("StudyStatsKicker")
         hl_lay.addWidget(self.readiness_kicker)
 
         hero_num_row = QHBoxLayout()
-        hero_num_row.setContentsMargins(0, 2, 0, 0)
+        hero_num_row.setContentsMargins(0, 0, 0, 0)
         hero_num_row.setSpacing(12)
 
         self.hero_value_label = QLabel("—", self._hero_left)
         self.hero_value_label.setObjectName("StudyStatsHeroValue")
-        self.hero_value_label.setFont(create_mono_font(40.0))
+        hero_val_font = create_mono_font(40.0)
+        hero_val_font.setPixelSize(68)
+        hero_val_font.setWeight(QFont.Weight.Bold)
+        self.hero_value_label.setFont(hero_val_font)
 
         self.hero_word_label = QLabel("", self._hero_left)
         self.hero_word_label.setObjectName("StudyStatsHeroWord")
-        self.hero_word_label.setFont(create_editorial_serif_font(23.0))
+        hero_word_font = create_editorial_serif_font(23.0)
+        hero_word_font.setPixelSize(31)
+        self.hero_word_label.setFont(hero_word_font)
 
         hero_num_row.addWidget(self.hero_value_label, 0, Qt.AlignmentFlag.AlignBottom)
         hero_num_row.addWidget(self.hero_word_label, 0, Qt.AlignmentFlag.AlignBottom)
@@ -262,7 +267,7 @@ class StudyStatsPanel(QWidget):
         self.readiness_gauge = ReadinessGaugeWidget(self._hero_left)
         hl_lay.addWidget(self.readiness_gauge)
 
-        hl_lay.addSpacing(6)
+        hl_lay.addSpacing(2)
         cta_row = QHBoxLayout()
         cta_row.setContentsMargins(0, 0, 0, 0)
         cta_row.setSpacing(12)
@@ -291,12 +296,13 @@ class StudyStatsPanel(QWidget):
             self.readiness_kicker,
         )
 
-        # Coluna direita do Hero: 4 linhas limpas empilhadas com hairline
+        # Coluna direita do Hero: 4 linhas limpas distribuídas verticalmente com equilíbrio
         self._hero_right = QWidget(self._content)
         self._hero_right.setMinimumWidth(0)
         hr_lay = QVBoxLayout(self._hero_right)
-        hr_lay.setContentsMargins(0, 6, 0, 0)
+        hr_lay.setContentsMargins(0, 2, 0, 2)
         hr_lay.setSpacing(0)
+        hr_lay.addStretch(1)
 
         self.kpi_due = _KpiRow(show_divider=True, parent=self._hero_right)
         self.kpi_streak = _KpiRow(show_divider=True, parent=self._hero_right)
