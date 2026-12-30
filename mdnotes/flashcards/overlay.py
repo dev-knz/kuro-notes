@@ -7,7 +7,7 @@ problemas de empilhamento/foco em compositores Wayland (ex.: Niri).
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QMimeData, QRectF, QSize, Qt, Signal
@@ -828,23 +828,66 @@ class FlashcardModalOverlay(QWidget):
         self.import_summary_label.setWordWrap(True)
         layout.addWidget(self.import_summary_label)
 
-        deck_lbl = QLabel("Baralho de destino:", page)
-        deck_lbl.setObjectName("PanelTitle")
-        layout.addWidget(deck_lbl)
+        self.import_counts_label = QLabel("", page)
+        self.import_counts_label.setObjectName("FlashcardsSubtitle")
+        self.import_counts_label.setWordWrap(True)
+        self.import_counts_label.hide()
+        layout.addWidget(self.import_counts_label)
+
+        self._import_deck_lbl = QLabel(i18n.tr("flashcards.import.dest_deck"), page)
+        self._import_deck_lbl.setObjectName("PanelTitle")
+        layout.addWidget(self._import_deck_lbl)
 
         self.import_deck_combo = QComboBox(page)
         self.import_deck_combo.installEventFilter(self)
         layout.addWidget(self.import_deck_combo)
 
-        dup_lbl = QLabel("Duplicatas (mesma frente no baralho):", page)
-        dup_lbl.setObjectName("PanelTitle")
-        layout.addWidget(dup_lbl)
+        self.import_delim_container = QWidget(page)
+        delim_lay = QHBoxLayout(self.import_delim_container)
+        delim_lay.setContentsMargins(0, 0, 0, 0)
+        delim_lay.setSpacing(8)
+        self._import_delim_lbl = QLabel(i18n.tr("flashcards.import.delimiter"), self.import_delim_container)
+        self._import_delim_lbl.setObjectName("PanelTitle")
+        self.import_delim_combo = QComboBox(self.import_delim_container)
+        self.import_delim_combo.addItem(i18n.tr("flashcards.import.delim_auto"), None)
+        self.import_delim_combo.addItem(i18n.tr("flashcards.import.delim_comma"), ",")
+        self.import_delim_combo.addItem(i18n.tr("flashcards.import.delim_semicolon"), ";")
+        self.import_delim_combo.addItem(i18n.tr("flashcards.import.delim_tab"), "\t")
+        self.import_delim_combo.installEventFilter(self)
+        self.import_delim_combo.currentIndexChanged.connect(self._on_import_delim_changed)
+        delim_lay.addWidget(self._import_delim_lbl)
+        delim_lay.addWidget(self.import_delim_combo, 1)
+        self.import_delim_container.hide()
+        layout.addWidget(self.import_delim_container)
+
+        self._import_dup_lbl = QLabel("Duplicatas (mesma frente no baralho):", page)
+        self._import_dup_lbl.setObjectName("PanelTitle")
+        layout.addWidget(self._import_dup_lbl)
 
         self.import_duplicate_combo = QComboBox(page)
-        self.import_duplicate_combo.addItem("Ignorar duplicatas", "skip")
+        self.import_duplicate_combo.addItem(i18n.tr("flashcards.import.skip_duplicates"), "skip")
         self.import_duplicate_combo.addItem("Atualizar cards existentes", "update")
         self.import_duplicate_combo.installEventFilter(self)
         layout.addWidget(self.import_duplicate_combo)
+
+        self.import_skip_dups_check = QCheckBox(i18n.tr("flashcards.import.skip_duplicates"), page)
+        self.import_skip_dups_check.setChecked(True)
+        self.import_skip_dups_check.toggled.connect(self._on_import_skip_dups_toggled)
+        self.import_skip_dups_check.hide()
+        layout.addWidget(self.import_skip_dups_check)
+
+        self._import_preview_lbl = QLabel("", page)
+        self._import_preview_lbl.setObjectName("PanelTitle")
+        self._import_preview_lbl.hide()
+        layout.addWidget(self._import_preview_lbl)
+
+        self.import_preview_box = QFrame(page)
+        self.import_preview_box.setObjectName("FlashcardsImportPreviewBox")
+        self._import_preview_layout = QVBoxLayout(self.import_preview_box)
+        self._import_preview_layout.setContentsMargins(10, 8, 10, 8)
+        self._import_preview_layout.setSpacing(4)
+        self.import_preview_box.hide()
+        layout.addWidget(self.import_preview_box)
 
         self.import_error_label = QLabel("", page)
         self.import_error_label.setObjectName("FlashcardsModalError")
@@ -857,12 +900,12 @@ class FlashcardModalOverlay(QWidget):
         btn_row.setSpacing(8)
         btn_row.addStretch(1)
 
-        self.import_cancel_btn = QPushButton("Cancelar", page)
+        self.import_cancel_btn = QPushButton(i18n.tr("flashcards.import.cancel"), page)
         self.import_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
         self.import_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.import_cancel_btn.clicked.connect(self.dismiss)
 
-        self.import_ok_btn = QPushButton("Importar", page)
+        self.import_ok_btn = QPushButton(i18n.tr("flashcards.import.confirm"), page)
         self.import_ok_btn.setObjectName("FlashcardsPrimaryBtn")
         self.import_ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.import_ok_btn.clicked.connect(self.submit_import)
@@ -870,6 +913,7 @@ class FlashcardModalOverlay(QWidget):
         btn_row.addWidget(self.import_cancel_btn)
         btn_row.addWidget(self.import_ok_btn)
         layout.addLayout(btn_row)
+        self._import_delim_cb: Callable[[str | None, bool], None] | None = None
         return page
 
     def _build_stats_page(self) -> QWidget:
@@ -1803,6 +1847,68 @@ class FlashcardModalOverlay(QWidget):
 
         self._open_page(self._PAGE_EXPORT, "Exportar baralhos", self.export_deck_combo)
 
+    def update_import_preview(
+        self,
+        *,
+        summary_text: str | None = None,
+        counts_text: str = "",
+        preview_samples: Sequence[tuple[str, str]] = (),
+        error_text: str = "",
+    ) -> None:
+        if summary_text is not None:
+            self.import_summary_label.setText(summary_text)
+        if counts_text:
+            self.import_counts_label.setText(counts_text)
+            self.import_counts_label.show()
+        else:
+            self.import_counts_label.hide()
+
+        while self._import_preview_layout.count():
+            item = self._import_preview_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+        samples = list(preview_samples)[:5]
+        if samples:
+            self._import_preview_lbl.setText(
+                i18n.tr("flashcards.import.preview_label", count=len(samples))
+            )
+            self._import_preview_lbl.show()
+            for front, back in samples:
+                f_line = " ".join(front.split())
+                b_line = " ".join(back.split())
+                if len(f_line) > 42:
+                    f_line = f_line[:41].rstrip() + "…"
+                if len(b_line) > 42:
+                    b_line = b_line[:41].rstrip() + "…"
+                row_lbl = QLabel(f"{f_line}  →  {b_line}", self.import_preview_box)
+                row_lbl.setObjectName("FlashcardsImportPreviewRow")
+                self._import_preview_layout.addWidget(row_lbl)
+            self.import_preview_box.show()
+        else:
+            self._import_preview_lbl.hide()
+            self.import_preview_box.hide()
+
+        if error_text:
+            self.import_error_label.setText(error_text)
+            self.import_error_label.show()
+        else:
+            self.import_error_label.hide()
+
+    def _on_import_delim_changed(self, _index: int) -> None:
+        if self._import_delim_cb is not None:
+            delim = self.import_delim_combo.currentData()
+            self._import_delim_cb(delim, self.import_skip_dups_check.isChecked())
+
+    def _on_import_skip_dups_toggled(self, checked: bool) -> None:
+        self.import_duplicate_combo.blockSignals(True)
+        self.import_duplicate_combo.setCurrentIndex(0 if checked else 1)
+        self.import_duplicate_combo.blockSignals(False)
+        if self._import_delim_cb is not None:
+            delim = self.import_delim_combo.currentData()
+            self._import_delim_cb(delim, checked)
+
     def open_import_prompt(
         self,
         summary_text: str,
@@ -1811,10 +1917,27 @@ class FlashcardModalOverlay(QWidget):
         *,
         on_submit: Callable[[int | None, str], str | None],
         on_cancel: Callable[[], None] | None = None,
+        show_delimiter: bool = False,
+        current_delimiter: str | None = None,
+        counts_text: str = "",
+        preview_samples: Sequence[tuple[str, str]] = (),
+        use_skip_checkbox: bool = False,
+        on_options_changed: Callable[[str | None, bool], None] | None = None,
     ) -> None:
         self._clear_callbacks()
         self._import_submit_cb = on_submit
         self._cancel_cb = on_cancel
+        self._import_delim_cb = None
+
+        self._import_deck_lbl.setText(i18n.tr("flashcards.import.dest_deck"))
+        self._import_delim_lbl.setText(i18n.tr("flashcards.import.delimiter"))
+        self.import_delim_combo.setItemText(0, i18n.tr("flashcards.import.delim_auto"))
+        self.import_delim_combo.setItemText(1, i18n.tr("flashcards.import.delim_comma"))
+        self.import_delim_combo.setItemText(2, i18n.tr("flashcards.import.delim_semicolon"))
+        self.import_delim_combo.setItemText(3, i18n.tr("flashcards.import.delim_tab"))
+        self.import_skip_dups_check.setText(i18n.tr("flashcards.import.skip_duplicates"))
+        self.import_cancel_btn.setText(i18n.tr("flashcards.import.cancel"))
+        self.import_ok_btn.setText(i18n.tr("flashcards.import.confirm"))
 
         self.import_summary_label.setText(summary_text)
         self.import_deck_combo.clear()
@@ -1822,10 +1945,39 @@ class FlashcardModalOverlay(QWidget):
         for deck in decks:
             self.import_deck_combo.addItem(deck.name, deck.id)
         self.import_deck_combo.setCurrentIndex(0)
-        self.import_duplicate_combo.setCurrentIndex(0)
-        self.import_error_label.hide()
 
-        self._open_page(self._PAGE_IMPORT, "Importar baralho", self.import_deck_combo)
+        self.import_delim_combo.blockSignals(True)
+        delim_idx = 0
+        if current_delimiter is not None:
+            for idx in range(self.import_delim_combo.count()):
+                if self.import_delim_combo.itemData(idx) == current_delimiter:
+                    delim_idx = idx
+                    break
+        self.import_delim_combo.setCurrentIndex(delim_idx)
+        self.import_delim_combo.blockSignals(False)
+        self.import_delim_container.setVisible(show_delimiter)
+
+        self.import_duplicate_combo.setCurrentIndex(0)
+        self.import_skip_dups_check.blockSignals(True)
+        self.import_skip_dups_check.setChecked(True)
+        self.import_skip_dups_check.blockSignals(False)
+        self.import_skip_dups_check.setVisible(use_skip_checkbox)
+        self._import_dup_lbl.setVisible(not use_skip_checkbox)
+        self.import_duplicate_combo.setVisible(not use_skip_checkbox)
+
+        self.update_import_preview(
+            summary_text=summary_text,
+            counts_text=counts_text,
+            preview_samples=preview_samples,
+            error_text="",
+        )
+        self._import_delim_cb = on_options_changed
+
+        self._open_page(
+            self._PAGE_IMPORT,
+            i18n.tr("flashcards.import.title"),
+            self.import_deck_combo,
+        )
 
     def _render_statistics(self, stats: StudyStatistics) -> None:
         is_blue = self._palette is not None and self._palette.name == BLUE

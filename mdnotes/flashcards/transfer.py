@@ -253,7 +253,8 @@ def _coerce_tags(raw: Any) -> str:
 
 def suggest_export_filename(deck_name: str | None = None, fmt: str = "json") -> str:
     """Sugere um nome de arquivo seguro para a exportação."""
-    ext = "csv" if fmt.lower() == "csv" else "json"
+    low = fmt.lower()
+    ext = low if low in ("csv", "tsv") else "json"
     if not deck_name:
         return f"flashcards-backup.{ext}"
     slug = re.sub(r'[\\/:*?"<>|]+', "_", deck_name.strip()).strip(" .")
@@ -270,11 +271,13 @@ def export_decks(
     fmt: str | None = None,
     now: datetime | None = None,
 ) -> ExportResult:
-    """Exporta um baralho específico ou todos os baralhos para JSON ou CSV (UTF-8)."""
+    """Exporta um baralho específico ou todos os baralhos para JSON, CSV ou TSV (UTF-8)."""
+    from ..flashcard_io import ImportedCard, export_delimited
+
     target = Path(path).expanduser()
     resolved_fmt = (fmt or target.suffix.lstrip(".")).strip().lower()
-    if resolved_fmt not in ("json", "csv"):
-        raise FlashcardStoreError("Formato de exportação não suportado. Use .json ou .csv.")
+    if resolved_fmt not in ("json", "csv", "tsv"):
+        raise FlashcardStoreError("Formato de exportação não suportado. Use .json, .csv ou .tsv.")
 
     decks: list[Deck]
     if deck_id is not None:
@@ -319,13 +322,13 @@ def export_decks(
         content = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         _atomic_write_text(target, content)
     else:
-        buf = io.StringIO()
-        writer = csv.writer(buf, delimiter=",", lineterminator="\n")
-        writer.writerow(["front", "back", "tags"])
-        for _, cards in cards_by_deck:
-            for card in cards:
-                writer.writerow([card.front, card.back, card.tags])
-        _atomic_write_text(target, buf.getvalue())
+        delim = "\t" if resolved_fmt == "tsv" else ","
+        rows = [
+            ImportedCard(front=card.front, back=card.back, deck=d.name, tags=card.tags)
+            for d, cards in cards_by_deck
+            for card in cards
+        ]
+        export_delimited(rows, target, delimiter=delim, include_deck=False)
 
     return ExportResult(
         path=target,

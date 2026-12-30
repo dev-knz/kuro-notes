@@ -276,5 +276,134 @@ class FlashcardIOTests(unittest.TestCase):
             import_delimited(bin_csv)
 
 
+class FlashcardIOUITests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls._app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name).resolve()
+        self._widgets: list[object] = []
+
+    def tearDown(self) -> None:
+        for w in self._widgets:
+            if hasattr(w, "cleanup"):
+                w.cleanup()
+            if hasattr(w, "close"):
+                w.close()
+            if hasattr(w, "deleteLater"):
+                w.deleteLater()
+        self._app.processEvents()
+        self._tmp.cleanup()
+
+    def test_import_apkg_csv_preview_cancel_anki21b_and_export_csv_tsv(self) -> None:
+        from unittest.mock import patch
+
+        from mdnotes import i18n, theme
+        from mdnotes.flashcards import FlashcardsWidget
+
+        widget = FlashcardsWidget(workspace=self.root)
+        self._widgets.append(widget)
+        widget.apply_theme(theme.palette(theme.BLUE))
+        widget.show()
+        self._app.processEvents()
+
+        # 1) Import .apkg com pré-visualização: cancelar NÃO altera o store
+        db_bytes = _build_anki_sqlite(
+            self.root / "ui.sqlite",
+            decks={"1": {"id": 1, "name": "Direito"}},
+            models={"1": {"id": 1, "type": 0}},
+            notes=[
+                (1, 1, " tag1 ", "Pergunta 1\x1fResposta 1"),
+                (2, 1, " tag2 ", "Pergunta 2\x1fResposta 2"),
+            ],
+            cards=[(1, 1, 1), (2, 2, 1)],
+        )
+        apkg = _write_apkg(self.root / "ui.apkg", {"collection.anki2": db_bytes})
+
+        with patch("PySide6.QtWidgets.QFileDialog.getOpenFileName", return_value=(str(apkg), "")):
+            widget.prompt_import_decks()
+        self._app.processEvents()
+        self.assertTrue(widget.overlay.is_open)
+        self.assertTrue(widget.overlay.import_preview_box.isVisible())
+        self.assertFalse(widget.overlay.import_delim_container.isVisible())
+        widget.overlay.dismiss()
+        self._app.processEvents()
+        self.assertEqual(widget.store.list_decks(), [])
+
+        # Confirmar grava os cards e atualiza tabela
+        with patch("PySide6.QtWidgets.QFileDialog.getOpenFileName", return_value=(str(apkg), "")):
+            widget.prompt_import_decks()
+        self._app.processEvents()
+        self.assertTrue(widget.overlay.submit_import())
+        self._app.processEvents()
+        decks = widget.store.list_decks()
+        self.assertEqual(len(decks), 1)
+        self.assertEqual(decks[0].name, "Direito")
+        self.assertEqual(decks[0].total_count, 2)
+
+        # 2) Import .csv com override de delimitador (;) e amostra visível
+        csv_file = self.root / "lista.csv"
+        csv_file.write_text("frente;verso;tags\nQ3;A3;prova\n", encoding="utf-8-sig")
+        with patch("PySide6.QtWidgets.QFileDialog.getOpenFileName", return_value=(str(csv_file), "")):
+            widget.prompt_import_decks()
+        self._app.processEvents()
+        self.assertTrue(widget.overlay.is_open)
+        self.assertTrue(widget.overlay.import_delim_container.isVisible())
+        self.assertEqual(widget.overlay.import_delim_combo.currentData(), ";")
+        self.assertTrue(widget.overlay.submit_import())
+        self._app.processEvents()
+        self.assertEqual(len(widget.store.list_decks()), 2)
+
+        # 3) Erro anki21b mostra aviso claro sem alterar baralhos
+        bad_apkg = _write_apkg(
+            self.root / "only21b.apkg",
+            {"collection.anki21b": b"\x28\xb5\x2f\xfdFAKE"},
+        )
+        with patch("PySide6.QtWidgets.QFileDialog.getOpenFileName", return_value=(str(bad_apkg), "")):
+            widget.prompt_import_decks()
+        self._app.processEvents()
+        self.assertTrue(widget.overlay.is_open)
+        self.assertIn("anki21b", widget.overlay.confirm_message_label.text().lower())
+        widget.overlay.dismiss()
+        self.assertEqual(len(widget.store.list_decks()), 2)
+
+        # 4) Exportar .csv e .tsv
+        csv_out = self.root / "exported.csv"
+        tsv_out = self.root / "exported.tsv"
+        with patch(
+            "PySide6.QtWidgets.QFileDialog.getSaveFileName",
+            return_value=(str(csv_out), "CSV (*.csv)"),
+        ):
+            widget.prompt_export_decks(deck_id=decks[0].id)
+        self.assertTrue(csv_out.resolve().is_file())
+        self.assertIn("Pergunta 1", csv_out.read_text(encoding="utf-8"))
+
+        with patch(
+            "PySide6.QtWidgets.QFileDialog.getSaveFileName",
+            return_value=(str(tsv_out), "TSV (*.tsv)"),
+        ):
+            widget.prompt_export_decks(deck_id=decks[0].id)
+        self.assertTrue(tsv_out.resolve().is_file())
+        self.assertIn("Pergunta 1\tResposta 1", tsv_out.read_text(encoding="utf-8"))
+
+        # 5) Paridade en / pt_BR e 3 temas
+        for key in (
+            "flashcards.import.title",
+            "flashcards.import.delimiter",
+            "flashcards.import.skip_duplicates",
+            "flashcards.export.filter_tsv",
+        ):
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_EN])
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_PT_BR])
+
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            qss = theme.stylesheet(theme.palette(theme_name))
+            self.assertIn("QFrame#FlashcardsImportPreviewBox", qss)
+
+
 if __name__ == "__main__":
     unittest.main()

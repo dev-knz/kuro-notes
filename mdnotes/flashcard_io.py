@@ -76,6 +76,7 @@ class ImportedCard:
     back: str
     deck: str
     tags: str = ""
+    schedule_meta: dict[str, Any] | None = None
 
     def dedup_key(self) -> tuple[str, str, str]:
         return (
@@ -258,8 +259,9 @@ def _select_apkg_sqlite_bytes(zf: zipfile.ZipFile) -> tuple[bytes, bool]:
 def _load_anki_metadata(
     conn: sqlite3.Connection,
     fallback_deck: str,
-) -> tuple[dict[int, str], dict[int, int]]:
-    """Lê `col.decks` (`did -> nome`) e `col.models` (`mid -> type`, 1=cloze)."""
+) -> tuple[int | None, dict[int, str], dict[int, int]]:
+    """Lê `col.crt`, `col.decks` (`did -> nome`) e `col.models` (`mid -> type`, 1=cloze)."""
+    crt_ts: int | None = None
     deck_names: dict[int, str] = {}
     model_types: dict[int, int] = {}
 
@@ -267,10 +269,17 @@ def _load_anki_metadata(
         str(row["name"]).lower()
         for row in conn.execute("PRAGMA table_info(col)").fetchall()
     }
-    select_cols = [c for c in ("decks", "models") if c in col_cols]
+    select_cols = [c for c in ("crt", "decks", "models") if c in col_cols]
     if select_cols:
         row = conn.execute(f"SELECT {', '.join(select_cols)} FROM col LIMIT 1").fetchone()
         if row is not None:
+            if "crt" in col_cols and row["crt"] is not None:
+                try:
+                    val = int(row["crt"])
+                    if val > 0:
+                        crt_ts = val
+                except (TypeError, ValueError):
+                    crt_ts = None
             if "decks" in col_cols and row["decks"]:
                 try:
                     decks_json = json.loads(str(row["decks"]))
@@ -303,7 +312,7 @@ def _load_anki_metadata(
                 except json.JSONDecodeError:
                     pass
 
-    return deck_names, model_types
+    return crt_ts, deck_names, model_types
 
 
 def import_apkg(
@@ -345,14 +354,31 @@ def import_apkg(
         try:
             conn = sqlite3.connect(str(db_path))
             conn.row_factory = sqlite3.Row
-            deck_names, model_types = _load_anki_metadata(conn, fallback_deck)
+            crt_ts, deck_names, model_types = _load_anki_metadata(conn, fallback_deck)
+            notes_cols = {
+                str(r["name"]).lower()
+                for r in conn.execute("PRAGMA table_info(notes)").fetchall()
+            }
+            cards_cols = {
+                str(r["name"]).lower()
+                for r in conn.execute("PRAGMA table_info(cards)").fetchall()
+            }
+            mid_expr = "n.mid" if "mid" in notes_cols else "0 AS mid"
+            sched_cols = ("type", "queue", "due", "ivl", "factor", "reps", "lapses")
+            has_sched = all(c in cards_cols for c in sched_cols)
+            sched_select = (
+                ", c.type, c.queue, c.due, c.ivl, c.factor, c.reps, c.lapses"
+                if has_sched
+                else ""
+            )
             rows = conn.execute(
-                """
+                f"""
                 SELECT
                     c.did,
-                    n.mid,
+                    {mid_expr},
                     n.flds,
                     n.tags
+                    {sched_select}
                 FROM cards c
                 JOIN notes n ON n.id = c.nid
                 ORDER BY c.id ASC
@@ -405,8 +431,26 @@ def import_apkg(
             did = -1
         deck_name = deck_names.get(did, fallback_deck)
         tags = _normalize_tags(str(row["tags"] or ""))
+        sched_meta: dict[str, Any] | None = None
+        if has_sched:
+            sched_meta = {
+                "crt": crt_ts,
+                "type": int(row["type"] or 0),
+                "queue": int(row["queue"] or 0),
+                "due": int(row["due"] or 0),
+                "ivl": int(row["ivl"] or 0),
+                "factor": int(row["factor"] or 0),
+                "reps": int(row["reps"] or 0),
+                "lapses": int(row["lapses"] or 0),
+            }
 
-        card = ImportedCard(front=front, back=back, deck=deck_name, tags=tags)
+        card = ImportedCard(
+            front=front,
+            back=back,
+            deck=deck_name,
+            tags=tags,
+            schedule_meta=sched_meta,
+        )
         key = card.dedup_key()
         if skip_duplicates and key in seen:
             duplicates += 1

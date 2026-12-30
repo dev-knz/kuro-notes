@@ -1864,6 +1864,17 @@ QFrame#FlashcardsModalPanel {{
     border: 1px solid {p.border};
     border-radius: 12px;
 }}
+QFrame#FlashcardsImportPreviewBox {{
+    background: {'#1D314D' if is_blue else (p.sidebar_bg if is_dark else p.sidebar_bg)};
+    border: 1px solid {p.border};
+    border-radius: 7px;
+}}
+QLabel#FlashcardsImportPreviewRow {{
+    color: {p.text};
+    font-family: {MONO_FONT};
+    font-size: 11.5px;
+    background: transparent;
+}}
 QLabel#FlashcardsModalTitle {{
     color: {p.text_strong};
     font-size: 15px;

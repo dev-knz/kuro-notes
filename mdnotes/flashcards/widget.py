@@ -1435,24 +1435,33 @@ class FlashcardsWidget(QWidget):
 
         start_dir = self.store.workspace or Path.home()
         suggested = start_dir / suggest_export_filename(deck_name, "json")
-        json_filter = "Backup completo JSON (*.json)"
-        csv_filter = "CSV compatível com Anki (*.csv)"
+        json_filter = i18n.tr("flashcards.export.filter_json")
+        csv_filter = i18n.tr("flashcards.export.filter_csv")
+        tsv_filter = i18n.tr("flashcards.export.filter_tsv")
         target_str, selected_filter = QFileDialog.getSaveFileName(
             self,
-            "Exportar baralho" if deck_name else "Exportar baralhos",
+            i18n.tr("flashcards.export.single_title")
+            if deck_name
+            else i18n.tr("flashcards.export.title"),
             str(suggested),
-            f"{json_filter};;{csv_filter}",
+            f"{json_filter};;{csv_filter};;{tsv_filter}",
         )
         if not target_str:
             return
 
         target = Path(target_str)
         suffix = target.suffix.lower()
-        if suffix == ".csv":
+        sel_low = (selected_filter or "").lower()
+        if suffix == ".tsv":
+            fmt = "tsv"
+        elif suffix == ".csv":
             fmt = "csv"
         elif suffix == ".json":
             fmt = "json"
-        elif "csv" in (selected_filter or "").lower():
+        elif "tsv" in sel_low:
+            fmt = "tsv"
+            target = target.with_suffix(".tsv")
+        elif "csv" in sel_low:
             fmt = "csv"
             target = target.with_suffix(".csv")
         else:
@@ -1468,73 +1477,265 @@ class FlashcardsWidget(QWidget):
                 now=self._study_now,
             )
         except FlashcardStoreError as exc:
-            self.overlay.open_notice("Erro ao exportar", str(exc))
+            self.overlay.open_notice(i18n.tr("flashcards.export.error_title"), str(exc))
             return
 
         self.show_toast(format_export_summary(result, deck_name=deck_name))
 
     def prompt_import_decks(self) -> None:
+        from ..flashcard_io import (
+            FlashcardIOError,
+            ImportReport,
+            UnsupportedApkgFormatError,
+            import_flashcards_file,
+        )
+
         if self.store.workspace is None:
             return
         start_dir = str(self.store.workspace or Path.home())
         file_str, _ = QFileDialog.getOpenFileName(
             self,
-            "Importar baralho",
+            i18n.tr("flashcards.import.title"),
             start_dir,
-            "Baralhos (*.apkg *.json *.csv *.txt);;"
-            "Pacote Anki (*.apkg);;"
+            "Flashcards (*.apkg *.csv *.tsv *.json *.txt);;"
+            "Anki (*.apkg);;"
+            "CSV / TSV (*.csv *.tsv *.txt);;"
             "JSON (*.json);;"
-            "CSV / Anki (*.csv *.txt);;"
-            "Todos os arquivos (*)",
+            "All files (*)",
         )
         if not file_str:
             return
 
         source_path = Path(file_str)
-        try:
-            preview = parse_import_file(source_path)
-        except FlashcardStoreError as exc:
-            self.overlay.open_notice("Erro ao importar", str(exc))
-            return
+        suffix = source_path.suffix.lower()
 
-        if preview.card_count == 0:
-            self.overlay.open_notice(
-                "Importar baralho",
-                "Nenhum card válido foi encontrado no arquivo selecionado.",
+        # Backup JSON nativo preserva agendamentos SM-2 via transfer.py
+        if suffix == ".json":
+            try:
+                preview = parse_import_file(source_path)
+            except FlashcardStoreError as exc:
+                self.overlay.open_notice(i18n.tr("flashcards.import.error_title"), str(exc))
+                return
+
+            if preview.card_count == 0:
+                self.overlay.open_notice(
+                    i18n.tr("flashcards.import.title"),
+                    i18n.tr("flashcards.import.empty"),
+                )
+                return
+
+            card_word = "card detectado" if preview.card_count == 1 else "cards detectados"
+            summary_text = (
+                f"{source_path.name} · {preview.format.upper()} · {preview.card_count} {card_word}"
+            )
+            if preview.is_multi_deck:
+                auto_label = i18n.tr("flashcards.import.keep_original", count=len(preview.decks))
+            else:
+                auto_label = i18n.tr("flashcards.import.auto_create", name=preview.decks[0].name)
+
+            samples: list[tuple[str, str]] = []
+            for d in preview.decks:
+                for c in d.cards:
+                    samples.append((c.front, c.back))
+                    if len(samples) >= 5:
+                        break
+                if len(samples) >= 5:
+                    break
+
+            decks = self.store.list_decks(now=self._study_now)
+
+            def _on_submit_json(target_deck_id: int | None, dup_mode: str) -> str | None:
+                try:
+                    result = import_decks(
+                        self.store,
+                        source_path,
+                        target_deck_id=target_deck_id,
+                        on_duplicate=dup_mode,
+                        now=self._study_now,
+                    )
+                except FlashcardStoreError as exc:
+                    return str(exc)
+                self.refresh()
+                self.show_toast(format_import_summary(result))
+                return None
+
+            self.overlay.open_import_prompt(
+                summary_text,
+                auto_label,
+                decks,
+                on_submit=_on_submit_json,
+                preview_samples=samples,
             )
             return
 
-        card_word = "card detectado" if preview.card_count == 1 else "cards detectados"
-        summary_text = (
-            f"{source_path.name} · {preview.format.upper()} · {preview.card_count} {card_word}"
-        )
-        if preview.is_multi_deck:
-            auto_label = f"Criar automaticamente ({len(preview.decks)} baralhos do arquivo)"
-        else:
-            auto_label = f'Criar automaticamente ("{preview.decks[0].name}")'
-
+        # Fluxo .apkg / .csv / .tsv via motor puro mdnotes/flashcard_io.py
         decks = self.store.list_decks(now=self._study_now)
+        deck_name_by_id = {d.id: d.name for d in decks}
+        existing_keys: list[tuple[str, str, str]] = []
+        for deck_obj in decks:
+            for c in self.store.list_cards(deck_id=deck_obj.id):
+                existing_keys.append((deck_obj.name, c.front, c.back))
 
-        def _on_submit(target_deck_id: int | None, dup_mode: str) -> str | None:
+        state: dict[str, object] = {"report": None, "delimiter": None, "skip_dups": True}
+
+        def _parse(delim: str | None, skip_dups: bool) -> ImportReport:
+            return import_flashcards_file(
+                source_path,
+                delimiter=delim,
+                existing_keys=existing_keys,
+                skip_duplicates=skip_dups,
+            )
+
+        try:
+            report = _parse(None, True)
+        except (UnsupportedApkgFormatError, FlashcardIOError) as exc:
+            self.overlay.open_notice(i18n.tr("flashcards.import.error_title"), str(exc))
+            return
+
+        if report.imported == 0 and report.duplicates == 0:
+            self.overlay.open_notice(
+                i18n.tr("flashcards.import.title"),
+                i18n.tr("flashcards.import.empty"),
+            )
+            return
+
+        state["report"] = report
+        state["delimiter"] = report.delimiter
+
+        def _build_texts(rep: ImportReport) -> tuple[str, str, list[tuple[str, str]]]:
+            summary = f"{source_path.name} · {rep.format.upper()}"
+            counts = i18n.tr(
+                "flashcards.import.counts",
+                found=rep.imported,
+                skipped=rep.skipped_empty + rep.skipped_unsupported,
+                duplicates=rep.duplicates,
+            )
+            preview_rows = [(c.front, c.back) for c in rep.cards[:5]]
+            return summary, counts, preview_rows
+
+        summary_text, counts_text, preview_rows = _build_texts(report)
+        deck_names = list(report.decks_summary.keys())
+        if len(deck_names) > 1:
+            auto_label = i18n.tr("flashcards.import.keep_original", count=len(deck_names))
+        else:
+            single_name = deck_names[0] if deck_names else (source_path.stem or "Importado")
+            auto_label = i18n.tr("flashcards.import.auto_create", name=single_name)
+
+        def _on_options_changed(delim: str | None, skip_dups: bool) -> None:
+            state["delimiter"] = delim
+            state["skip_dups"] = skip_dups
             try:
-                result = import_decks(
-                    self.store,
-                    source_path,
-                    target_deck_id=target_deck_id,
-                    on_duplicate=dup_mode,
+                rep = _parse(delim, skip_dups)
+            except FlashcardIOError as exc:
+                self.overlay.update_import_preview(error_text=str(exc))
+                return
+            state["report"] = rep
+            s_txt, c_txt, p_rows = _build_texts(rep)
+            self.overlay.update_import_preview(
+                summary_text=s_txt,
+                counts_text=c_txt,
+                preview_samples=p_rows,
+                error_text="",
+            )
+
+        def _on_submit_io(target_deck_id: int | None, dup_mode: str) -> str | None:
+            skip_dups = dup_mode == "skip"
+            try:
+                final_rep = _parse(state["delimiter"], skip_dups)  # type: ignore[arg-type]
+            except FlashcardIOError as exc:
+                return str(exc)
+
+            fixed_deck = (
+                self.store.get_deck(target_deck_id, now=self._study_now)
+                if target_deck_id is not None
+                else None
+            )
+            imported_count = 0
+            skipped_dups = final_rep.duplicates
+            target_decks: list[str] = []
+            seen_targets: set[str] = set()
+
+            from .transfer import ImportResult, _map_anki_schedule
+
+            for item in final_rep.cards:
+                if fixed_deck is not None:
+                    dest_deck = fixed_deck
+                else:
+                    dest_name = item.deck.strip() or source_path.stem or "Importado"
+                    existing_d = self.store.get_deck_by_name(dest_name, now=self._study_now)
+                    dest_deck = (
+                        existing_d
+                        if existing_d is not None
+                        else self.store.create_deck(dest_name, now=self._study_now)
+                    )
+
+                if dest_deck.name not in seen_targets:
+                    seen_targets.add(dest_deck.name)
+                    target_decks.append(dest_deck.name)
+
+                if skip_dups:
+                    existing_c = self.store.find_card_by_front(dest_deck.id, item.front)
+                    if existing_c is not None:
+                        skipped_dups += 1
+                        continue
+
+                schedule = None
+                if item.schedule_meta:
+                    from datetime import timezone
+
+                    crt_ts = item.schedule_meta.get("crt")
+                    crt_dt = (
+                        datetime.fromtimestamp(int(crt_ts), tz=timezone.utc)
+                        if crt_ts
+                        else None
+                    )
+                    schedule = _map_anki_schedule(
+                        card_type=int(item.schedule_meta.get("type", 0) or 0),
+                        queue=int(item.schedule_meta.get("queue", 0) or 0),
+                        due=int(item.schedule_meta.get("due", 0) or 0),
+                        ivl=int(item.schedule_meta.get("ivl", 0) or 0),
+                        factor=int(item.schedule_meta.get("factor", 0) or 0),
+                        reps=int(item.schedule_meta.get("reps", 0) or 0),
+                        lapses=int(item.schedule_meta.get("lapses", 0) or 0),
+                        crt_dt=crt_dt,
+                    )
+
+                self.store.create_card(
+                    dest_deck.id,
+                    item.front,
+                    item.back,
+                    item.tags,
+                    schedule=schedule,
                     now=self._study_now,
                 )
-            except FlashcardStoreError as exc:
-                return str(exc)
+                imported_count += 1
+
             self.refresh()
-            self.show_toast(format_import_summary(result))
+
+            self.show_toast(
+                format_import_summary(
+                    ImportResult(
+                        imported=imported_count,
+                        skipped_duplicates=skipped_dups,
+                        skipped_invalid=final_rep.skipped_empty + final_rep.skipped_unsupported,
+                        target_decks=tuple(target_decks),
+                    )
+                )
+            )
             return None
 
+        del deck_name_by_id
         self.overlay.open_import_prompt(
             summary_text,
             auto_label,
             decks,
-            on_submit=_on_submit,
+            on_submit=_on_submit_io,
+            show_delimiter=(report.format in ("csv", "tsv")),
+            current_delimiter=report.delimiter,
+            counts_text=counts_text,
+            preview_samples=preview_rows,
+            use_skip_checkbox=True,
+            on_options_changed=_on_options_changed,
         )
 
     # ------------------------------------------------------------------ #
