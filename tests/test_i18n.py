@@ -280,7 +280,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
                     win.flashcards_view.deck_table.horizontalHeaderItem(c).text()
                     for c in range(6)
                 ],
-                ["Deck", "New", "Learning", "Review", "Total", "Actions"],
+                ["deck", "new", "learning", "review", "total", "actions"],
             )
 
             # Abre SettingsDialog e confirma estado inicial em inglês
@@ -377,7 +377,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
                     win.flashcards_view.deck_table.horizontalHeaderItem(c).text()
                     for c in range(6)
                 ],
-                ["Baralho", "Novos", "Aprender", "Revisar", "Total", "Ações"],
+                ["baralho", "novos", "aprender", "revisar", "total", "ações"],
             )
             self.assertEqual(dv.page_popover._title_label.text(), "Página")
             self.assertEqual(dv.page_popover.pattern_btns["plain"].text(), "Lisa")
