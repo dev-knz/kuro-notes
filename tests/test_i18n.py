@@ -153,6 +153,73 @@ class I18nModuleTests(unittest.TestCase):
         self.assertEqual(i18n.format_short_date(sample_day, language=i18n.LANG_EN), "Jan 12")
         self.assertEqual(i18n.format_short_date(sample_day, language=i18n.LANG_PT_BR), "12/01")
 
+    def test_flashcards_study_and_editor_i18n_keys_no_pt_leak_in_en(self) -> None:
+        required_keys = (
+            "flashcards.study.remaining_one",
+            "flashcards.study.remaining_other",
+            "flashcards.study.more_tooltip",
+            "flashcards.study.edit_tooltip",
+            "flashcards.study.delete_card",
+            "flashcards.study.delete_card_title",
+            "flashcards.study.delete_card_confirm",
+            "flashcards.study.delete_confirm_btn",
+            "flashcards.study.show_answer_label",
+            "flashcards.study.key_space",
+            "flashcards.study.difficult_title",
+            "flashcards.rate.again",
+            "flashcards.rate.hard",
+            "flashcards.rate.good",
+            "flashcards.rate.easy",
+            "flashcards.rate.tooltip",
+            "flashcards.card.edit_title",
+            "flashcards.card.new_title",
+            "flashcards.card.quick_title",
+            "flashcards.card.mode_edit",
+            "flashcards.card.mode_preview",
+            "flashcards.card.deck_label",
+            "flashcards.card.in_deck",
+            "flashcards.card.front_header",
+            "flashcards.card.back_header",
+            "flashcards.card.image_btn",
+            "flashcards.card.swap_tooltip",
+            "flashcards.card.tags_label",
+            "flashcards.card.tags_placeholder",
+            "flashcards.card.shortcuts_hint",
+            "flashcards.card.cancel",
+            "flashcards.card.save",
+            "flashcards.card.add",
+            "flashcards.card.create_card",
+        )
+        pt_markers = (
+            "editar",
+            "baralho",
+            "frente",
+            "verso",
+            "imagem",
+            "inverter",
+            "cancelar",
+            "salvar",
+            "excluir",
+            "errei",
+            "difícil",
+            "fácil",
+            "espaço",
+            "restante",
+            "atalho",
+        )
+        for key in required_keys:
+            en_val = i18n.tr(key, language=i18n.LANG_EN)
+            pt_val = i18n.tr(key, language=i18n.LANG_PT_BR)
+            self.assertNotEqual(en_val, key)
+            self.assertNotEqual(pt_val, key)
+            en_low = en_val.casefold()
+            for marker in pt_markers:
+                self.assertNotIn(
+                    marker,
+                    en_low,
+                    msg=f"PT-BR leak '{marker}' in EN key '{key}': {en_val!r}",
+                )
+
     def test_editor_placeholder_i18n_and_retranslate(self) -> None:
         from mdnotes.editor import WEB_DIR, EditorView
 

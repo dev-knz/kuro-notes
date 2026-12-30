@@ -821,14 +821,10 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
                 self.assertLessEqual(widget.study_card_frame.width(), 1140)
                 # Contadores do cabeçalho sem clipping
                 self.assertGreaterEqual(
-                    widget.study_new_label.width(), widget.study_new_label.sizeHint().width()
+                    widget.study_remaining_label.width(),
+                    widget.study_remaining_label.sizeHint().width(),
                 )
-                self.assertGreaterEqual(
-                    widget.study_learn_label.width(), widget.study_learn_label.sizeHint().width()
-                )
-                self.assertGreaterEqual(
-                    widget.study_review_label.width(), widget.study_review_label.sizeHint().width()
-                )
+                self.assertTrue(widget.study_progress_bar.isVisible())
 
                 # 3) Segundo Esc (fora do modo expandido) volta para < Decks e limpa rascunho
                 esc2 = QKeyEvent(
@@ -1389,17 +1385,27 @@ class TestFlashcardScratchpadReviewFlow(unittest.TestCase):
         pad.resize(640, 360)
         pad.show()
         try:
-            # Começa recolhido por padrão e com NoFocus
+            # Começa recolhido e com botão oculto no zoom padrão (100%) e NoFocus
             self.assertFalse(pad.is_minimap_visible)
             self.assertFalse(pad.minimap_panel.isVisible())
+            self.assertFalse(pad.minimap_toggle_btn.isVisible())
             self.assertEqual(pad.minimap_toggle_btn.focusPolicy(), Qt.FocusPolicy.NoFocus)
             self.assertEqual(pad.minimap_panel.focusPolicy(), Qt.FocusPolicy.NoFocus)
+
+            # Ao dar zoom ou pan, o botão do minimapa aparece; ao resetar para 100%, volta a sumir
+            pad.zoom_in()
+            QApplication.processEvents()
+            self.assertTrue(pad.minimap_toggle_btn.isVisible())
+            pad.reset_view()
+            QApplication.processEvents()
+            self.assertFalse(pad.minimap_toggle_btn.isVisible())
 
             # Alterna abertura pelo botão de mapa
             pad.minimap_toggle_btn.click()
             QApplication.processEvents()
             self.assertTrue(pad.is_minimap_visible)
             self.assertTrue(pad.minimap_panel.isVisible())
+            self.assertTrue(pad.minimap_toggle_btn.isVisible())
 
             # Botões + / - dentro do minimapa alteram zoom e retângulo proporcional do viewport
             vp_1x = pad.minimap_viewport_rect()

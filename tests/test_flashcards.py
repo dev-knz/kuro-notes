@@ -786,12 +786,13 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         self.assertFalse(fc.overlay.is_open)
         self.assertEqual([d.name for d in fc.store.list_decks()], ["Wayland"])
 
-        # Abre editor de card in-window e valida redimensionamento da janela host
+        # Abre editor de card in-window (amplo 2 colunas) e valida redimensionamento da janela host
         fc.new_card_btn.click()
         self._app.processEvents()
         self.assertTrue(fc.overlay.is_open)
-        self.assertEqual(fc.overlay.panel.width(), 520)
-        self.assertGreater(fc.overlay.panel.height(), 360)
+        self.assertGreaterEqual(fc.overlay.panel.width(), 780)
+        self.assertLessEqual(fc.overlay.panel.width(), 1120)
+        self.assertGreater(fc.overlay.panel.height(), 420)
         host.resize(1120, 720)
         self._app.processEvents()
         self.assertEqual(fc.overlay.geometry(), host.rect())
@@ -1024,7 +1025,7 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         widget.confirm_delete_deck(deck.id)
         self._app.processEvents()
         self.assertTrue(widget.overlay.is_open)
-        self.assertIn("sem cards", widget.overlay.confirm_message_label.text())
+        self.assertIn("no cards", widget.overlay.confirm_message_label.text())
         self.assertEqual(widget.overlay.panel.width(), 420)
         self.assertLess(widget.overlay.panel.height(), 220)
         self.assertEqual(widget.overlay.confirm_ok_btn.objectName(), "FlashcardsDangerBtn")
@@ -1211,7 +1212,7 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         self.assertFalse(widget.overlay.preview_mode_btn.isChecked())
         self.assertEqual(
             widget.overlay.card_hint_label.text(),
-            "Ctrl+Enter salvar · Ctrl+V imagem · Esc sair",
+            "Ctrl+Enter Save · Ctrl+V Image · Esc Close",
         )
 
         # Preenche com Markdown, cloze e imagem anexada
@@ -2426,7 +2427,7 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.assertFalse(self.widget.overlay.is_open)
         self.assertTrue(self.widget.is_studying)
         self.assertTrue(self.widget.is_difficult_study)
-        self.assertEqual(self.widget.study_deck_label.text(), "Treinar difíceis")
+        self.assertEqual(self.widget.study_deck_label.text(), "Hard cards drill")
         self.assertIsNotNone(self.widget.current_card)
         assert self.widget.current_card is not None
         self.assertEqual(self.widget.current_card.id, c_hard_1.id)
@@ -2967,7 +2968,241 @@ class EditorialDeckListTests(unittest.TestCase):
             self.widget.retranslate_ui()
 
 
+class EditorialStudyAndModalTests(unittest.TestCase):
+    """Cobre o redesign editorial da tela de Estudo e do modal amplo 2 colunas Edit/New card."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls._app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        self._tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self._tmp.name) / "ws"
+        self.ws.mkdir()
+        self.now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=timezone.utc)
+        from PySide6.QtWidgets import QMainWindow
+
+        from mdnotes.flashcards import FlashcardsWidget
+
+        self.host = QMainWindow()
+        self.host.resize(1280, 720)
+        self.widget = FlashcardsWidget(workspace=self.ws, parent=self.host)
+        self.host.setCentralWidget(self.widget)
+        self.widget._study_now = self.now
+        self.store = self.widget.store
+        self.host.show()
+        self._app.processEvents()
+
+    def tearDown(self) -> None:
+        self.widget.cleanup()
+        self.host.close()
+        self.host.deleteLater()
+        self._app.processEvents()
+        self._tmp.cleanup()
+
+    def test_study_screen_serif_header_progress_bar_overflow_menu_and_themes(self) -> None:
+        from PySide6.QtGui import QFont
+        from PySide6.QtWidgets import QApplication, QDialog
+
+        from mdnotes import i18n, theme
+        from mdnotes.stats_widgets import EDITORIAL_SERIF_FAMILIES
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            self.widget.retranslate_ui()
+            light_pal = theme.palette(theme.LIGHT)
+            self.host.setStyleSheet(theme.stylesheet(light_pal))
+            self.widget.apply_theme(light_pal)
+
+            deck = self.store.create_deck("Estatuto da UFMS", now=self.now)
+            self.store.create_card(deck.id, "Quais são as autonomias da UFMS?", "Didático-científica...", now=self.now)
+            self.store.create_card(deck.id, "Segunda pergunta?", "Segunda resposta", now=self.now)
+            self.widget.refresh(now=self.now)
+
+            self.widget.start_study(deck.id, now=self.now)
+            self._app.processEvents()
+
+            # 1) Fonte serifada no título do baralho e na pergunta (seguro em Windows offscreen)
+            deck_font = self.widget.study_deck_label.font()
+            self.assertIn(deck_font.family(), EDITORIAL_SERIF_FAMILIES)
+            self.assertFalse(deck_font.italic())
+            self.assertEqual(deck_font.weight(), QFont.Weight.Normal)
+
+            prompt_font = self.widget.front_label.font()
+            self.assertIn(prompt_font.family(), EDITORIAL_SERIF_FAMILIES)
+            self.assertFalse(prompt_font.italic())
+
+            # 2) Contador remaining (plural -> singular) e microbarra de progresso avançam ao revisar
+            self.assertEqual(self.widget.study_remaining_label.text(), "2 cards remaining")
+            self.assertAlmostEqual(self.widget.study_progress_bar.progress_ratio, 0.0, places=3)
+            self.assertEqual(self.widget.show_answer_text_label.text(), "Show answer")
+            self.assertEqual(self.widget.show_answer_keycap_label.text(), "Space")
+
+            # Minimapa oculto no zoom padrão 100%
+            self.assertFalse(self.widget.scratchpad.minimap_toggle_btn.isVisible())
+
+            # Avalia o primeiro card -> 1 card remaining e progresso em 50%
+            self.widget.reveal_answer()
+            self.assertIn("Again", self.widget.rate_buttons[Rating.AGAIN].text())
+            self.assertIn("Easy", self.widget.rate_buttons[Rating.EASY].text())
+            self.widget.rate_current_card(Rating.EASY, now=self.now)
+            self._app.processEvents()
+            self.assertEqual(self.widget.study_remaining_label.text(), "1 card remaining")
+            self.assertAlmostEqual(self.widget.study_progress_bar.progress_ratio, 0.5, places=3)
+
+            # 3) Menu ··· expõe Delete card com confirmação in-window (zero QDialogs)
+            self.assertTrue(self.widget.study_more_btn.isVisible())
+            self.assertIn(self.widget.delete_card_action, self.widget.study_more_menu.actions())
+            self.assertEqual(self.widget.delete_card_action.text(), "Delete card")
+            self.widget.delete_card_action.trigger()
+            self._app.processEvents()
+            self.assertTrue(self.widget.overlay.is_open)
+            self.assertEqual(self.widget.overlay.title_label.text(), "Delete card")
+            self.assertEqual(
+                [w for w in QApplication.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible()],
+                [],
+            )
+            self.widget.overlay.dismiss()
+
+            # 4) Renderização nos 3 temas (Light, Dark, Blue) sem erros
+            for tname in (theme.LIGHT, theme.DARK, theme.BLUE):
+                pal = theme.palette(tname)
+                qss = theme.stylesheet(pal)
+                self.assertIn("QPushButton#FlashcardsPrimaryPillBtn", qss)
+                self.assertIn("QLabel#FlashcardsStudyDeckTitle", qss)
+                self.host.setStyleSheet(qss)
+                self.widget.apply_theme(pal)
+                self._app.processEvents()
+                self.assertFalse(self.host.grab().isNull())
+        finally:
+            i18n.set_language(prev_lang)
+            self.widget.retranslate_ui()
+
+    def test_wide_two_column_edit_modal_geometry_swap_deck_chip_preview_and_no_pt_leak(self) -> None:
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QApplication
+
+        from mdnotes import i18n, theme
+        from mdnotes.stats_widgets import EDITORIAL_SERIF_FAMILIES
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            self.widget.retranslate_ui()
+            light_pal = theme.palette(theme.LIGHT)
+            self.host.setStyleSheet(theme.stylesheet(light_pal))
+            self.widget.apply_theme(light_pal)
+
+            d1 = self.store.create_deck("Estatuto da UFMS", now=self.now)
+            d2 = self.store.create_deck("Redes", now=self.now)
+            self.store.create_card(
+                d1.id, "Quais são as autonomias?", "Autonomia didático-científica.", tags="ufms", now=self.now
+            )
+            self.widget.refresh(now=self.now)
+            self.widget.start_study(d1.id, now=self.now)
+            self.widget.prompt_edit_current_card()
+            self._app.processEvents()
+
+            ov = self.widget.overlay
+            self.assertTrue(ov.is_open)
+
+            # 1) Zero vazamento PT-BR no modo EN (título, chip, botões, rótulos, rodapé, tooltips)
+            self.assertEqual(ov.title_label.text(), "Edit card")
+            self.assertIn(ov.title_label.font().family(), EDITORIAL_SERIF_FAMILIES)
+            self.assertEqual(ov.deck_combo.currentText(), "in Estatuto da UFMS")
+            self.assertEqual(ov.edit_mode_btn.text(), "Edit")
+            self.assertEqual(ov.preview_mode_btn.text(), "Preview")
+            self.assertEqual(ov._front_col_label.text(), "FRONT (QUESTION)")
+            self.assertEqual(ov._back_col_label.text(), "BACK")
+            self.assertEqual(ov.front_add_image_btn.text(), "Image")
+            self.assertEqual(ov.back_add_image_btn.text(), "Image")
+            self.assertEqual(ov.swap_sides_btn.toolTip(), "Swap front & back")
+            self.assertEqual(ov._tags_label.text(), "Tags:")
+            self.assertEqual(ov.tags_edit.placeholderText(), "e.g. review, exam, chapter 2")
+            self.assertEqual(ov.card_cancel_btn.text(), "Cancel")
+            self.assertEqual(ov.card_save_btn.text(), "Save card")
+            self.assertEqual(ov.card_hint_label.text(), "Ctrl+Enter Save · Ctrl+V Image · Esc Close")
+
+            visible_en_texts = " ".join(
+                [
+                    ov.title_label.text(),
+                    ov.deck_combo.currentText(),
+                    ov.edit_mode_btn.text(),
+                    ov.preview_mode_btn.text(),
+                    ov._front_col_label.text(),
+                    ov._back_col_label.text(),
+                    ov.front_add_image_btn.text(),
+                    ov.back_add_image_btn.text(),
+                    ov.swap_sides_btn.toolTip(),
+                    ov.tags_edit.placeholderText(),
+                    ov.card_cancel_btn.text(),
+                    ov.card_save_btn.text(),
+                    ov.card_hint_label.text(),
+                ]
+            ).casefold()
+            for pt_leak in ("editar", "baralho", "frente", "verso", "imagem", "inverter", "cancelar", "salvar"):
+                self.assertNotIn(pt_leak, visible_en_texts)
+
+            # 2) Dimensões responsivas em 1280x720 e 1440x900 sem clipping
+            for w_px, h_px in ((1280, 720), (1440, 900)):
+                self.host.resize(w_px, h_px)
+                self._app.processEvents()
+                pw = ov.panel.width()
+                ph = ov.panel.height()
+                self.assertGreaterEqual(pw, int(w_px * 0.75))
+                self.assertLessEqual(pw, 1140)
+                self.assertGreaterEqual(ph, int(h_px * 0.70))
+                self.assertLessEqual(ph, h_px - 40)
+                # Colunas esquerda e direita lado a lado (2 colunas)
+                self.assertLess(
+                    ov.front_edit.mapTo(ov.panel, ov.front_edit.rect().topLeft()).x(),
+                    ov.back_edit.mapTo(ov.panel, ov.back_edit.rect().topLeft()).x(),
+                )
+
+            # 3) Botão ⇄ inverte frente e verso e chip troca baralho
+            ov.swap_sides_btn.click()
+            self.assertEqual(ov.front_edit.toPlainText(), "Autonomia didático-científica.")
+            self.assertEqual(ov.back_edit.toPlainText(), "Quais são as autonomias?")
+            ov.swap_sides_btn.click()
+
+            d2_idx = ov.deck_combo.findData(d2.id)
+            self.assertGreaterEqual(d2_idx, 0)
+            ov.deck_combo.setCurrentIndex(d2_idx)
+            self.assertEqual(ov.deck_combo.currentText(), "in Redes")
+
+            # 4) Edit | Preview via Ctrl+P preserva altura estável
+            h_before = ov.panel.height()
+            ctrl_p = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_P, Qt.KeyboardModifier.ControlModifier)
+            QApplication.sendEvent(ov.front_edit, ctrl_p)
+            self._app.processEvents()
+            self.assertTrue(ov.is_card_preview_mode)
+            self.assertEqual(ov.panel.height(), h_before)
+
+            # 5) Retranslate ao vivo para pt_BR atualiza título, chip, rótulos e rodapé
+            i18n.set_language(i18n.LANG_PT_BR)
+            self.widget.retranslate_ui()
+            self._app.processEvents()
+            self.assertEqual(ov.title_label.text(), "Editar card")
+            self.assertEqual(ov.deck_combo.currentText(), "em Redes")
+            self.assertEqual(ov.card_cancel_btn.text(), "Cancelar")
+            self.assertEqual(ov.card_save_btn.text(), "Salvar card")
+            self.assertEqual(ov.card_hint_label.text(), "Ctrl+Enter salvar · Ctrl+V imagem · Esc sair")
+
+            ov.dismiss()
+        finally:
+            i18n.set_language(prev_lang)
+            self.widget.retranslate_ui()
+
+
 if __name__ == "__main__":
     unittest.main()
+
 
 

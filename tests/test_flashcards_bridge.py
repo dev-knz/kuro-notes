@@ -467,7 +467,7 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         self.assertFalse(win.flashcards_view.source_link_btn.isHidden())
         self.assertEqual(
             win.flashcards_view.source_link_btn.text(),
-            "Abrir origem: lei8112/Lei nº 8.112-1990",
+            "Open source: lei8112/Lei nº 8.112-1990",
         )
 
         win.flashcards_view.source_link_btn.click()
@@ -488,7 +488,7 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         self.assertFalse(win.flashcards_view.source_link_btn.isHidden())
         self.assertEqual(
             win.flashcards_view.source_link_btn.text(),
-            "Abrir origem: lei8112/apostila · p. 4",
+            "Open source: lei8112/apostila · p. 4",
         )
 
         # Salva previamente página 0 no QSettings para garantir que o jump para p. 4 vence a restauração
