@@ -202,7 +202,7 @@ class StudyStatsPanel(QWidget):
         self._scroll_container = QWidget(self._scroll)
         self._scroll_container.setObjectName("StudyStatsContent")
         outer_lay = QHBoxLayout(self._scroll_container)
-        outer_lay.setContentsMargins(16, 2, 18, 10)
+        outer_lay.setContentsMargins(16, 28, 18, 8)
         outer_lay.setSpacing(0)
         outer_lay.addStretch(1)
 
@@ -214,8 +214,8 @@ class StudyStatsPanel(QWidget):
         outer_lay.addStretch(1)
 
         content_lay = QVBoxLayout(self._content)
-        content_lay.setContentsMargins(4, 2, 4, 2)
-        content_lay.setSpacing(10)
+        content_lay.setContentsMargins(4, 0, 4, 2)
+        content_lay.setSpacing(9)
 
         self.due_today_label = QLabel("", self._content)
         self.due_today_label.setObjectName("StudyStatsDueBadge")
@@ -225,7 +225,7 @@ class StudyStatsPanel(QWidget):
         self._hero_grid = QGridLayout()
         self._hero_grid.setContentsMargins(0, 0, 0, 2)
         self._hero_grid.setHorizontalSpacing(40)
-        self._hero_grid.setVerticalSpacing(20)
+        self._hero_grid.setVerticalSpacing(16)
 
         self._hero_left = QWidget(self._content)
         self._hero_left.setMinimumWidth(0)
@@ -243,6 +243,9 @@ class StudyStatsPanel(QWidget):
 
         self.hero_value_label = QLabel("—", self._hero_left)
         self.hero_value_label.setObjectName("StudyStatsHeroValue")
+        self.hero_value_label.setSizePolicy(
+            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
+        )
         hero_val_font = create_mono_font(40.0)
         hero_val_font.setPixelSize(68)
         hero_val_font.setWeight(QFont.Weight.Bold)
@@ -250,6 +253,9 @@ class StudyStatsPanel(QWidget):
 
         self.hero_word_label = QLabel("", self._hero_left)
         self.hero_word_label.setObjectName("StudyStatsHeroWord")
+        self.hero_word_label.setSizePolicy(
+            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
+        )
         hero_word_font = create_editorial_serif_font(23.0)
         hero_word_font.setPixelSize(31)
         self.hero_word_label.setFont(hero_word_font)
@@ -287,7 +293,6 @@ class StudyStatsPanel(QWidget):
         cta_row.addWidget(self.pace_label)
         cta_row.addStretch(1)
         hl_lay.addLayout(cta_row)
-        hl_lay.addStretch(1)
 
         # Compatibilidade com atributos kpi_accuracy.*
         self.kpi_accuracy = _HeroAccuracyProxy(
@@ -300,7 +305,7 @@ class StudyStatsPanel(QWidget):
         self._hero_right = QWidget(self._content)
         self._hero_right.setMinimumWidth(0)
         hr_lay = QVBoxLayout(self._hero_right)
-        hr_lay.setContentsMargins(0, 2, 0, 2)
+        hr_lay.setContentsMargins(0, 0, 0, 0)
         hr_lay.setSpacing(0)
         hr_lay.addStretch(1)
 
@@ -325,7 +330,7 @@ class StudyStatsPanel(QWidget):
         self._middle_grid = QGridLayout()
         self._middle_grid.setContentsMargins(0, 0, 0, 0)
         self._middle_grid.setHorizontalSpacing(40)
-        self._middle_grid.setVerticalSpacing(22)
+        self._middle_grid.setVerticalSpacing(16)
 
         # Meio esquerda: Constância
         self._mid_left = QWidget(self._content)
@@ -334,17 +339,23 @@ class StudyStatsPanel(QWidget):
         ml_lay.setContentsMargins(0, 0, 0, 0)
         ml_lay.setSpacing(6)
 
-        cons_hdr = QHBoxLayout()
+        cons_hdr_box = QWidget(self._mid_left)
+        cons_hdr_box.setFixedHeight(28)
+        cons_hdr = QHBoxLayout(cons_hdr_box)
         cons_hdr.setContentsMargins(0, 0, 0, 0)
         cons_hdr.setSpacing(8)
-        self.heatmap_title = QLabel("", self._mid_left)
+        self.heatmap_title = QLabel("", cons_hdr_box)
         self.heatmap_title.setObjectName("StudyStatsSectionTitle")
-        self.weekly_progress_label = QLabel("", self._mid_left)
+        self.heatmap_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.weekly_progress_label = QLabel("", cons_hdr_box)
         self.weekly_progress_label.setObjectName("StudyStatsDueBadge")
-        cons_hdr.addWidget(self.heatmap_title)
+        self.weekly_progress_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        cons_hdr.addWidget(self.heatmap_title, 0, Qt.AlignmentFlag.AlignVCenter)
         cons_hdr.addStretch(1)
-        cons_hdr.addWidget(self.weekly_progress_label)
-        ml_lay.addLayout(cons_hdr)
+        cons_hdr.addWidget(self.weekly_progress_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        ml_lay.addWidget(cons_hdr_box)
 
         self.weekly_widget = WeeklyConsistencyWidget(self._mid_left)
         self.weekly_widget.day_clicked.connect(self.dayClicked.emit)
@@ -378,23 +389,26 @@ class StudyStatsPanel(QWidget):
         self._mid_right.setMinimumWidth(0)
         mr_lay = QVBoxLayout(self._mid_right)
         mr_lay.setContentsMargins(0, 0, 0, 0)
-        mr_lay.setSpacing(6)
+        mr_lay.setSpacing(4)
 
-        fc_hdr = QHBoxLayout()
+        fc_hdr_box = QWidget(self._mid_right)
+        fc_hdr_box.setFixedHeight(28)
+        fc_hdr = QHBoxLayout(fc_hdr_box)
         fc_hdr.setContentsMargins(0, 0, 0, 0)
         fc_hdr.setSpacing(6)
-        self.forecast_title = QLabel("", self._mid_right)
+        self.forecast_title = QLabel("", fc_hdr_box)
         self.forecast_title.setObjectName("StudyStatsSectionTitle")
-        fc_hdr.addWidget(self.forecast_title)
+        self.forecast_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        fc_hdr.addWidget(self.forecast_title, 0, Qt.AlignmentFlag.AlignVCenter)
         fc_hdr.addStretch(1)
 
-        self.forecast_7d_btn = _make_pill_toggle("7d", checked=False, parent=self._mid_right)
-        self.forecast_14d_btn = _make_pill_toggle("14d", checked=True, parent=self._mid_right)
+        self.forecast_7d_btn = _make_pill_toggle("7d", checked=False, parent=fc_hdr_box)
+        self.forecast_14d_btn = _make_pill_toggle("14d", checked=True, parent=fc_hdr_box)
         self.forecast_7d_btn.clicked.connect(lambda: self.set_forecast_days(7))
         self.forecast_14d_btn.clicked.connect(lambda: self.set_forecast_days(14))
-        fc_hdr.addWidget(self.forecast_7d_btn)
-        fc_hdr.addWidget(self.forecast_14d_btn)
-        mr_lay.addLayout(fc_hdr)
+        fc_hdr.addWidget(self.forecast_7d_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        fc_hdr.addWidget(self.forecast_14d_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        mr_lay.addWidget(fc_hdr_box)
 
         self.forecast_summary_label = QLabel("", self._mid_right)
         self.forecast_summary_label.setObjectName("StudyStatsForecastSummary")

@@ -1238,8 +1238,8 @@ class ForecastChartWidget(QWidget):
     def baseline_y(self) -> float:
         """Retorna a coordenada Y da linha de base (0) do gráfico de previsão."""
         has_overdue = bool(self._days) and self._days[0].overdue_count > 0
-        top_pad = 24.0 if has_overdue else 18.0
-        bottom_pad = 24.0
+        top_pad = 16.0 if has_overdue else 8.0
+        bottom_pad = 22.0
         chart_h = max(40.0, float(self.height()) - top_pad - bottom_pad)
         return top_pad + chart_h
 
@@ -1276,8 +1276,8 @@ class ForecastChartWidget(QWidget):
             return
 
         has_overdue = self._days[0].overdue_count > 0
-        top_pad = 24.0 if has_overdue else 18.0
-        bottom_pad = 24.0
+        top_pad = 16.0 if has_overdue else 8.0
+        bottom_pad = 22.0
         side_pad = 4.0
         chart_h = max(40.0, h - top_pad - bottom_pad)
         chart_w = max(60.0, w - 2.0 * side_pad)
