@@ -24,7 +24,15 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from .pomodoro_log import format_focus_duration
-from .study_stats import DeckMasteryStat, ForecastDay, HeatmapDay, HeatmapSeries, SubjectStat
+from .study_stats import (
+    DeckMasteryStat,
+    ForecastDay,
+    HeatmapDay,
+    HeatmapSeries,
+    SubjectStat,
+    WeeklyConsistency,
+    WeeklyDay,
+)
 from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 from .tooltip import get_tooltip_controller, hide_global_tooltip
 
@@ -152,6 +160,297 @@ def _rounded_rect_path(rect: QRectF, radius: float) -> QPainterPath:
     return path
 
 
+class ReadinessGaugeWidget(QWidget):
+    """Régua horizontal minimalista de prontidão (50%–100%) com pino no valor real."""
+
+    MIN_PCT = 50.0
+    MAX_PCT = 100.0
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("ReadinessGaugeWidget")
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+        self._palette: Palette = PALETTES[LIGHT]
+        self._colors: StatsPalette = stats_colors(self._palette)
+        self._accuracy_pct: float | None = None
+        self._target_pct: int = 90
+        self._tooltip_formatter: Callable[[float | None, int], str] | None = None
+
+    def set_value(self, accuracy_pct: float | None, target_pct: int = 90) -> None:
+        self._accuracy_pct = accuracy_pct
+        self._target_pct = max(50, min(100, int(target_pct)))
+        self.update()
+
+    def set_tooltip_formatter(self, formatter: Callable[[float | None, int], str] | None) -> None:
+        self._tooltip_formatter = formatter
+
+    def apply_theme(self, palette: Palette) -> None:
+        self._palette = palette
+        self._colors = stats_colors(palette)
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(380, 48)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, 46)
+
+    def _x_for_pct(self, pct: float) -> float:
+        pad = 12.0
+        usable = max(40.0, float(self.width()) - 2.0 * pad)
+        clamped = max(self.MIN_PCT, min(self.MAX_PCT, float(pct)))
+        ratio = (clamped - self.MIN_PCT) / (self.MAX_PCT - self.MIN_PCT)
+        return pad + ratio * usable
+
+    def pin_x(self) -> float | None:
+        """Retorna a coordenada X do pino de acerto real (ou None quando vazio)."""
+        if self._accuracy_pct is None:
+            return None
+        return self._x_for_pct(self._accuracy_pct)
+
+    def tooltip_text(self) -> str:
+        if self._tooltip_formatter is not None:
+            return self._tooltip_formatter(self._accuracy_pct, self._target_pct)
+        acc = f"{round(self._accuracy_pct)}%" if self._accuracy_pct is not None else "—"
+        return f"Accuracy: {acc} · Target: {self._target_pct}%"
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        c = self._colors
+
+        if self._accuracy_pct is None:
+            painter.setOpacity(0.55)
+
+        base_y = 26.0
+        font = create_mono_font(7.6)
+        fm = QFontMetrics(font)
+
+        # 51 ticks de 50% a 100%
+        for pct in range(50, 101):
+            x = self._x_for_pct(float(pct))
+            is_target = pct == self._target_pct
+            is_major = pct % 10 == 0
+            is_mid = pct % 5 == 0
+
+            if is_major:
+                tick_h = 14.0
+            elif is_mid:
+                tick_h = 10.0
+            else:
+                tick_h = 6.5
+
+            if is_target:
+                pen_color = QColor(c.bar_fill)
+                pen_w = 1.6
+            elif is_major:
+                pen_color = QColor(c.muted)
+                pen_color.setAlpha(185)
+                pen_w = 1.1
+            else:
+                pen_color = QColor(c.border)
+                pen_w = 1.0
+
+            painter.setPen(QPen(pen_color, pen_w))
+            painter.drawLine(QPointF(x, base_y - tick_h), QPointF(x, base_y))
+
+            if is_major:
+                lbl = f"{pct}%"
+                lw = float(fm.horizontalAdvance(lbl))
+                painter.setFont(font)
+                painter.setPen(c.text_strong if is_target else c.muted)
+                painter.drawText(
+                    QRectF(x - lw * 0.5 - 2.0, base_y + 4.0, lw + 4.0, 14.0),
+                    Qt.AlignmentFlag.AlignCenter,
+                    lbl,
+                )
+
+        # Pino vertical destacado com bolinha na ponta para o valor real
+        px = self.pin_x()
+        if px is not None:
+            pin_top = 6.0
+            painter.setPen(QPen(c.text_strong, 1.8))
+            painter.drawLine(QPointF(px, pin_top + 3.0), QPointF(px, base_y + 1.0))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(c.text_strong)
+            painter.drawEllipse(QPointF(px, pin_top + 2.5), 3.0, 3.0)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        _show_compact_tooltip(event.globalPosition().toPoint(), self.tooltip_text(), self._palette)
+        super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        _hide_compact_tooltip()
+        super().leaveEvent(event)
+
+
+class WeeklyConsistencyWidget(QWidget):
+    """7 pílulas arredondadas (Seg–Dom) com check nos dias ativos e clique para o Calendário."""
+
+    day_clicked = Signal(object)  # datetime.date
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("WeeklyConsistencyWidget")
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+        self._palette: Palette = PALETTES[LIGHT]
+        self._colors: StatsPalette = stats_colors(self._palette)
+        self._days: tuple[WeeklyDay, ...] = ()
+        self._initials: tuple[str, ...] = ("M", "T", "W", "T", "F", "S", "S")
+        self._pill_rects: list[tuple[QRectF, WeeklyDay]] = []
+        self._hovered_idx: int = -1
+
+    def set_data(self, weekly: WeeklyConsistency) -> None:
+        self._days = weekly.days
+        self._pill_rects = []
+        self._hovered_idx = -1
+        self.update()
+
+    def set_weekday_initials(self, initials: tuple[str, ...]) -> None:
+        if len(initials) == 7:
+            self._initials = tuple(initials)
+            self.update()
+
+    def apply_theme(self, palette: Palette) -> None:
+        self._palette = palette
+        self._colors = stats_colors(palette)
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(420, 52)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, 50)
+
+    def _compute_rects(self) -> list[tuple[QRectF, WeeklyDay]]:
+        if not self._days:
+            return []
+        w = max(140.0, float(self.width()))
+        gap = 8.0
+        n = len(self._days)
+        pill_w = max(18.0, (w - gap * (n - 1)) / n)
+        pill_h = 26.0
+        rects: list[tuple[QRectF, WeeklyDay]] = []
+        for idx, item in enumerate(self._days):
+            x = idx * (pill_w + gap)
+            rects.append((QRectF(x, 2.0, pill_w, pill_h), item))
+        return rects
+
+    def pill_rect_for_index(self, idx: int) -> QRectF | None:
+        rects = self._pill_rects if self._pill_rects else self._compute_rects()
+        if 0 <= idx < len(rects):
+            return rects[idx][0]
+        return None
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        c = self._colors
+        rects = self._compute_rects()
+        self._pill_rects = rects
+        if not rects:
+            return
+
+        lbl_font = create_ui_font(7.8)
+        is_dark = is_dark_theme(self._palette)
+        check_color = QColor("#0F1A2A") if is_dark else QColor("#FFFFFF")
+
+        for idx, (rect, item) in enumerate(rects):
+            path = _rounded_rect_path(rect, 6.0)
+            if item.active:
+                fill = QColor(c.heatmap_levels[4] if is_dark else c.bar_fill)
+                if idx == self._hovered_idx:
+                    fill = fill.lighter(108)
+                painter.setPen(
+                    QPen(c.hover_ring, 1.2) if item.is_today else Qt.PenStyle.NoPen
+                )
+                painter.setBrush(fill)
+                painter.drawPath(path)
+
+                # Checkmark nítido centralizado
+                cx = rect.center().x()
+                cy = rect.center().y()
+                chk_pen = QPen(
+                    check_color,
+                    1.7,
+                    Qt.PenStyle.SolidLine,
+                    Qt.PenCapStyle.RoundCap,
+                    Qt.PenJoinStyle.RoundJoin,
+                )
+                painter.setPen(chk_pen)
+                painter.drawLine(QPointF(cx - 4.0, cy + 0.2), QPointF(cx - 1.2, cy + 3.0))
+                painter.drawLine(QPointF(cx - 1.2, cy + 3.0), QPointF(cx + 4.4, cy - 3.0))
+            else:
+                fill = QColor(c.bar_track)
+                if idx == self._hovered_idx:
+                    fill.setAlpha(min(255, fill.alpha() + 22))
+                painter.setPen(
+                    QPen(c.hover_ring, 1.0) if item.is_today else QPen(c.border, 0.8)
+                )
+                painter.setBrush(fill)
+                painter.drawPath(path)
+
+            # Inicial do dia da semana abaixo da pílula
+            painter.setFont(lbl_font)
+            painter.setPen(c.text_strong if item.is_today else c.muted)
+            init_txt = self._initials[item.weekday_index % 7]
+            painter.drawText(
+                QRectF(rect.x(), rect.bottom() + 4.0, rect.width(), 16.0),
+                Qt.AlignmentFlag.AlignCenter,
+                init_txt,
+            )
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        pos = event.position()
+        rects = self._pill_rects if self._pill_rects else self._compute_rects()
+        hit = -1
+        for idx, (rect, _item) in enumerate(rects):
+            if rect.contains(pos):
+                hit = idx
+                break
+        if hit != self._hovered_idx:
+            self._hovered_idx = hit
+            self.setCursor(
+                Qt.CursorShape.PointingHandCursor if hit >= 0 else Qt.CursorShape.ArrowCursor
+            )
+            self.update()
+        if hit >= 0:
+            _, item = rects[hit]
+            mins = max(1, round(item.focus_seconds / 60.0)) if item.focus_seconds >= 30 else 0
+            tip = f"{item.date.strftime('%Y-%m-%d')} — {format_focus_duration(mins)} · {item.cards_reviewed} cards"
+            _show_compact_tooltip(event.globalPosition().toPoint(), tip, self._palette)
+        else:
+            _hide_compact_tooltip()
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position()
+            rects = self._pill_rects if self._pill_rects else self._compute_rects()
+            for rect, item in rects:
+                if rect.contains(pos):
+                    self.day_clicked.emit(item.date)
+                    event.accept()
+                    return
+        super().mousePressEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        if self._hovered_idx != -1:
+            self._hovered_idx = -1
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.update()
+        _hide_compact_tooltip()
+        super().leaveEvent(event)
+
+
 class StudyHeatmapWidget(QWidget):
     """Grade de atividade diária estilo contribuições desenhada via `QPainter`."""
 
@@ -172,7 +471,7 @@ class StudyHeatmapWidget(QWidget):
         self._hovered_idx: int = -1
         self._cell_rects: list[tuple[QRectF, HeatmapDay]] = []
 
-        self._weekday_labels: tuple[str, str, str] = ("Mon", "Wed", "Fri")
+        self._weekday_labels: tuple[str, str, str] = ("M", "W", "F")
         self._month_labels: tuple[str, ...] = (
             "Jan",
             "Feb",
@@ -714,6 +1013,13 @@ class DeckMasteryWidget(QWidget):
                 acc_str,
             )
 
+            painter.setPen(c.muted)
+            painter.drawText(
+                QRectF(w - due_col_w - 12.0, y + 3.0, 12.0, 18.0),
+                Qt.AlignmentFlag.AlignCenter,
+                "·",
+            )
+
             painter.setPen(c.text if item.due_today > 0 else c.muted)
             painter.drawText(
                 QRectF(w - due_col_w, y + 3.0, due_col_w, 18.0),
@@ -721,17 +1027,17 @@ class DeckMasteryWidget(QWidget):
                 due_str,
             )
 
-            # Barra segmentada mais legível (7px com cantos arredondados)
+            # Barra segmentada legível (7.5px com cantos arredondados)
             bar_y = y + 27.0
-            bar_h = 7.0
+            bar_h = 7.5
             track_rect = QRectF(0.0, bar_y, w, bar_h)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(c.bar_track)
-            painter.drawPath(_rounded_rect_path(track_rect, 3.5))
+            painter.drawPath(_rounded_rect_path(track_rect, 3.75))
 
             if item.total_cards > 0:
                 painter.save()
-                painter.setClipPath(_rounded_rect_path(track_rect, 3.5))
+                painter.setClipPath(_rounded_rect_path(track_rect, 3.75))
                 segments = (
                     (item.mastered_count, c.mastered_fill),
                     (item.review_count, c.review_fill),
@@ -850,6 +1156,20 @@ class ForecastChartWidget(QWidget):
         chart_h = max(40.0, float(self.height()) - top_pad - bottom_pad)
         return top_pad + chart_h
 
+    def _scale_params(self) -> tuple[int, int, bool]:
+        totals = [d.total_count for d in self._days if d.total_count > 0]
+        if not totals:
+            return 1, 0, False
+        sorted_vals = sorted(totals, reverse=True)
+        max_val = sorted_vals[0]
+        second_val = sorted_vals[1] if len(sorted_vals) >= 2 else 0
+        use_break = second_val > 0 and max_val >= 10 and max_val > 3 * second_val
+        return max_val, second_val, use_break
+
+    def has_axis_break(self) -> bool:
+        """Retorna True quando há outlier comprimido para preservar legibilidade das demais barras."""
+        return self._scale_params()[2]
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -900,22 +1220,39 @@ class ForecastChartWidget(QWidget):
         painter.drawLine(QPointF(side_pad, baseline_y), QPointF(w - side_pad, baseline_y))
 
         n = len(self._days)
-        max_total = max(1, max(d.total_count for d in self._days))
+        max_total, second_total, use_break = self._scale_params()
+        peak_idx = -1
+        for i, d in enumerate(self._days):
+            if d.total_count == max_total and max_total > 0:
+                peak_idx = i
+                break
+
         slot_w = chart_w / n
         bar_w = max(9.0, min(26.0, slot_w * 0.54))
         num_font = create_mono_font(7.8)
         axis_font = create_ui_font(7.8)
         label_step = 2 if (n > 8 and slot_w < 34.0) else 1
         soft_num_color = QColor(c.muted)
-        soft_num_color.setAlpha(200)
+        soft_num_color.setAlpha(205)
+        max_bar_h = max(16.0, chart_h - 16.0)
 
         for idx, item in enumerate(self._days):
             cx = side_pad + slot_w * (idx + 0.5)
             bx = cx - bar_w * 0.5
             total = item.total_count
-            bar_h = (chart_h - 16.0) * (total / max_total) if total > 0 else 0.0
-            if total > 0:
-                bar_h = max(4.0, bar_h)
+            is_outlier = use_break and total > second_total * 2
+            if total <= 0:
+                bar_h = 0.0
+            elif use_break:
+                if total <= second_total:
+                    # Barras regulares ocupam até 62% da altura para ficarem legíveis
+                    bar_h = max(5.0, (max_bar_h * 0.62) * (total / max(1, second_total)))
+                else:
+                    # Outlier comprimido entre 78% e 100% da altura
+                    extra = (total - second_total) / max(1, max_total - second_total)
+                    bar_h = max_bar_h * (0.78 + 0.22 * extra)
+            else:
+                bar_h = max(4.0, max_bar_h * (total / max(1, max_total)))
 
             hit_rect = QRectF(side_pad + slot_w * idx, top_pad, slot_w, chart_h + bottom_pad)
             self._bar_rects.append((hit_rect, item))
@@ -927,6 +1264,7 @@ class ForecastChartWidget(QWidget):
                     _rounded_rect_path(QRectF(bx - 3.0, top_pad, bar_w + 6.0, chart_h), 3.0)
                 )
 
+            is_accent_bar = item.offset_days == 0 or idx == peak_idx
             if total > 0:
                 full_rect = QRectF(bx, baseline_y - bar_h, bar_w, bar_h)
                 painter.save()
@@ -941,14 +1279,23 @@ class ForecastChartWidget(QWidget):
                     painter.setBrush(c.overdue_fill)
                     painter.drawRect(QRectF(bx, baseline_y - over_h, bar_w, over_h + 0.5))
                 else:
-                    painter.setBrush(c.bar_fill if item.offset_days == 0 else c.bar_fill_muted)
+                    painter.setBrush(c.bar_fill if is_accent_bar else c.bar_fill_muted)
                     painter.drawRect(full_rect)
                 painter.restore()
+
+                # Corte diagonal discreto na barra outlier quando escala está comprimida
+                if is_outlier and bar_h >= 24.0:
+                    cut_y = baseline_y - bar_h * 0.68
+                    painter.save()
+                    cut_pen = QPen(QColor(self._palette.editor_bg), 2.0)
+                    painter.setPen(cut_pen)
+                    painter.drawLine(QPointF(bx - 1.0, cut_y + 3.0), QPointF(bx + bar_w + 1.0, cut_y - 3.0))
+                    painter.restore()
 
                 # Número no topo quando couber (contraste suave)
                 if slot_w >= 20.0:
                     painter.setFont(num_font)
-                    painter.setPen(c.text if item.offset_days == 0 else soft_num_color)
+                    painter.setPen(c.text if is_accent_bar else soft_num_color)
                     painter.drawText(
                         QRectF(cx - slot_w * 0.5, baseline_y - bar_h - 15.0, slot_w, 13.0),
                         Qt.AlignmentFlag.AlignCenter,
@@ -959,6 +1306,16 @@ class ForecastChartWidget(QWidget):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(c.bar_track)
                 painter.drawRect(QRectF(bx, baseline_y - 2.0, bar_w, 2.0))
+                if slot_w >= 22.0:
+                    painter.setFont(num_font)
+                    zero_col = QColor(c.muted)
+                    zero_col.setAlpha(120)
+                    painter.setPen(zero_col)
+                    painter.drawText(
+                        QRectF(cx - slot_w * 0.5, baseline_y - 15.0, slot_w, 13.0),
+                        Qt.AlignmentFlag.AlignCenter,
+                        "0",
+                    )
 
             # Rótulo do eixo X
             if idx == 0 or idx % label_step == 0:
@@ -969,7 +1326,7 @@ class ForecastChartWidget(QWidget):
                 else:
                     axis_text = item.day.strftime("%d/%m")
                 painter.setFont(axis_font)
-                painter.setPen(c.text if item.offset_days == 0 else c.muted)
+                painter.setPen(c.text if is_accent_bar else c.muted)
                 if item.offset_days == 0:
                     f = QFont(axis_font)
                     f.setWeight(QFont.Weight.DemiBold)

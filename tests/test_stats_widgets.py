@@ -304,6 +304,90 @@ class StatsWidgetsTests(unittest.TestCase):
             panel.close()
             panel.deleteLater()
 
+    def test_readiness_gauge_weekly_pills_and_forecast_axis_break(self) -> None:
+        from mdnotes.stats_widgets import ReadinessGaugeWidget, WeeklyConsistencyWidget
+        from mdnotes.study_stats import WeeklyConsistency, WeeklyDay
+
+        gauge = ReadinessGaugeWidget()
+        weekly_w = WeeklyConsistencyWidget()
+        forecast = ForecastChartWidget()
+        try:
+            gauge.resize(400, 48)
+            gauge.show()
+            gauge.set_value(None, target_pct=90)
+            self.assertIsNone(gauge.pin_x())
+            self.assertFalse(gauge.grab().isNull())
+
+            gauge.set_value(65.0, target_pct=90)
+            x65 = gauge.pin_x()
+            gauge.set_value(90.0, target_pct=90)
+            x90 = gauge.pin_x()
+            gauge.set_value(95.0, target_pct=90)
+            x95 = gauge.pin_x()
+            assert x65 is not None and x90 is not None and x95 is not None
+            self.assertLess(x65, x90)
+            self.assertLess(x90, x95)
+
+            for theme_key in (LIGHT, DARK, BLUE):
+                gauge.apply_theme(PALETTES[theme_key])
+                self.assertFalse(gauge.grab().isNull())
+
+            # 7 pílulas semanais com clique emitindo a data exata
+            monday = date(2026, 12, 28)
+            wk = WeeklyConsistency(
+                days=tuple(
+                    WeeklyDay(
+                        date=monday + timedelta(days=i),
+                        weekday_index=i,
+                        active=(i < 3),
+                        is_today=(i == 2),
+                        focus_seconds=600 if i < 3 else 0,
+                        cards_reviewed=5 if i == 2 else 0,
+                    )
+                    for i in range(7)
+                ),
+                active_days=3,
+            )
+            weekly_w.set_data(wk)
+            weekly_w.resize(420, 52)
+            weekly_w.show()
+            clicked: list[date] = []
+            weekly_w.day_clicked.connect(clicked.append)
+            for theme_key in (LIGHT, DARK, BLUE):
+                weekly_w.apply_theme(PALETTES[theme_key])
+                self.assertFalse(weekly_w.grab().isNull())
+            rect_2 = weekly_w.pill_rect_for_index(2)
+            self.assertIsNotNone(rect_2)
+            assert rect_2 is not None
+            weekly_w.mousePressEvent(
+                _mouse_event(QEvent.Type.MouseButtonPress, rect_2.center(), Qt.MouseButton.LeftButton)
+            )
+            self.assertEqual(clicked, [date(2026, 12, 30)])
+
+            # Eixo quebrado no ForecastChartWidget quando há outlier (25 vs 2)
+            today = date(2026, 12, 30)
+            outlier_days = [
+                ForecastDay(today + timedelta(days=i), i, c, 0, ())
+                for i, c in enumerate([2, 1, 25, 1, 0, 1, 2])
+            ]
+            forecast.set_data(outlier_days)
+            forecast.resize(460, 186)
+            forecast.show()
+            self.assertTrue(forecast.has_axis_break())
+            self.assertFalse(forecast.grab().isNull())
+
+            balanced_days = [
+                ForecastDay(today + timedelta(days=i), i, c, 0, ())
+                for i, c in enumerate([2, 3, 6, 2, 1, 0, 4])
+            ]
+            forecast.set_data(balanced_days)
+            self.assertFalse(forecast.has_axis_break())
+            self.assertFalse(forecast.grab().isNull())
+        finally:
+            for w in (gauge, weekly_w, forecast):
+                w.close()
+                w.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
