@@ -220,9 +220,9 @@ def create_editorial_serif_font(point_size: float = 23.0) -> QFont:
 class HeroReadinessTitleWidget(QWidget):
     """Pinta o numeral herói (`Inter` Medium) e a palavra editorial em serifa itálica na mesma baseline exata."""
 
-    _GAP_PX = 13.0
-    _TOP_PAD = 2.0
-    _BOTTOM_PAD = 3.0
+    _GAP_PX = 15.0
+    _TOP_PAD = 0.0
+    _BOTTOM_PAD = 1.0
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -235,16 +235,16 @@ class HeroReadinessTitleWidget(QWidget):
         self._value_text: str = "—"
         self._word_text: str = ""
 
-        # Numeral herói: Inter Medium (500), 68px, tracking levemente fechado
+        # Numeral herói: Inter Medium (500), 82px, tracking levemente fechado
         self._value_font: QFont = create_ui_font(10.0)
         self._value_font.setStyleHint(QFont.StyleHint.SansSerif)
-        self._value_font.setPixelSize(68)
+        self._value_font.setPixelSize(82)
         self._value_font.setWeight(QFont.Weight.Medium)
-        self._value_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -1.6)
+        self._value_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -2.0)
 
-        # Palavra editorial: serifa real itálica, 32px, Normal (400)
+        # Palavra editorial: serifa real itálica, 39px, Normal (400)
         self._word_font: QFont = create_editorial_serif_font(23.0)
-        self._word_font.setPixelSize(32)
+        self._word_font.setPixelSize(39)
         self._word_font.setWeight(QFont.Weight.Normal)
         self._word_font.setItalic(True)
 
@@ -297,7 +297,8 @@ class HeroReadinessTitleWidget(QWidget):
         fm_val = QFontMetricsF(self._value_font)
         fm_word = QFontMetricsF(self._word_font)
         ascent = max(fm_val.ascent(), fm_word.ascent())
-        descent = max(fm_val.descent(), fm_word.descent())
+        # Numerais ("95%" / "—") não têm descendentes; mantém folga limpa para o itálico sem inflar altura
+        descent = max(fm_word.descent() + 2.0, fm_val.descent() * 0.45)
         baseline_y = self._TOP_PAD + ascent
         val_x = 0.0
         val_adv = fm_val.horizontalAdvance(self._value_text)

@@ -667,12 +667,12 @@ class StatsWidgetsTests(unittest.TestCase):
             hw = panel.hero_title_widget
             vfont = hw.value_font()
             wfont = hw.word_font()
-            self.assertGreaterEqual(vfont.pixelSize(), 64)
-            self.assertLessEqual(vfont.pixelSize(), 72)
+            self.assertGreaterEqual(vfont.pixelSize(), 78)
+            self.assertLessEqual(vfont.pixelSize(), 86)
             self.assertEqual(vfont.weight(), QFont.Weight.Medium)
             self.assertLess(vfont.letterSpacing(), 0.0)
-            self.assertGreaterEqual(wfont.pixelSize(), 30)
-            self.assertLessEqual(wfont.pixelSize(), 34)
+            self.assertGreaterEqual(wfont.pixelSize(), 36)
+            self.assertLessEqual(wfont.pixelSize(), 42)
             self.assertEqual(wfont.weight(), QFont.Weight.Normal)
             self.assertTrue(wfont.italic())
 
@@ -703,10 +703,10 @@ class StatsWidgetsTests(unittest.TestCase):
                             # Baseline idêntica entre numeral e palavra editorial
                             val_by, word_by = hw.baseline_positions()
                             self.assertAlmostEqual(val_by, word_by, places=4)
-                            # Gap limpo (12–16px) entre fim do numeral e início do itálico
+                            # Gap limpo proporcional (13–18px) entre fim do numeral e início do itálico
                             gap = hw.value_word_gap()
-                            self.assertGreaterEqual(gap, 12.0)
-                            self.assertLessEqual(gap, 16.0)
+                            self.assertGreaterEqual(gap, 13.0)
+                            self.assertLessEqual(gap, 18.0)
                             # Sem clipping vertical ou horizontal
                             self.assertGreaterEqual(hw.height(), hw.sizeHint().height())
                             self.assertGreaterEqual(hw.width(), hw.sizeHint().width())
