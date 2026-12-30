@@ -32,7 +32,7 @@ class SchedulerSM2Tests(unittest.TestCase):
         self.assertEqual(previews[Rating.AGAIN], "1 min")
         self.assertEqual(previews[Rating.HARD], "6 min")
         self.assertEqual(previews[Rating.GOOD], "10 min")
-        self.assertEqual(previews[Rating.EASY], "4 dias")
+        self.assertEqual(previews[Rating.EASY], "4 days")
 
         # Good -> avança para passo 1 (10 min)
         s1 = schedule_card(new_card, Rating.GOOD, now=self.now)
@@ -70,7 +70,8 @@ class SchedulerSM2Tests(unittest.TestCase):
         self.assertEqual(rev2.state, STATE_REVIEW)
         self.assertEqual(rev2.repetitions, 2)
         self.assertEqual(rev2.interval, 6.0)
-        self.assertEqual(format_interval(rev2.interval), "6 dias")
+        self.assertEqual(format_interval(rev2.interval, language="en"), "6 days")
+        self.assertEqual(format_interval(rev2.interval, language="pt_BR"), "6 dias")
 
         # 2ª revisão -> Good multiplica por ease_factor (6 * 2.5 = 15 dias)
         rev3 = schedule_card(rev2, Rating.GOOD, now=self.now)
@@ -109,13 +110,21 @@ class SchedulerSM2Tests(unittest.TestCase):
         self.assertEqual(low_again.ease_factor, MIN_EASE_FACTOR)
 
     def test_format_interval_human_labels(self) -> None:
-        self.assertEqual(format_interval(1 / 1440), "1 min")
-        self.assertEqual(format_interval(10 / 1440), "10 min")
-        self.assertEqual(format_interval(0.5), "12 h")
-        self.assertEqual(format_interval(1.0), "1 dia")
-        self.assertEqual(format_interval(4.0), "4 dias")
-        self.assertEqual(format_interval(60.0), "2 meses")
-        self.assertEqual(format_interval(365.0), "1 ano")
+        self.assertEqual(format_interval(1 / 1440, language="en"), "1 min")
+        self.assertEqual(format_interval(10 / 1440, language="en"), "10 min")
+        self.assertEqual(format_interval(0.5, language="en"), "12 h")
+        self.assertEqual(format_interval(1.0, language="en"), "1 day")
+        self.assertEqual(format_interval(4.0, language="en"), "4 days")
+        self.assertEqual(format_interval(60.0, language="en"), "2 months")
+        self.assertEqual(format_interval(365.0, language="en"), "1 year")
+
+        self.assertEqual(format_interval(1 / 1440, language="pt_BR"), "1 min")
+        self.assertEqual(format_interval(10 / 1440, language="pt_BR"), "10 min")
+        self.assertEqual(format_interval(0.5, language="pt_BR"), "12 h")
+        self.assertEqual(format_interval(1.0, language="pt_BR"), "1 dia")
+        self.assertEqual(format_interval(4.0, language="pt_BR"), "4 dias")
+        self.assertEqual(format_interval(60.0, language="pt_BR"), "2 meses")
+        self.assertEqual(format_interval(365.0, language="pt_BR"), "1 ano")
 
 
 class FlashcardStoreTests(unittest.TestCase):
@@ -512,7 +521,7 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         self.assertFalse(widget.back_label.isHidden())
         self.assertIn("1 min", widget.rate_buttons[Rating.AGAIN].text())
         self.assertIn("10 min", widget.rate_buttons[Rating.GOOD].text())
-        self.assertIn("4 dias", widget.rate_buttons[Rating.EASY].text())
+        self.assertIn("4 days", widget.rate_buttons[Rating.EASY].text())
 
         # Tecla 4 avalia como Fácil (gradua por 4 dias) e avança para o 2º card
         key4_ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_4, Qt.KeyboardModifier.NoModifier, "4")
@@ -3051,6 +3060,11 @@ class EditorialStudyAndModalTests(unittest.TestCase):
             self.widget.reveal_answer()
             self.assertIn("Again", self.widget.rate_buttons[Rating.AGAIN].text())
             self.assertIn("Easy", self.widget.rate_buttons[Rating.EASY].text())
+            self.assertIn("4 days", self.widget.rate_buttons[Rating.EASY].text())
+            for r_btn in self.widget.rate_buttons.values():
+                btn_low = r_btn.text().casefold()
+                self.assertNotIn("dia", btn_low)
+                self.assertNotIn("dias", btn_low)
             self.widget.rate_current_card(Rating.EASY, now=self.now)
             self._app.processEvents()
             self.assertEqual(self.widget.study_remaining_label.text(), "1 card remaining")

@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 from enum import IntEnum
 from typing import TypeVar
 
+from .. import i18n
+
 STATE_NEW = "new"
 STATE_LEARNING = "learning"
 STATE_REVIEW = "review"
@@ -294,40 +296,53 @@ def schedule_card(
     )
 
 
-def format_interval(interval_days: float) -> str:
-    """Formata um intervalo em dias para exibição curta nos botões de resposta."""
+def format_interval(interval_days: float, *, language: str | None = None) -> str:
+    """Formata um intervalo em dias para exibição curta nos botões de resposta no idioma ativo."""
+    lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
+    use_comma = lang == i18n.LANG_PT_BR
     days = max(0.0, float(interval_days))
     if days < (60.0 / MINUTES_PER_DAY):
         mins = max(1, round(days * MINUTES_PER_DAY))
-        return f"{mins} min"
+        return i18n.tr("flashcards.interval.min", language=lang, n=mins)
     if days < 1.0:
         hours = max(1, round(days * 24.0))
-        return f"{hours} h"
+        return i18n.tr("flashcards.interval.hour", language=lang, n=hours)
     whole_days = max(1, round(days))
     if whole_days < 30:
-        return "1 dia" if whole_days == 1 else f"{whole_days} dias"
+        if whole_days == 1:
+            return i18n.tr("flashcards.interval.day_one", language=lang)
+        return i18n.tr("flashcards.interval.day_other", language=lang, n=whole_days)
     if whole_days < 365:
         months = round(whole_days / 30.0, 1)
         if months.is_integer():
             m = int(months)
-            return "1 mês" if m == 1 else f"{m} meses"
-        return f"{str(months).replace('.', ',')} meses"
+            if m == 1:
+                return i18n.tr("flashcards.interval.month_one", language=lang)
+            return i18n.tr("flashcards.interval.month_other", language=lang, n=m)
+        m_str = str(months).replace(".", ",") if use_comma else str(months)
+        return i18n.tr("flashcards.interval.month_other", language=lang, n=m_str)
     years = round(whole_days / 365.0, 1)
     if years.is_integer():
         y = int(years)
-        return "1 ano" if y == 1 else f"{y} anos"
-    return f"{str(years).replace('.', ',')} anos"
+        if y == 1:
+            return i18n.tr("flashcards.interval.year_one", language=lang)
+        return i18n.tr("flashcards.interval.year_other", language=lang, n=y)
+    y_str = str(years).replace(".", ",") if use_comma else str(years)
+    return i18n.tr("flashcards.interval.year_other", language=lang, n=y_str)
 
 
 def preview_intervals(
     current: ScheduleState,
     *,
     now: datetime | None = None,
+    language: str | None = None,
 ) -> dict[Rating, str]:
     """Calcula o rótulo do próximo intervalo previsto para cada botão (1..4)."""
     ref = ensure_utc(now)
     return {
-        rating: format_interval(schedule_card(current, rating, now=ref).interval)
+        rating: format_interval(
+            schedule_card(current, rating, now=ref).interval, language=language
+        )
         for rating in Rating
     }
 
