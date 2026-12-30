@@ -606,15 +606,15 @@ class FlashcardsImportExportUITests(unittest.TestCase):
         host.show()
         self._app.processEvents()
 
-        # Sem baralhos: Importar habilitado, Exportar desabilitado
-        self.assertTrue(widget.import_btn.isEnabled())
-        self.assertFalse(widget.export_btn.isEnabled())
+        # Sem baralhos: Importar habilitado, Exportar desabilitado (no menu "···")
+        self.assertTrue(widget.import_action.isEnabled())
+        self.assertFalse(widget.export_action.isEnabled())
 
         # Cria baralho e card
         deck = widget.store.create_deck("Linux")
         widget.store.create_card(deck.id, "Comando listar arquivos?", "ls", "cli")
         widget.refresh()
-        self.assertTrue(widget.export_btn.isEnabled())
+        self.assertTrue(widget.export_action.isEnabled())
 
         # 1. Exportar via botão do cabeçalho -> overlay -> QFileDialog (.json)
         out_json = self.root / "linux_backup.json"

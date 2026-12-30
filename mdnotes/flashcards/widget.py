@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QKeyEvent, QPixmap
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeyEvent, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -38,7 +38,8 @@ from ..flashcard_scratchpad import (
     FlashcardScratchpad,
     resolve_scratchpad_colors,
 )
-from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font
+from ..stats_widgets import resolve_editorial_serif_family
+from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font, is_dark_theme
 from .browser import CardBrowserWidget, DeckTableItemDelegate
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
@@ -63,6 +64,7 @@ from .transfer import (
 
 STUDY_LEARN_AHEAD_MINUTES = 20
 STUDY_IMAGE_MAX_HEIGHT = 340
+MAX_DECKS_CONTENT_WIDTH = 1020
 
 _RATE_BTN_OBJECT_NAMES: dict[Rating, str] = {
     Rating.AGAIN: "FlashcardsRateAgain",
@@ -70,6 +72,33 @@ _RATE_BTN_OBJECT_NAMES: dict[Rating, str] = {
     Rating.GOOD: "FlashcardsRateGood",
     Rating.EASY: "FlashcardsRateEasy",
 }
+
+
+def _create_editorial_heading_font(pixel_size: int = 28) -> QFont:
+    """Cria fonte serifada editorial vertical para o título da aba Flashcards."""
+    font = QFont(resolve_editorial_serif_family())
+    font.setStyleHint(QFont.StyleHint.Serif)
+    font.setWeight(QFont.Weight.Normal)
+    font.setItalic(False)
+    font.setPixelSize(pixel_size)
+    font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return font
+
+
+def _make_solid_play_icon(color_hex: str) -> QIcon:
+    """Desenha um triângulo de play preenchido nítido em HiDPI via QPainter."""
+    px = QPixmap(20, 20)
+    px.setDevicePixelRatio(2.0)
+    px.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(px)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color_hex))
+    tri = QPolygonF([QPointF(2.5, 1.8), QPointF(8.5, 5.0), QPointF(2.5, 8.2)])
+    painter.drawPolygon(tri)
+    painter.end()
+    return QIcon(px)
 
 
 class _CardImageLabel(QLabel):
@@ -216,94 +245,122 @@ class FlashcardsWidget(QWidget):
     def _build_decks_page(self) -> QWidget:
         page = QWidget(self)
         page.setObjectName("FlashcardsDecksPage")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(28, 22, 28, 24)
-        layout.setSpacing(16)
+        outer_layout = QHBoxLayout(page)
+        outer_layout.setContentsMargins(28, 28, 28, 22)
+        outer_layout.setSpacing(0)
+        outer_layout.addStretch(1)
 
-        # Cabeçalho
+        self._decks_container = QWidget(page)
+        self._decks_container.setObjectName("FlashcardsDecksContainer")
+        self._decks_container.setMaximumWidth(MAX_DECKS_CONTENT_WIDTH)
+        self._decks_container.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        outer_layout.addWidget(self._decks_container, 100)
+        outer_layout.addStretch(1)
+
+        layout = QVBoxLayout(self._decks_container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(20)
+
+        # Cabeçalho editorial (1 único foco primário à direita)
         hdr = QHBoxLayout()
+        hdr.setContentsMargins(0, 0, 0, 2)
         hdr.setSpacing(8)
 
         title_col = QVBoxLayout()
         title_col.setContentsMargins(0, 0, 0, 0)
-        title_col.setSpacing(2)
+        title_col.setSpacing(3)
 
-        self.title_label = QLabel(i18n.tr("flashcards.title"), page)
-        self.title_label.setObjectName("FlashcardsTitle")
-        self.subtitle_label = QLabel(i18n.tr("flashcards.subtitle"), page)
+        self.title_label = QLabel(i18n.tr("flashcards.title"), self._decks_container)
+        self.title_label.setObjectName("FlashcardsEditorialTitle")
+        self.title_label.setFont(_create_editorial_heading_font(28))
+
+        self.subtitle_label = QLabel("", self._decks_container)
         self.subtitle_label.setObjectName("FlashcardsSubtitle")
         title_col.addWidget(self.title_label)
         title_col.addWidget(self.subtitle_label)
 
-        self.stats_btn = QPushButton(i18n.tr("flashcards.stats"), page)
-        self.stats_btn.setObjectName("FlashcardsSecondaryBtn")
-        self.stats_btn.setIconSize(QSize(14, 14))
-        self.stats_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.stats_btn.setToolTip("Estatísticas de estudo e cards mais difíceis")
-        self.stats_btn.clicked.connect(self.open_statistics)
+        self.study_due_btn = QPushButton(
+            i18n.tr("flashcards.study_due", count=0), self._decks_container
+        )
+        self.study_due_btn.setObjectName("FlashcardsStudyDueBtn")
+        self.study_due_btn.setFixedHeight(32)
+        self.study_due_btn.setIconSize(QSize(10, 10))
+        self.study_due_btn.setEnabled(False)
+        self.study_due_btn.setCursor(Qt.CursorShape.ArrowCursor)
+        self.study_due_btn.setToolTip(i18n.tr("flashcards.study_due_empty_tooltip"))
+        self.study_due_btn.clicked.connect(lambda: self.start_unified_study())
 
-        self.import_btn = QPushButton(i18n.tr("flashcards.import"), page)
-        self.import_btn.setObjectName("FlashcardsSecondaryBtn")
-        self.import_btn.setIconSize(QSize(14, 14))
-        self.import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.import_btn.setToolTip("Importar baralho (.apkg, .json, .csv, .txt)")
-        self.import_btn.clicked.connect(self.prompt_import_decks)
-
-        self.export_btn = QPushButton(i18n.tr("flashcards.export"), page)
-        self.export_btn.setObjectName("FlashcardsSecondaryBtn")
-        self.export_btn.setIconSize(QSize(14, 14))
-        self.export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.export_btn.setToolTip("Exportar baralhos (.json ou .csv Anki)")
-        self.export_btn.clicked.connect(lambda: self.prompt_export_decks())
-
-        self.browse_cards_btn = QPushButton(i18n.tr("flashcards.manage_cards"), page)
-        self.browse_cards_btn.setObjectName("FlashcardsSecondaryBtn")
-        self.browse_cards_btn.setIconSize(QSize(14, 14))
-        self.browse_cards_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.browse_cards_btn.setToolTip("Explorar e editar todos os cards  (B)")
-        self.browse_cards_btn.clicked.connect(lambda: self.show_browser())
-
-        self.new_deck_btn = QPushButton(i18n.tr("flashcards.new_deck"), page)
-        self.new_deck_btn.setObjectName("FlashcardsSecondaryBtn")
-        self.new_deck_btn.setIconSize(QSize(14, 14))
-        self.new_deck_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.new_deck_btn.clicked.connect(self.prompt_new_deck)
-
-        self.new_card_btn = QPushButton(i18n.tr("flashcards.new_card"), page)
-        self.new_card_btn.setObjectName("FlashcardsPrimaryBtn")
-        self.new_card_btn.setIconSize(QSize(14, 14))
+        self.new_card_btn = QPushButton(i18n.tr("flashcards.new_card"), self._decks_container)
+        self.new_card_btn.setObjectName("FlashcardsHeaderSecondaryBtn")
+        self.new_card_btn.setFixedHeight(32)
+        self.new_card_btn.setIconSize(QSize(13, 13))
         self.new_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_card_btn.clicked.connect(lambda: self.prompt_new_card())
 
-        self.free_review_btn = QPushButton(i18n.tr("flashcards.free_review.btn"), page)
-        self.free_review_btn.setObjectName("FlashcardsSecondaryBtn")
-        self.free_review_btn.setIconSize(QSize(13, 13))
-        self.free_review_btn.setEnabled(False)
-        self.free_review_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.free_review_btn.setToolTip(i18n.tr("flashcards.free_review.tooltip"))
-        self.free_review_btn.clicked.connect(lambda: self.prompt_free_review())
+        self.browse_cards_btn = QPushButton(
+            i18n.tr("flashcards.manage_cards"), self._decks_container
+        )
+        self.browse_cards_btn.setObjectName("FlashcardsHeaderSecondaryBtn")
+        self.browse_cards_btn.setFixedHeight(32)
+        self.browse_cards_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.browse_cards_btn.setToolTip(i18n.tr("flashcards.manage_cards_tooltip"))
+        self.browse_cards_btn.clicked.connect(lambda: self.show_browser())
 
-        self.study_due_btn = QPushButton(i18n.tr("flashcards.study_due", count=0), page)
-        self.study_due_btn.setObjectName("FlashcardsStudyDueBtn")
-        self.study_due_btn.setIconSize(QSize(13, 13))
-        self.study_due_btn.setEnabled(False)
-        self.study_due_btn.setCursor(Qt.CursorShape.ArrowCursor)
-        self.study_due_btn.setToolTip("Nenhum card pendente para estudar hoje")
-        self.study_due_btn.clicked.connect(lambda: self.start_unified_study())
+        self.header_more_btn = QToolButton(self._decks_container)
+        self.header_more_btn.setObjectName("FlashcardsMoreBtn")
+        self.header_more_btn.setText("···")
+        self.header_more_btn.setFixedSize(32, 32)
+        self.header_more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.header_more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.header_more_btn.setToolTip(i18n.tr("flashcards.more_tooltip"))
+
+        self.header_more_menu = QMenu(self.header_more_btn)
+        self.header_more_menu.setObjectName("FlashcardsOverflowMenu")
+
+        self.new_deck_action = QAction(i18n.tr("flashcards.new_deck"), self.header_more_menu)
+        self.new_deck_action.triggered.connect(self.prompt_new_deck)
+        self.header_more_menu.addAction(self.new_deck_action)
+
+        self.free_review_action = QAction(
+            i18n.tr("flashcards.free_review.btn"), self.header_more_menu
+        )
+        self.free_review_action.setEnabled(False)
+        self.free_review_action.setToolTip(i18n.tr("flashcards.free_review.tooltip"))
+        self.free_review_action.triggered.connect(lambda: self.prompt_free_review())
+        self.header_more_menu.addAction(self.free_review_action)
+
+        self.header_more_menu.addSeparator()
+
+        self.import_action = QAction(i18n.tr("flashcards.import"), self.header_more_menu)
+        self.import_action.setToolTip(i18n.tr("flashcards.import_tooltip"))
+        self.import_action.triggered.connect(self.prompt_import_decks)
+        self.header_more_menu.addAction(self.import_action)
+
+        self.export_action = QAction(i18n.tr("flashcards.export"), self.header_more_menu)
+        self.export_action.setToolTip(i18n.tr("flashcards.export_tooltip"))
+        self.export_action.triggered.connect(lambda: self.prompt_export_decks())
+        self.header_more_menu.addAction(self.export_action)
+
+        self.header_more_menu.addSeparator()
+
+        self.stats_action = QAction(i18n.tr("flashcards.stats"), self.header_more_menu)
+        self.stats_action.setToolTip(i18n.tr("flashcards.stats_tooltip"))
+        self.stats_action.triggered.connect(self.open_statistics)
+        self.header_more_menu.addAction(self.stats_action)
+
+        self.header_more_btn.setMenu(self.header_more_menu)
 
         hdr.addLayout(title_col, 1)
-        hdr.addWidget(self.stats_btn)
-        hdr.addWidget(self.import_btn)
-        hdr.addWidget(self.export_btn)
-        hdr.addWidget(self.browse_cards_btn)
-        hdr.addWidget(self.new_deck_btn)
-        hdr.addWidget(self.new_card_btn)
-        hdr.addWidget(self.free_review_btn)
-        hdr.addWidget(self.study_due_btn)
+        hdr.addWidget(self.study_due_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addWidget(self.new_card_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addWidget(self.browse_cards_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addWidget(self.header_more_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(hdr)
 
-        # Card principal com tabela de baralhos
-        self.deck_card = QFrame(page)
+        # Lista de baralhos
+        self.deck_card = QFrame(self._decks_container)
         self.deck_card.setObjectName("FlashcardsDeckCard")
         card_layout = QVBoxLayout(self.deck_card)
         card_layout.setContentsMargins(0, 0, 0, 0)
@@ -356,7 +413,7 @@ class FlashcardsWidget(QWidget):
         self.deck_table.setColumnWidth(5, 250)
 
         self.empty_decks_label = QLabel(
-            "Nenhum baralho criado ainda.\nClique em “Novo baralho” para começar seus estudos.",
+            i18n.tr("flashcards.empty_decks"),
             self.deck_card,
         )
         self.empty_decks_label.setObjectName("EmptyListLabel")
@@ -367,6 +424,13 @@ class FlashcardsWidget(QWidget):
         card_layout.addWidget(self.deck_table, 1)
         card_layout.addWidget(self.empty_decks_label, 1)
         layout.addWidget(self.deck_card, 1)
+
+        # Rodapé silencioso
+        self.footer_label = QLabel(i18n.tr("flashcards.subtitle"), self._decks_container)
+        self.footer_label.setObjectName("FlashcardsEditorialFooter")
+        self.footer_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.footer_label)
+
         layout.addSpacerItem(
             QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
         )
@@ -1121,15 +1185,12 @@ class FlashcardsWidget(QWidget):
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
         self._deck_table_delegate.set_theme(p)
-        self.stats_btn.setIcon(icons.icon("bar_chart", p.muted))
-        self.import_btn.setIcon(icons.icon("upload", p.muted))
-        self.export_btn.setIcon(icons.icon("download", p.muted))
-        self.browse_cards_btn.setIcon(icons.icon("toc", p.muted))
-        self.new_deck_btn.setIcon(icons.icon("plus", p.muted))
-        self.new_card_btn.setIcon(
-            icons.icon("plus", p.text_strong if p.name == BLUE else p.input_bg)
-        )
-        self.free_review_btn.setIcon(icons.icon("rotate_ccw", p.muted))
+        self.new_card_btn.setIcon(icons.icon("plus", p.muted))
+        self.new_deck_action.setIcon(icons.icon("plus", p.muted))
+        self.free_review_action.setIcon(icons.icon("rotate_ccw", p.muted))
+        self.import_action.setIcon(icons.icon("upload", p.muted))
+        self.export_action.setIcon(icons.icon("download", p.muted))
+        self.stats_action.setIcon(icons.icon("bar_chart", p.muted))
         self.back_btn.setIcon(icons.icon("chevron_left", p.muted))
         self.expanded_back_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
         self.edit_card_btn.setIcon(icons.icon("pencil", p.muted))
@@ -1297,6 +1358,23 @@ class FlashcardsWidget(QWidget):
     # Tabela de baralhos                                                 #
     # ------------------------------------------------------------------ #
 
+    def _format_decks_summary(self) -> str:
+        has_workspace = self.store.workspace is not None
+        decks = self._decks if has_workspace else []
+        deck_count = len(decks)
+        card_count = sum(d.total_count for d in decks)
+        due_count = sum(d.due_total for d in decks)
+        decks_part = i18n.tr(
+            "flashcards.summary.deck_one" if deck_count == 1 else "flashcards.summary.deck_other",
+            count=deck_count,
+        )
+        cards_part = i18n.tr(
+            "flashcards.summary.card_one" if card_count == 1 else "flashcards.summary.card_other",
+            count=card_count,
+        )
+        due_part = i18n.tr("flashcards.summary.due_today", count=due_count)
+        return f"{decks_part} · {cards_part} · {due_part}"
+
     def _update_study_due_button(self) -> None:
         has_workspace = self.store.workspace is not None
         total_due = sum(deck.due_total for deck in self._decks) if has_workspace else 0
@@ -1311,25 +1389,28 @@ class FlashcardsWidget(QWidget):
             if enabled
             else i18n.tr("flashcards.study_due_empty_tooltip")
         )
-        is_blue = self._palette is not None and self._palette.name == BLUE
-        is_dark = self._palette is not None and self._palette.name == DARK
+        p = self._palette or PALETTES[LIGHT]
+        is_blue = p.name == BLUE
+        is_dark = is_dark_theme(p)
         if enabled:
-            icon_color = "#F7FAFF" if is_blue else ("#93c5fd" if is_dark else "#1d4ed8")
+            icon_color = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
         else:
-            icon_color = "#738EAE" if is_blue else ("#7f8899" if is_dark else "#85837c")
-        self.study_due_btn.setIcon(icons.icon("play", icon_color))
+            icon_color = p.muted
+        self.study_due_btn.setIcon(_make_solid_play_icon(icon_color))
 
     def _populate_deck_table(self) -> None:
         has_workspace = self.store.workspace is not None
-        self.stats_btn.setEnabled(has_workspace)
-        self.import_btn.setEnabled(has_workspace)
-        self.export_btn.setEnabled(has_workspace and bool(self._decks))
+        has_decks = bool(self._decks)
+        has_cards = any(d.total_count > 0 for d in self._decks)
+        self.stats_action.setEnabled(has_workspace)
+        self.import_action.setEnabled(has_workspace)
+        self.export_action.setEnabled(has_workspace and has_decks)
         self.browse_cards_btn.setEnabled(has_workspace)
-        self.new_deck_btn.setEnabled(has_workspace)
-        self.new_card_btn.setEnabled(has_workspace and bool(self._decks))
-        self.free_review_btn.setEnabled(
-            has_workspace and any(d.total_count > 0 for d in self._decks)
-        )
+        self.new_deck_action.setEnabled(has_workspace)
+        self.new_card_btn.setEnabled(has_workspace and has_decks)
+        self.free_review_action.setEnabled(has_workspace and has_cards)
+        self.header_more_btn.setEnabled(has_workspace)
+        self.subtitle_label.setText(self._format_decks_summary())
         self._update_study_due_button()
 
         self.deck_table.setRowCount(0)
@@ -2804,19 +2885,22 @@ class FlashcardsWidget(QWidget):
 
     def retranslate_ui(self) -> None:
         self.title_label.setText(i18n.tr("flashcards.title"))
-        self.subtitle_label.setText(i18n.tr("flashcards.subtitle"))
-        self.stats_btn.setText(i18n.tr("flashcards.stats"))
-        self.stats_btn.setToolTip(i18n.tr("flashcards.stats_tooltip"))
-        self.import_btn.setText(i18n.tr("flashcards.import"))
-        self.import_btn.setToolTip(i18n.tr("flashcards.import_tooltip"))
-        self.export_btn.setText(i18n.tr("flashcards.export"))
-        self.export_btn.setToolTip(i18n.tr("flashcards.export_tooltip"))
+        self.subtitle_label.setText(self._format_decks_summary())
+        self.footer_label.setText(i18n.tr("flashcards.subtitle"))
+        self.empty_decks_label.setText(i18n.tr("flashcards.empty_decks"))
+        self.stats_action.setText(i18n.tr("flashcards.stats"))
+        self.stats_action.setToolTip(i18n.tr("flashcards.stats_tooltip"))
+        self.import_action.setText(i18n.tr("flashcards.import"))
+        self.import_action.setToolTip(i18n.tr("flashcards.import_tooltip"))
+        self.export_action.setText(i18n.tr("flashcards.export"))
+        self.export_action.setToolTip(i18n.tr("flashcards.export_tooltip"))
         self.browse_cards_btn.setText(i18n.tr("flashcards.manage_cards"))
         self.browse_cards_btn.setToolTip(i18n.tr("flashcards.manage_cards_tooltip"))
-        self.new_deck_btn.setText(i18n.tr("flashcards.new_deck"))
+        self.new_deck_action.setText(i18n.tr("flashcards.new_deck"))
         self.new_card_btn.setText(i18n.tr("flashcards.new_card"))
-        self.free_review_btn.setText(i18n.tr("flashcards.free_review.btn"))
-        self.free_review_btn.setToolTip(i18n.tr("flashcards.free_review.tooltip"))
+        self.free_review_action.setText(i18n.tr("flashcards.free_review.btn"))
+        self.free_review_action.setToolTip(i18n.tr("flashcards.free_review.tooltip"))
+        self.header_more_btn.setToolTip(i18n.tr("flashcards.more_tooltip"))
         self.cram_mode_badge.setText(i18n.tr("flashcards.free_review.badge"))
         self.deck_table.setHorizontalHeaderLabels(
             [

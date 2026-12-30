@@ -274,7 +274,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
                 win.calendar_view.day_task_input.placeholderText(), "Add task… (Enter)"
             )
             self.assertTrue(win.calendar_view.day_subtitle_label.text().startswith("Today · "))
-            self.assertEqual(win.flashcards_view.new_deck_btn.text(), "New deck")
+            self.assertEqual(win.flashcards_view.new_deck_action.text(), "New deck")
             self.assertEqual(
                 [
                     win.flashcards_view.deck_table.horizontalHeaderItem(c).text()
@@ -371,7 +371,7 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
                 win.calendar_view.day_task_input.placeholderText(), "Marcar tarefa… (Enter)"
             )
             self.assertTrue(win.calendar_view.day_subtitle_label.text().startswith("Hoje · "))
-            self.assertEqual(win.flashcards_view.new_deck_btn.text(), "Novo baralho")
+            self.assertEqual(win.flashcards_view.new_deck_action.text(), "Novo baralho")
             self.assertEqual(
                 [
                     win.flashcards_view.deck_table.horizontalHeaderItem(c).text()

@@ -1628,7 +1628,7 @@ QLabel#CalendarLegendText {{
 }}
 
 /* ---------- Aba de Flashcards (SM-2) ---------- */
-QWidget#FlashcardsView, QWidget#FlashcardsDecksPage, QWidget#FlashcardsStudyPage {{
+QWidget#FlashcardsView, QWidget#FlashcardsDecksPage, QWidget#FlashcardsStudyPage, QWidget#FlashcardsDecksContainer {{
     background: {p.editor_bg};
 }}
 QLabel#FlashcardsTitle {{
@@ -1638,9 +1638,22 @@ QLabel#FlashcardsTitle {{
     letter-spacing: -0.2px;
     background: transparent;
 }}
+QLabel#FlashcardsEditorialTitle {{
+    color: {p.text_strong};
+    font-weight: 400;
+    letter-spacing: -0.3px;
+    background: transparent;
+}}
 QLabel#FlashcardsSubtitle {{
     color: {p.muted};
     font-size: 12px;
+    font-weight: 400;
+    background: transparent;
+}}
+QLabel#FlashcardsEditorialFooter {{
+    color: {cal_muted_soft};
+    font-size: 11px;
+    font-weight: 400;
     background: transparent;
 }}
 QPushButton#FlashcardsPrimaryBtn {{
@@ -1675,24 +1688,97 @@ QPushButton#FlashcardsSecondaryBtn:hover {{
     color: {p.text_strong};
     border-color: {p.accent};
 }}
+QPushButton#FlashcardsHeaderSecondaryBtn {{
+    background: transparent;
+    color: {p.text};
+    border: 1px solid {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.13)' if is_dark else 'rgba(28, 28, 26, 0.14)')};
+    border-radius: 8px;
+    padding: 0px 12px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsHeaderSecondaryBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
+    border-color: {'rgba(190, 216, 248, 0.36)' if is_blue else ('rgba(255, 255, 255, 0.24)' if is_dark else 'rgba(28, 28, 26, 0.26)')};
+}}
+QPushButton#FlashcardsHeaderSecondaryBtn:disabled {{
+    color: {p.muted};
+    border-color: {cal_hairline};
+}}
+QToolButton#FlashcardsMoreBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.13)' if is_dark else 'rgba(28, 28, 26, 0.14)')};
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 0px;
+}}
+QToolButton#FlashcardsMoreBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
+    border-color: {'rgba(190, 216, 248, 0.36)' if is_blue else ('rgba(255, 255, 255, 0.24)' if is_dark else 'rgba(28, 28, 26, 0.26)')};
+}}
+QToolButton#FlashcardsMoreBtn::menu-indicator,
+QToolButton#FlashcardsRowMoreBtn::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+QToolButton#FlashcardsRowMoreBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 0px;
+}}
+QToolButton#FlashcardsRowMoreBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
+}}
+QMenu#FlashcardsOverflowMenu {{
+    background: {p.input_bg};
+    color: {p.text};
+    border: 1px solid {'rgba(190, 216, 248, 0.24)' if is_blue else ('rgba(255, 255, 255, 0.14)' if is_dark else 'rgba(28, 28, 26, 0.14)')};
+    border-radius: 8px;
+    padding: 4px;
+}}
+QMenu#FlashcardsOverflowMenu::item {{
+    padding: 6px 24px 6px 10px;
+    border-radius: 5px;
+    font-size: 12.5px;
+}}
+QMenu#FlashcardsOverflowMenu::item:selected {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
+}}
+QMenu#FlashcardsOverflowMenu::item:disabled {{
+    color: {p.muted};
+}}
+QMenu#FlashcardsOverflowMenu::separator {{
+    height: 1px;
+    background: {cal_hairline};
+    margin: 4px 8px;
+}}
 QPushButton#FlashcardsStudyDueBtn {{
-    background-color: {'#467BB5' if is_blue else ('rgba(96, 165, 250, 0.16)' if is_dark else '#eff6ff')};
-    color: {'#F7FAFF' if is_blue else ('#93c5fd' if is_dark else '#1d4ed8')};
-    border: 1px solid {'#5D94CE' if is_blue else ('rgba(96, 165, 250, 0.42)' if is_dark else '#bfdbfe')};
-    border-radius: 7px;
-    padding: 5px 13px;
+    background-color: {cal_review_bg};
+    color: {cal_review_fg};
+    border: none;
+    border-radius: 16px;
+    padding: 0px 15px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsStudyDueBtn:hover {{
-    background-color: {'#5289C4' if is_blue else ('rgba(96, 165, 250, 0.25)' if is_dark else '#dbeafe')};
-    color: {'#FFFFFF' if is_blue else ('#dbeafe' if is_dark else '#1e40af')};
-    border-color: {'#74B0EA' if is_blue else ('rgba(147, 197, 253, 0.65)' if is_dark else '#93c5fd')};
+    background-color: {'#9CC9F0' if is_blue else ('#9DBEDC' if is_dark else '#455D76')};
+    color: {cal_review_fg};
 }}
 QPushButton#FlashcardsStudyDueBtn:disabled {{
-    background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#f1efe9')};
-    color: {'#738EAE' if is_blue else ('#7f8899' if is_dark else '#85837c')};
-    border-color: {'#314D74' if is_blue else ('#2e3340' if is_dark else '#e2e0d8')};
+    background-color: {'rgba(190, 216, 248, 0.12)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.07)')};
+    color: {p.muted};
+    border: none;
 }}
 QFrame#FlashcardsDeckCard {{
     background: {p.input_bg};

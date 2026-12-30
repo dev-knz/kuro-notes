@@ -767,8 +767,8 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         host.show()
         self._app.processEvents()
 
-        # Cria baralho via overlay de texto
-        fc.new_deck_btn.click()
+        # Cria baralho via ação do menu "···" -> overlay de texto
+        fc.new_deck_action.trigger()
         self._app.processEvents()
         self.assertTrue(fc.overlay.is_open)
         self.assertIs(fc.overlay.parentWidget(), host)
@@ -1539,7 +1539,7 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             "QPushButton#FlashcardsPrimaryBtn {\n    background-color: #365785;", blue_qss
         )
         self.assertIn(
-            "QPushButton#FlashcardsStudyDueBtn {\n    background-color: #467BB5;", blue_qss
+            "QPushButton#FlashcardsStudyDueBtn {\n    background-color: #89BBE8;", blue_qss
         )
         self.assertIn(
             "QTableWidget QPushButton#FlashcardsStudyRowBtn {\n    background-color: #467BB5;",
@@ -2345,10 +2345,10 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.widget.apply_theme(PALETTES[LIGHT])
         self.widget.refresh(now=self.now)
 
-        # Botão discreto "Estatísticas" no cabeçalho abre o modal
-        self.assertTrue(self.widget.stats_btn.isEnabled())
-        self.assertEqual(self.widget.stats_btn.text(), "Statistics")
-        self.widget.stats_btn.click()
+        # Ação "Statistics" no menu "···" do cabeçalho abre o modal
+        self.assertTrue(self.widget.stats_action.isEnabled())
+        self.assertEqual(self.widget.stats_action.text(), "Statistics")
+        self.widget.stats_action.trigger()
 
         self.assertTrue(self.widget.overlay.is_open)
         self.assertEqual(self.widget.overlay.title_label.text(), "Estatísticas de Estudo")
