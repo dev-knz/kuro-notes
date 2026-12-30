@@ -584,6 +584,7 @@ class MainWindow(QMainWindow):
             activity_tracker=self.activity_tracker,
         )
         self.calendar_view.studyDeckRequested.connect(self.open_flashcard_deck_study)
+        self.calendar_view.startDueReviewRequested.connect(self.open_flashcards_due_review)
         self.calendar_view.dailyNoteRequested.connect(self.open_daily_note)
 
         self.central_stack = QStackedWidget()
@@ -887,6 +888,11 @@ class MainWindow(QMainWindow):
     def open_flashcard_deck_study(self, deck_id: int) -> None:
         self.set_active_tab(TAB_FLASHCARDS)
         self.flashcards_view.start_study(deck_id)
+
+    def open_flashcards_due_review(self) -> None:
+        """Abre a aba Flashcards e inicia imediatamente a revisão dos cards pendentes."""
+        self.set_active_tab(TAB_FLASHCARDS)
+        self.flashcards_view.start_unified_study()
 
     def _on_flashcards_study_finished(self, _deck_id: int) -> None:
         self.calendar_view.refresh_flashcard_reviews()

@@ -1,11 +1,12 @@
-"""Painel de Estatísticas de Estudo e Heatmap diário integrado à aba Calendário."""
+"""Painel editorial de Estatísticas de Estudo integrado à aba Calendário."""
 
 from __future__ import annotations
 
+import html
 from datetime import date, datetime
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QResizeEvent
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QFont, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import i18n
+from . import i18n, icons
 from .activity_tracker import ActiveStudyTracker
 from .flashcards.store import FlashcardStore
 from .pomodoro_log import PomodoroLogStore, format_focus_duration
@@ -28,11 +29,23 @@ from .stats_widgets import (
     METRIC_REVIEWS,
     DeckMasteryWidget,
     ForecastChartWidget,
+    ReadinessGaugeWidget,
     StudyHeatmapWidget,
     SubjectBarsWidget,
+    WeeklyConsistencyWidget,
+    stats_colors,
 )
 from .study_stats import HeatmapDay, StudyDashboardData, build_study_dashboard
-from .theme import LIGHT, PALETTES, Palette, create_mono_font, create_ui_font
+from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
+
+
+def create_editorial_serif_font(point_size: float = 20.0) -> QFont:
+    """Cria fonte serifada itálica com fallback nativo multiplataforma (Linux/Windows)."""
+    font = QFont("Georgia")
+    font.setStyleHint(QFont.StyleHint.Serif)
+    font.setItalic(True)
+    font.setPointSizeF(point_size)
+    return font
 
 
 def _make_flat_toggle(text: str, *, checked: bool = False, parent: QWidget | None = None) -> QPushButton:
@@ -46,38 +59,63 @@ def _make_flat_toggle(text: str, *, checked: bool = False, parent: QWidget | Non
     return btn
 
 
-class _KpiColumn(QWidget):
-    """Bloco tipográfico limpo de KPI (sem caixa/borda pesada)."""
+def _make_pill_toggle(text: str, *, checked: bool = False, parent: QWidget | None = None) -> QPushButton:
+    btn = QPushButton(text, parent)
+    btn.setObjectName("StudyStatsPillBtn")
+    btn.setCheckable(True)
+    btn.setChecked(checked)
+    btn.setFlat(True)
+    btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    return btn
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+
+class _KpiRow(QFrame):
+    """Linha limpa de KPI (rótulo à esquerda, sub-rótulo + valor tabular à direita)."""
+
+    def __init__(self, *, show_divider: bool = True, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("StudyStatsKpiRow" if show_divider else "StudyStatsContent")
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMinimumWidth(0)
 
         self.title_label = QLabel("", self)
         self.title_label.setObjectName("StudyStatsKpiLabel")
 
-        self.value_label = QLabel("—", self)
-        self.value_label.setObjectName("StudyStatsKpiValue")
-        self.value_label.setFont(create_mono_font(22.0))
-
         self.sub_label = QLabel("", self)
         self.sub_label.setObjectName("StudyStatsKpiSub")
+        self.sub_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 2, 12, 2)
-        lay.setSpacing(3)
+        self.value_label = QLabel("—", self)
+        self.value_label.setObjectName("StudyStatsKpiValue")
+        self.value_label.setFont(create_mono_font(14.5))
+        self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 12, 0, 12)
+        lay.setSpacing(12)
         lay.addWidget(self.title_label)
-        lay.addWidget(self.value_label)
+        lay.addStretch(1)
         lay.addWidget(self.sub_label)
+        lay.addWidget(self.value_label)
+
+
+class _HeroAccuracyProxy:
+    """Mantém compatibilidade de atributo `panel.kpi_accuracy.value_label` com testes existentes."""
+
+    def __init__(self, value_label: QLabel, sub_label: QLabel, title_label: QLabel) -> None:
+        self.value_label = value_label
+        self.sub_label = sub_label
+        self.title_label = title_label
 
 
 class StudyStatsPanel(QWidget):
-    """Dashboard minimalista de estatísticas de estudo (Pomodoro + Flashcards)."""
+    """Dashboard editorial minimalista de estatísticas de estudo (Pomodoro + Flashcards)."""
 
     MAX_CONTENT_WIDTH = 1120
 
     dayClicked = Signal(object)  # datetime.date
+    start_due_review_requested = Signal()
 
     def __init__(
         self,
@@ -116,7 +154,7 @@ class StudyStatsPanel(QWidget):
         self._scroll_container = QWidget(self._scroll)
         self._scroll_container.setObjectName("StudyStatsContent")
         outer_lay = QHBoxLayout(self._scroll_container)
-        outer_lay.setContentsMargins(10, 4, 14, 24)
+        outer_lay.setContentsMargins(16, 4, 18, 28)
         outer_lay.setSpacing(0)
         outer_lay.addStretch(1)
 
@@ -128,22 +166,22 @@ class StudyStatsPanel(QWidget):
         outer_lay.addStretch(1)
 
         content_lay = QVBoxLayout(self._content)
-        content_lay.setContentsMargins(4, 4, 4, 8)
-        content_lay.setSpacing(20)
+        content_lay.setContentsMargins(4, 2, 4, 12)
+        content_lay.setSpacing(22)
 
-        # ---- Faixa superior compacta: seletor de período à direita ----
+        # ---- 1. Faixa superior: seletor de período (7d · 30d · All) à direita ----
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
-        top_row.setSpacing(10)
+        top_row.setSpacing(4)
 
         self.due_today_label = QLabel("", self._content)
         self.due_today_label.setObjectName("StudyStatsDueBadge")
         self.due_today_label.hide()
         top_row.addStretch(1)
 
-        self.period_7d_btn = _make_flat_toggle("7d", checked=False, parent=self._content)
-        self.period_30d_btn = _make_flat_toggle("30d", checked=True, parent=self._content)
-        self.period_all_btn = _make_flat_toggle("All", checked=False, parent=self._content)
+        self.period_7d_btn = _make_pill_toggle("7d", checked=False, parent=self._content)
+        self.period_30d_btn = _make_pill_toggle("30d", checked=True, parent=self._content)
+        self.period_all_btn = _make_pill_toggle("All", checked=False, parent=self._content)
         self.period_7d_btn.clicked.connect(lambda: self.set_period(7))
         self.period_30d_btn.clicked.connect(lambda: self.set_period(30))
         self.period_all_btn.clicked.connect(lambda: self.set_period(None))
@@ -153,83 +191,203 @@ class StudyStatsPanel(QWidget):
         top_row.addWidget(self.period_all_btn)
         content_lay.addLayout(top_row)
 
-        # ---- Faixa de 5 KPIs tipográficos (incluindo Para hoje integrado) ----
-        kpi_row = QHBoxLayout()
-        kpi_row.setContentsMargins(0, 0, 0, 4)
-        kpi_row.setSpacing(20)
+        # ---- 2. Seção Hero assimétrica (Esquerda: Prontidão + Régua + CTA | Direita: 4 linhas KPI) ----
+        self._hero_grid = QGridLayout()
+        self._hero_grid.setContentsMargins(0, 0, 0, 4)
+        self._hero_grid.setHorizontalSpacing(40)
+        self._hero_grid.setVerticalSpacing(20)
 
-        self.kpi_focus = _KpiColumn(self._content)
-        self.kpi_reviews = _KpiColumn(self._content)
-        self.kpi_accuracy = _KpiColumn(self._content)
-        self.kpi_streak = _KpiColumn(self._content)
-        self.kpi_due = _KpiColumn(self._content)
+        self._hero_left = QWidget(self._content)
+        self._hero_left.setMinimumWidth(0)
+        hl_lay = QVBoxLayout(self._hero_left)
+        hl_lay.setContentsMargins(0, 0, 0, 0)
+        hl_lay.setSpacing(8)
 
-        for col in (
-            self.kpi_focus,
-            self.kpi_reviews,
-            self.kpi_accuracy,
-            self.kpi_streak,
-            self.kpi_due,
-        ):
-            kpi_row.addWidget(col, 1)
-        content_lay.addLayout(kpi_row)
+        self.readiness_kicker = QLabel("", self._hero_left)
+        self.readiness_kicker.setObjectName("StudyStatsKicker")
+        hl_lay.addWidget(self.readiness_kicker)
+
+        hero_num_row = QHBoxLayout()
+        hero_num_row.setContentsMargins(0, 2, 0, 0)
+        hero_num_row.setSpacing(12)
+
+        self.hero_value_label = QLabel("—", self._hero_left)
+        self.hero_value_label.setObjectName("StudyStatsHeroValue")
+        self.hero_value_label.setFont(create_mono_font(32.0))
+
+        self.hero_word_label = QLabel("", self._hero_left)
+        self.hero_word_label.setObjectName("StudyStatsHeroWord")
+        self.hero_word_label.setFont(create_editorial_serif_font(20.0))
+
+        hero_num_row.addWidget(self.hero_value_label, 0, Qt.AlignmentFlag.AlignBottom)
+        hero_num_row.addWidget(self.hero_word_label, 0, Qt.AlignmentFlag.AlignBottom)
+        hero_num_row.addStretch(1)
+        hl_lay.addLayout(hero_num_row)
+
+        self.readiness_sub_label = QLabel("", self._hero_left)
+        self.readiness_sub_label.setObjectName("StudyStatsHeroSub")
+        self.readiness_sub_label.setWordWrap(True)
+        hl_lay.addWidget(self.readiness_sub_label)
+
+        self.readiness_gauge = ReadinessGaugeWidget(self._hero_left)
+        hl_lay.addWidget(self.readiness_gauge)
+
+        hl_lay.addSpacing(4)
+        cta_row = QHBoxLayout()
+        cta_row.setContentsMargins(0, 0, 0, 0)
+        cta_row.setSpacing(12)
+
+        self.review_cta_btn = QPushButton("", self._hero_left)
+        self.review_cta_btn.setObjectName("StudyStatsCtaBtn")
+        self.review_cta_btn.setIconSize(QSize(11, 11))
+        self.review_cta_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.review_cta_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.review_cta_btn.clicked.connect(self.start_due_review_requested.emit)
+
+        self.pace_label = QLabel("", self._hero_left)
+        self.pace_label.setObjectName("StudyStatsPaceLabel")
+
+        cta_row.addWidget(self.review_cta_btn)
+        cta_row.addWidget(self.pace_label)
+        cta_row.addStretch(1)
+        hl_lay.addLayout(cta_row)
+        hl_lay.addStretch(1)
+
+        # Compatibilidade com atributos kpi_accuracy.*
+        self.kpi_accuracy = _HeroAccuracyProxy(
+            self.hero_value_label,
+            self.readiness_sub_label,
+            self.readiness_kicker,
+        )
+
+        # Coluna direita do Hero: 4 linhas limpas empilhadas com hairline
+        self._hero_right = QWidget(self._content)
+        self._hero_right.setMinimumWidth(0)
+        hr_lay = QVBoxLayout(self._hero_right)
+        hr_lay.setContentsMargins(0, 6, 0, 0)
+        hr_lay.setSpacing(0)
+
+        self.kpi_due = _KpiRow(show_divider=True, parent=self._hero_right)
+        self.kpi_streak = _KpiRow(show_divider=True, parent=self._hero_right)
+        self.kpi_focus = _KpiRow(show_divider=True, parent=self._hero_right)
+        self.kpi_reviews = _KpiRow(show_divider=False, parent=self._hero_right)
+
+        for row in (self.kpi_due, self.kpi_streak, self.kpi_focus, self.kpi_reviews):
+            hr_lay.addWidget(row)
+        hr_lay.addStretch(1)
+
+        self._hero_grid.addWidget(self._hero_left, 0, 0)
+        self._hero_grid.addWidget(self._hero_right, 0, 1)
+        self._hero_grid.setColumnStretch(0, 11)
+        self._hero_grid.setColumnStretch(1, 10)
+        content_lay.addLayout(self._hero_grid)
 
         content_lay.addWidget(self._make_divider())
 
-        # ---- Seção do Heatmap diário ----
-        hm_hdr = QHBoxLayout()
-        hm_hdr.setContentsMargins(0, 0, 0, 0)
-        hm_hdr.setSpacing(10)
+        # ---- 3. Seção do Meio: Constância (Semanal + Heatmap) | Próximas Revisões (Resumo + Forecast) ----
+        self._middle_grid = QGridLayout()
+        self._middle_grid.setContentsMargins(0, 0, 0, 0)
+        self._middle_grid.setHorizontalSpacing(40)
+        self._middle_grid.setVerticalSpacing(22)
 
-        self.heatmap_title = QLabel("", self._content)
+        # Meio esquerda: Constância
+        self._mid_left = QWidget(self._content)
+        self._mid_left.setMinimumWidth(0)
+        ml_lay = QVBoxLayout(self._mid_left)
+        ml_lay.setContentsMargins(0, 0, 0, 0)
+        ml_lay.setSpacing(10)
+
+        cons_hdr = QHBoxLayout()
+        cons_hdr.setContentsMargins(0, 0, 0, 0)
+        cons_hdr.setSpacing(8)
+        self.heatmap_title = QLabel("", self._mid_left)
         self.heatmap_title.setObjectName("StudyStatsSectionTitle")
-        hm_hdr.addWidget(self.heatmap_title)
+        self.weekly_progress_label = QLabel("", self._mid_left)
+        self.weekly_progress_label.setObjectName("StudyStatsDueBadge")
+        cons_hdr.addWidget(self.heatmap_title)
+        cons_hdr.addStretch(1)
+        cons_hdr.addWidget(self.weekly_progress_label)
+        ml_lay.addLayout(cons_hdr)
 
-        self.heatmap_hint = QLabel("", self._content)
+        self.weekly_widget = WeeklyConsistencyWidget(self._mid_left)
+        self.weekly_widget.day_clicked.connect(self.dayClicked.emit)
+        ml_lay.addWidget(self.weekly_widget)
+
+        hm_ctrl = QHBoxLayout()
+        hm_ctrl.setContentsMargins(0, 4, 0, 0)
+        hm_ctrl.setSpacing(8)
+        self.heatmap_hint = QLabel("", self._mid_left)
         self.heatmap_hint.setObjectName("StudyStatsHint")
-        hm_hdr.addWidget(self.heatmap_hint)
-        hm_hdr.addStretch(1)
-
-        self.hm_all_btn = _make_flat_toggle("All", checked=True, parent=self._content)
-        self.hm_focus_btn = _make_flat_toggle("Focus", checked=False, parent=self._content)
-        self.hm_reviews_btn = _make_flat_toggle("Reviews", checked=False, parent=self._content)
+        self.heatmap_hint.hide()
+        hm_ctrl.addStretch(1)
+        self.hm_all_btn = _make_flat_toggle("All", checked=True, parent=self._mid_left)
+        self.hm_focus_btn = _make_flat_toggle("Focus", checked=False, parent=self._mid_left)
+        self.hm_reviews_btn = _make_flat_toggle("Reviews", checked=False, parent=self._mid_left)
         self.hm_all_btn.clicked.connect(lambda: self.set_heatmap_metric(METRIC_COMBINED))
         self.hm_focus_btn.clicked.connect(lambda: self.set_heatmap_metric(METRIC_FOCUS))
         self.hm_reviews_btn.clicked.connect(lambda: self.set_heatmap_metric(METRIC_REVIEWS))
+        hm_ctrl.addWidget(self.hm_all_btn)
+        hm_ctrl.addWidget(self.hm_focus_btn)
+        hm_ctrl.addWidget(self.hm_reviews_btn)
+        ml_lay.addLayout(hm_ctrl)
 
-        hm_hdr.addWidget(self.hm_all_btn)
-        hm_hdr.addWidget(self.hm_focus_btn)
-        hm_hdr.addWidget(self.hm_reviews_btn)
-        content_lay.addLayout(hm_hdr)
-
-        self.heatmap_widget = StudyHeatmapWidget(self._content)
+        self.heatmap_widget = StudyHeatmapWidget(self._mid_left)
         self.heatmap_widget.day_clicked.connect(self.dayClicked.emit)
-        content_lay.addWidget(self.heatmap_widget)
+        ml_lay.addWidget(self.heatmap_widget)
+        ml_lay.addStretch(1)
+
+        # Meio direita: Próximas revisões
+        self._mid_right = QWidget(self._content)
+        self._mid_right.setMinimumWidth(0)
+        mr_lay = QVBoxLayout(self._mid_right)
+        mr_lay.setContentsMargins(0, 0, 0, 0)
+        mr_lay.setSpacing(10)
+
+        fc_hdr = QHBoxLayout()
+        fc_hdr.setContentsMargins(0, 0, 0, 0)
+        fc_hdr.setSpacing(6)
+        self.forecast_title = QLabel("", self._mid_right)
+        self.forecast_title.setObjectName("StudyStatsSectionTitle")
+        fc_hdr.addWidget(self.forecast_title)
+        fc_hdr.addStretch(1)
+
+        self.forecast_7d_btn = _make_pill_toggle("7d", checked=False, parent=self._mid_right)
+        self.forecast_14d_btn = _make_pill_toggle("14d", checked=True, parent=self._mid_right)
+        self.forecast_7d_btn.clicked.connect(lambda: self.set_forecast_days(7))
+        self.forecast_14d_btn.clicked.connect(lambda: self.set_forecast_days(14))
+        fc_hdr.addWidget(self.forecast_7d_btn)
+        fc_hdr.addWidget(self.forecast_14d_btn)
+        mr_lay.addLayout(fc_hdr)
+
+        self.forecast_summary_label = QLabel("", self._mid_right)
+        self.forecast_summary_label.setObjectName("StudyStatsForecastSummary")
+        self.forecast_summary_label.setTextFormat(Qt.TextFormat.RichText)
+        self.forecast_summary_label.setWordWrap(True)
+        mr_lay.addWidget(self.forecast_summary_label)
+
+        self.forecast_widget = ForecastChartWidget(self._mid_right)
+        mr_lay.addWidget(self.forecast_widget)
+        mr_lay.addStretch(1)
+
+        self._middle_grid.addWidget(self._mid_left, 0, 0)
+        self._middle_grid.addWidget(self._mid_right, 0, 1)
+        self._middle_grid.setColumnStretch(0, 11)
+        self._middle_grid.setColumnStretch(1, 10)
+        content_lay.addLayout(self._middle_grid)
 
         content_lay.addWidget(self._make_divider())
 
-        # ---- Grade inferior em 2 colunas (empilha em janelas estreitas) ----
+        # ---- 4. Seção Inferior: Domínio dos Baralhos | Tempo por Matéria ----
         self._lower_grid = QGridLayout()
         self._lower_grid.setContentsMargins(0, 0, 0, 0)
-        self._lower_grid.setHorizontalSpacing(28)
-        self._lower_grid.setVerticalSpacing(20)
+        self._lower_grid.setHorizontalSpacing(40)
+        self._lower_grid.setVerticalSpacing(22)
 
-        # Coluna esquerda: Matérias + Domínio por baralho
         self._left_col = QWidget(self._content)
         self._left_col.setMinimumWidth(0)
         left_lay = QVBoxLayout(self._left_col)
         left_lay.setContentsMargins(0, 0, 0, 0)
-        left_lay.setSpacing(12)
-
-        self.subjects_title = QLabel("", self._left_col)
-        self.subjects_title.setObjectName("StudyStatsSectionTitle")
-        self.subjects_widget = SubjectBarsWidget(self._left_col)
-        left_lay.addWidget(self.subjects_title)
-        left_lay.addWidget(self.subjects_widget)
-
-        left_lay.addSpacing(8)
-        left_lay.addWidget(self._make_divider(self._left_col))
-        left_lay.addSpacing(4)
+        left_lay.setSpacing(10)
 
         self.decks_title = QLabel("", self._left_col)
         self.decks_title.setObjectName("StudyStatsSectionTitle")
@@ -244,31 +402,22 @@ class StudyStatsPanel(QWidget):
         left_lay.addWidget(self.reviews_hint_label)
         left_lay.addStretch(1)
 
-        # Coluna direita: Previsão de pendências (7d / 14d)
         self._right_col = QWidget(self._content)
         self._right_col.setMinimumWidth(0)
         right_lay = QVBoxLayout(self._right_col)
         right_lay.setContentsMargins(0, 0, 0, 0)
-        right_lay.setSpacing(12)
+        right_lay.setSpacing(10)
 
-        fc_hdr = QHBoxLayout()
-        fc_hdr.setContentsMargins(0, 0, 0, 0)
-        fc_hdr.setSpacing(8)
-        self.forecast_title = QLabel("", self._right_col)
-        self.forecast_title.setObjectName("StudyStatsSectionTitle")
-        fc_hdr.addWidget(self.forecast_title)
-        fc_hdr.addStretch(1)
+        self.subjects_title = QLabel("", self._right_col)
+        self.subjects_title.setObjectName("StudyStatsSectionTitle")
+        self.subjects_widget = SubjectBarsWidget(self._right_col)
+        right_lay.addWidget(self.subjects_title)
+        right_lay.addWidget(self.subjects_widget)
 
-        self.forecast_7d_btn = _make_flat_toggle("7d", checked=False, parent=self._right_col)
-        self.forecast_14d_btn = _make_flat_toggle("14d", checked=True, parent=self._right_col)
-        self.forecast_7d_btn.clicked.connect(lambda: self.set_forecast_days(7))
-        self.forecast_14d_btn.clicked.connect(lambda: self.set_forecast_days(14))
-        fc_hdr.addWidget(self.forecast_7d_btn)
-        fc_hdr.addWidget(self.forecast_14d_btn)
-        right_lay.addLayout(fc_hdr)
-
-        self.forecast_widget = ForecastChartWidget(self._right_col)
-        right_lay.addWidget(self.forecast_widget)
+        self.saved_locally_label = QLabel("", self._right_col)
+        self.saved_locally_label.setObjectName("StudyStatsKpiSub")
+        right_lay.addSpacing(8)
+        right_lay.addWidget(self.saved_locally_label)
         right_lay.addStretch(1)
 
         self._lower_grid.addWidget(self._left_col, 0, 0)
@@ -276,14 +425,13 @@ class StudyStatsPanel(QWidget):
         self._lower_grid.setColumnStretch(0, 11)
         self._lower_grid.setColumnStretch(1, 10)
         content_lay.addLayout(self._lower_grid)
-        content_lay.addStretch(1)
 
         self._scroll.setWidget(self._scroll_container)
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-        root.addWidget(self._scroll, 1)
+        root_lay = QVBoxLayout(self)
+        root_lay.setContentsMargins(0, 0, 0, 0)
+        root_lay.setSpacing(0)
+        root_lay.addWidget(self._scroll)
 
     def _make_divider(self, parent: QWidget | None = None) -> QFrame:
         line = QFrame(parent or self._content)
@@ -292,8 +440,36 @@ class StudyStatsPanel(QWidget):
         line.setFixedHeight(1)
         return line
 
+    def _relayout_columns(self) -> None:
+        narrow = self.width() > 0 and self.width() < 860
+        if narrow == self._stacked_columns:
+            return
+        self._stacked_columns = narrow
+        pairs = (
+            (self._hero_grid, self._hero_left, self._hero_right),
+            (self._middle_grid, self._mid_left, self._mid_right),
+            (self._lower_grid, self._left_col, self._right_col),
+        )
+        for grid, w_left, w_right in pairs:
+            grid.removeWidget(w_left)
+            grid.removeWidget(w_right)
+            if narrow:
+                grid.addWidget(w_left, 0, 0)
+                grid.addWidget(w_right, 1, 0)
+                grid.setColumnStretch(0, 1)
+                grid.setColumnStretch(1, 0)
+            else:
+                grid.addWidget(w_left, 0, 0)
+                grid.addWidget(w_right, 0, 1)
+                grid.setColumnStretch(0, 11)
+                grid.setColumnStretch(1, 10)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._relayout_columns()
+
     # ------------------------------------------------------------------ #
-    # API pública                                                        #
+    # Propriedades e controles                                           #
     # ------------------------------------------------------------------ #
 
     @property
@@ -321,9 +497,7 @@ class StudyStatsPanel(QWidget):
     ) -> None:
         self._pomodoro_log = pomodoro_log
         self._flashcard_store = flashcard_store
-        if activity_tracker is not None or self._activity_tracker is None:
-            self._activity_tracker = activity_tracker
-        self.refresh()
+        self._activity_tracker = activity_tracker
 
     def set_period(self, days: int | None) -> None:
         self._period_days = days
@@ -345,21 +519,138 @@ class StudyStatsPanel(QWidget):
         self.forecast_14d_btn.setChecked(self._forecast_days == 14)
         self.refresh()
 
-    def refresh(self, *, now: datetime | None = None, today: date | None = None) -> StudyDashboardData:
-        """Recarrega dados locais do Pomodoro, atividade ativa e Flashcards e atualiza os widgets."""
+    # ------------------------------------------------------------------ #
+    # Tema e i18n                                                        #
+    # ------------------------------------------------------------------ #
+
+    def apply_theme(self, palette: Palette) -> None:
+        self._palette = palette
+        self.readiness_gauge.apply_theme(palette)
+        self.weekly_widget.apply_theme(palette)
+        self.heatmap_widget.apply_theme(palette)
+        self.subjects_widget.apply_theme(palette)
+        self.decks_widget.apply_theme(palette)
+        self.forecast_widget.apply_theme(palette)
+        is_blue = palette.name == BLUE
+        is_dark = is_dark_theme(palette)
+        cta_icon_col = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
+        self.review_cta_btn.setIcon(icons.icon("play", cta_icon_col))
+        if self._last_data is not None:
+            self._render_data(self._last_data)
+
+    def _format_heatmap_tooltip(self, day: HeatmapDay) -> str:
+        return i18n.tr(
+            "stats.heatmap.tooltip",
+            date=day.day.strftime("%Y-%m-%d"),
+            focus=format_focus_duration(day.focus_minutes),
+            reviews=day.review_count,
+        )
+
+    def _format_gauge_tooltip(self, accuracy_pct: float | None, target_pct: int) -> str:
+        acc = f"{round(accuracy_pct)}%" if accuracy_pct is not None else "—"
+        return i18n.tr("stats.readiness.gauge_tooltip", acc=acc, target=target_pct)
+
+    def retranslate_ui(self) -> None:
+        self.period_7d_btn.setText(i18n.tr("stats.period.7d"))
+        self.period_30d_btn.setText(i18n.tr("stats.period.30d"))
+        self.period_all_btn.setText(i18n.tr("stats.period.all"))
+
+        self.readiness_kicker.setText(i18n.tr("stats.readiness.kicker"))
+        self.hero_word_label.setText(i18n.tr("stats.readiness.word"))
+        self.readiness_gauge.set_tooltip_formatter(self._format_gauge_tooltip)
+
+        self.kpi_due.title_label.setText(i18n.tr("stats.kpi.due_today_title"))
+        self.kpi_streak.title_label.setText(i18n.tr("stats.kpi.streak"))
+        self.kpi_focus.title_label.setText(i18n.tr("stats.kpi.active_time"))
+        self.kpi_reviews.title_label.setText(i18n.tr("stats.kpi.reviews"))
+
+        self.heatmap_title.setText(i18n.tr("stats.section.consistency"))
+        self.heatmap_hint.setText(i18n.tr("stats.heatmap.hint"))
+        self.hm_all_btn.setText(i18n.tr("stats.heatmap.all"))
+        self.hm_focus_btn.setText(i18n.tr("stats.heatmap.focus"))
+        self.hm_reviews_btn.setText(i18n.tr("stats.heatmap.reviews"))
+
+        self.forecast_title.setText(i18n.tr("stats.section.upcoming"))
+        self.forecast_7d_btn.setText(i18n.tr("stats.forecast.7d"))
+        self.forecast_14d_btn.setText(i18n.tr("stats.forecast.14d"))
+
+        self.decks_title.setText(i18n.tr("stats.section.decks_upper"))
+        self.subjects_title.setText(i18n.tr("stats.section.subjects_upper"))
+        self.reviews_hint_label.setText(i18n.tr("stats.empty.reviews_hint"))
+        self.saved_locally_label.setText(i18n.tr("stats.footer.saved_locally"))
+
+        initials = tuple(i18n.tr(f"stats.weekday.init.{idx}") for idx in range(7))
+        self.weekly_widget.set_weekday_initials(initials)
+
+        months = tuple(i18n.tr(f"stats.month.{m}") for m in range(1, 13))
+        self.heatmap_widget.set_labels(
+            weekdays=(initials[0], initials[2], initials[4]),
+            months=months,
+            less=i18n.tr("stats.heatmap.less"),
+            more=i18n.tr("stats.heatmap.more"),
+            tooltip_formatter=self._format_heatmap_tooltip,
+        )
+        self.subjects_widget.set_labels(
+            empty_text=i18n.tr("stats.empty.subjects"),
+            general_label=i18n.tr("stats.general"),
+        )
+        self.decks_widget.set_labels(
+            stage_labels=(
+                i18n.tr("stats.stage.mastered"),
+                i18n.tr("stats.stage.review"),
+                i18n.tr("stats.stage.learning"),
+                i18n.tr("stats.stage.new"),
+            ),
+            due_suffix=i18n.tr("stats.due_suffix_short"),
+            empty_text=i18n.tr("stats.empty.decks"),
+        )
+        self.forecast_widget.set_labels(
+            today_label=i18n.tr("stats.today"),
+            overdue_label=i18n.tr("stats.overdue"),
+            empty_text=i18n.tr("stats.empty.forecast"),
+            weekday_short=(
+                i18n.tr("cal.weekday.mon"),
+                i18n.tr("cal.weekday.tue"),
+                i18n.tr("cal.weekday.wed"),
+                i18n.tr("cal.weekday.thu"),
+                i18n.tr("cal.weekday.fri"),
+                i18n.tr("cal.weekday.sat"),
+                i18n.tr("cal.weekday.sun"),
+            ),
+        )
+
+        for label in (self.kpi_due.value_label, self.kpi_streak.value_label, self.kpi_focus.value_label, self.kpi_reviews.value_label):
+            label.setFont(create_mono_font(14.5))
+        self.heatmap_title.setFont(create_ui_font(8.2))
+        self.subjects_title.setFont(create_ui_font(8.2))
+        self.decks_title.setFont(create_ui_font(8.2))
+        self.forecast_title.setFont(create_ui_font(8.2))
+
+        if self._last_data is not None:
+            self._render_data(self._last_data)
+
+    # ------------------------------------------------------------------ #
+    # Atualização de dados                                               #
+    # ------------------------------------------------------------------ #
+
+    def refresh(
+        self,
+        *,
+        today: date | None = None,
+        now: datetime | None = None,
+    ) -> StudyDashboardData:
         pomo_entries = self._pomodoro_log.list_sessions() if self._pomodoro_log is not None else []
         activity_entries = (
             self._activity_tracker.list_segments() if self._activity_tracker is not None else []
         )
-        if self._flashcard_store is not None:
+        if self._flashcard_store is not None and self._flashcard_store.workspace is not None:
             decks = self._flashcard_store.list_decks(now=now)
             cards = self._flashcard_store.list_cards()
             reviews = self._flashcard_store.list_review_logs()
         else:
-            decks, cards, reviews = [], [], []
-
-        tz = now.tzinfo if (now is not None and now.tzinfo is not None) else None
-        ref_today = today if today is not None else (now.date() if now is not None else None)
+            decks = []
+            cards = []
+            reviews = []
 
         data = build_study_dashboard(
             pomo_entries,
@@ -368,213 +659,127 @@ class StudyStatsPanel(QWidget):
             reviews,
             activity_entries=activity_entries,
             period_days=self._period_days,
-            heatmap_days=252,
+            heatmap_days=140,
             forecast_days=self._forecast_days,
-            today=ref_today,
-            tz=tz,
+            today=today,
         )
         self._last_data = data
-        self._apply_data(data)
+        self._render_data(data)
         return data
 
-    def _apply_data(self, data: StudyDashboardData) -> None:
-        # Mantém texto acessível em due_today_label + popula o 5º KPI (Para hoje)
-        if data.overdue_total > 0:
-            self.due_today_label.setText(
-                i18n.tr(
-                    "stats.kpi.due_today_overdue",
-                    total=data.due_today_total,
-                    overdue=data.overdue_total,
-                )
-            )
-            self.kpi_due.sub_label.setText(
-                f"{data.overdue_total} {i18n.tr('stats.overdue').lower()}"
-            )
-        else:
-            self.due_today_label.setText(
-                i18n.tr("stats.kpi.due_today", count=data.due_today_total)
-            )
-            self.kpi_due.sub_label.setText(
-                i18n.tr("stats.kpi.all_caught_up") if data.due_today_total == 0 else i18n.tr("stats.today")
-            )
-        self.kpi_due.value_label.setText(str(data.due_today_total))
-
-        # KPI 1: Tempo total estudado (ativo + Pomodoro deduplicado)
-        self.kpi_focus.value_label.setText(format_focus_duration(data.period_focus_minutes))
-        active_mins = (
-            max(1, int(round(data.period_active_seconds / 60.0)))
-            if data.period_active_seconds >= 30
-            else 0
-        )
-        if active_mins > 0:
-            sub_key = (
-                "stats.kpi.study_sub_active_and_pomo_one"
-                if data.period_focus_sessions == 1
-                else "stats.kpi.study_sub_active_and_pomo"
-            )
-            self.kpi_focus.sub_label.setText(
-                i18n.tr(
-                    sub_key,
-                    active=format_focus_duration(active_mins),
-                    count=data.period_focus_sessions,
-                )
-            )
-        else:
-            sess_key = (
-                "stats.kpi.sessions_one"
-                if data.period_focus_sessions == 1
-                else "stats.kpi.sessions_many"
-            )
-            self.kpi_focus.sub_label.setText(i18n.tr(sess_key, count=data.period_focus_sessions))
-
-        # KPI 2: Cards revisados
-        self.kpi_reviews.value_label.setText(str(data.period_reviews))
-        self.kpi_reviews.sub_label.setText(self._period_label_text())
-
-        # KPI 3: Taxa de acerto
-        if data.period_accuracy is None:
-            self.kpi_accuracy.value_label.setText("—")
-        else:
-            self.kpi_accuracy.value_label.setText(f"{round(data.period_accuracy)}%")
-        self.kpi_accuracy.sub_label.setText(self._period_label_text())
-
-        # KPI 4: Sequência (Streak)
-        streak_key = (
-            "stats.kpi.streak_days_one"
-            if data.heatmap.current_streak == 1
-            else "stats.kpi.streak_days_many"
-        )
-        self.kpi_streak.value_label.setText(i18n.tr(streak_key, count=data.heatmap.current_streak))
-        self.kpi_streak.sub_label.setText(
-            i18n.tr("stats.kpi.best_streak", count=data.heatmap.longest_streak)
-        )
-
-        # Gráficos
-        self.heatmap_widget.set_series(data.heatmap)
-        self.subjects_widget.set_data(data.subjects)
-        self.decks_widget.set_data(data.deck_mastery)
-        self.forecast_widget.set_data(data.forecast)
-
-        # Nota discreta apenas se existem decks mas ainda nenhuma revisão no log
-        show_hint = bool(data.deck_mastery) and data.total_all_time_reviews == 0
-        self.reviews_hint_label.setVisible(show_hint)
-
-    def _period_label_text(self) -> str:
+    def _period_short_label(self) -> str:
         if self._period_days == 7:
             return i18n.tr("stats.period.7d")
         if self._period_days == 30:
             return i18n.tr("stats.period.30d")
         return i18n.tr("stats.period.all")
 
-    def _format_heatmap_tooltip(self, item: HeatmapDay) -> str:
-        date_str = item.day.strftime("%d/%m/%Y") if i18n.get_language() == i18n.LANG_PT_BR else item.day.strftime("%Y-%m-%d")
-        return i18n.tr(
-            "stats.heatmap.tooltip",
-            date=date_str,
-            focus=format_focus_duration(item.focus_minutes),
-            reviews=item.review_count,
+    def _format_forecast_summary_html(self, data: StudyDashboardData) -> str:
+        summary = data.forecast_summary
+        if summary is None or (summary.total_upcoming == 0 and summary.today_count == 0):
+            return html.escape(i18n.tr("stats.forecast.summary_empty"))
+
+        accent = stats_colors(self._palette).bar_fill.name()
+
+        def _hl(val: str) -> str:
+            return f'<span style="color:{accent}; font-weight:600;">{html.escape(val)}</span>'
+
+        if summary.has_peak and summary.peak_date is not None:
+            peak_str = i18n.format_short_date(summary.peak_date)
+            template = i18n.tr(
+                "stats.forecast.summary_with_peak",
+                tomorrow="__TOMORROW__",
+                rest="__REST__",
+                peak_date="__PEAK__",
+            )
+            escaped = html.escape(template)
+            return (
+                escaped.replace("__TOMORROW__", _hl(str(summary.tomorrow_count)))
+                .replace("__REST__", _hl(str(summary.rest_count)))
+                .replace("__PEAK__", _hl(peak_str))
+            )
+
+        template = i18n.tr(
+            "stats.forecast.summary_no_peak",
+            tomorrow="__TOMORROW__",
+            rest="__REST__",
+        )
+        escaped = html.escape(template)
+        return escaped.replace("__TOMORROW__", _hl(str(summary.tomorrow_count))).replace(
+            "__REST__", _hl(str(summary.rest_count))
         )
 
-    def apply_theme(self, palette: Palette) -> None:
-        self._palette = palette
-        self.heatmap_widget.apply_theme(palette)
-        self.subjects_widget.apply_theme(palette)
-        self.decks_widget.apply_theme(palette)
-        self.forecast_widget.apply_theme(palette)
-        self.update()
+    def _render_data(self, data: StudyDashboardData) -> None:
+        readiness = data.readiness
 
-    def retranslate_ui(self) -> None:
-        self.period_7d_btn.setText(i18n.tr("stats.period.7d"))
-        self.period_30d_btn.setText(i18n.tr("stats.period.30d"))
-        self.period_all_btn.setText(i18n.tr("stats.period.all"))
-
-        self.kpi_focus.title_label.setText(i18n.tr("stats.kpi.focus"))
-        self.kpi_reviews.title_label.setText(i18n.tr("stats.kpi.reviews"))
-        self.kpi_accuracy.title_label.setText(i18n.tr("stats.kpi.accuracy"))
-        self.kpi_streak.title_label.setText(i18n.tr("stats.kpi.streak"))
-        self.kpi_due.title_label.setText(i18n.tr("stats.kpi.due_today_title"))
-
-        self.heatmap_title.setText(i18n.tr("stats.section.heatmap"))
-        self.heatmap_hint.setText(i18n.tr("stats.heatmap.hint"))
-        self.hm_all_btn.setText(i18n.tr("stats.heatmap.all"))
-        self.hm_focus_btn.setText(i18n.tr("stats.heatmap.focus"))
-        self.hm_reviews_btn.setText(i18n.tr("stats.heatmap.reviews"))
-
-        self.subjects_title.setText(i18n.tr("stats.section.subjects"))
-        self.decks_title.setText(i18n.tr("stats.section.decks"))
-        self.forecast_title.setText(i18n.tr("stats.section.forecast"))
-        self.forecast_7d_btn.setText(i18n.tr("stats.forecast.7d"))
-        self.forecast_14d_btn.setText(i18n.tr("stats.forecast.14d"))
-        self.reviews_hint_label.setText(i18n.tr("stats.empty.reviews_hint"))
-
-        # Rótulos localizados dos widgets QPainter
-        months = tuple(i18n.tr(f"stats.month.{m}") for m in range(1, 13))
-        # calendar.weekday.0 = Sun .. 6 = Sat -> Mon=1, Wed=3, Fri=5
-        hm_weekdays = (
-            i18n.tr("calendar.weekday.1"),
-            i18n.tr("calendar.weekday.3"),
-            i18n.tr("calendar.weekday.5"),
-        )
-        # Forecast usa Python weekday() onde 0=Mon..6=Sun
-        fc_weekdays = (
-            i18n.tr("calendar.weekday.1"),
-            i18n.tr("calendar.weekday.2"),
-            i18n.tr("calendar.weekday.3"),
-            i18n.tr("calendar.weekday.4"),
-            i18n.tr("calendar.weekday.5"),
-            i18n.tr("calendar.weekday.6"),
-            i18n.tr("calendar.weekday.0"),
-        )
-
-        self.heatmap_widget.set_labels(
-            weekdays=hm_weekdays,
-            months=months,
-            less=i18n.tr("stats.heatmap.less"),
-            more=i18n.tr("stats.heatmap.more"),
-            tooltip_formatter=self._format_heatmap_tooltip,
-        )
-        self.subjects_widget.set_labels(
-            general_label=i18n.tr("stats.general"),
-            empty_text=i18n.tr("stats.empty.subjects"),
-        )
-        self.decks_widget.set_labels(
-            empty_text=i18n.tr("stats.empty.decks"),
-            due_suffix=i18n.tr("stats.due_suffix"),
-            stage_labels=(
-                i18n.tr("stats.stage.mastered"),
-                i18n.tr("stats.stage.review"),
-                i18n.tr("stats.stage.learning"),
-                i18n.tr("stats.stage.new"),
-            ),
-        )
-        self.forecast_widget.set_labels(
-            today_label=i18n.tr("stats.today"),
-            overdue_label=i18n.tr("stats.overdue"),
-            empty_text=i18n.tr("stats.empty.forecast"),
-            weekday_short=fc_weekdays,
-        )
-
-        # Atualiza textos dependentes de idioma se já houver dados carregados
-        if self._last_data is not None:
-            self._apply_data(self._last_data)
-
-    def resizeEvent(self, event: QResizeEvent) -> None:
-        super().resizeEvent(event)
-        should_stack = self.width() < 760
-        if should_stack != self._stacked_columns:
-            self._stacked_columns = should_stack
-            self._lower_grid.removeWidget(self._left_col)
-            self._lower_grid.removeWidget(self._right_col)
-            if should_stack:
-                self._lower_grid.addWidget(self._left_col, 0, 0)
-                self._lower_grid.addWidget(self._right_col, 1, 0)
-                self._lower_grid.setColumnStretch(0, 1)
-                self._lower_grid.setColumnStretch(1, 0)
+        # Hero: Prontidão + Régua + CTA
+        if readiness is not None and readiness.accuracy_pct is not None:
+            self.hero_value_label.setText(f"{round(readiness.accuracy_pct)}%")
+            if readiness.status == "above":
+                sub = i18n.tr("stats.readiness.above", target=readiness.target_pct)
+            elif readiness.status == "on":
+                sub = i18n.tr("stats.readiness.on", target=readiness.target_pct)
             else:
-                self._lower_grid.addWidget(self._left_col, 0, 0)
-                self._lower_grid.addWidget(self._right_col, 0, 1)
-                self._lower_grid.setColumnStretch(0, 11)
-                self._lower_grid.setColumnStretch(1, 10)
+                sub = i18n.tr("stats.readiness.below", target=readiness.target_pct)
+            self.readiness_sub_label.setText(sub)
+            self.readiness_gauge.set_value(readiness.accuracy_pct, readiness.target_pct)
+        else:
+            self.hero_value_label.setText("—")
+            self.readiness_sub_label.setText(i18n.tr("stats.readiness.empty"))
+            self.readiness_gauge.set_value(None, 90)
 
+        due_count = readiness.due_today if readiness is not None else data.due_today_total
+        est_min = readiness.estimated_minutes if readiness is not None else 0
+        done_today = readiness.done_today if readiness is not None else 0
 
-__all__ = ["StudyStatsPanel", "create_ui_font"]
+        if due_count > 0:
+            self.review_cta_btn.setText(i18n.tr("stats.cta.review", count=due_count))
+            self.review_cta_btn.setEnabled(True)
+            self.review_cta_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.pace_label.setText(i18n.tr("stats.cta.pace", min=est_min))
+            self.pace_label.show()
+        else:
+            self.review_cta_btn.setText(i18n.tr("stats.cta.caught_up"))
+            self.review_cta_btn.setEnabled(False)
+            self.review_cta_btn.setCursor(Qt.CursorShape.ArrowCursor)
+            self.pace_label.hide()
+
+        # 4 linhas KPI empilhadas (direita do Hero)
+        self.kpi_due.value_label.setText(str(due_count))
+        self.kpi_due.sub_label.setText(i18n.tr("stats.kpi.done_today", count=done_today))
+
+        streak = data.heatmap.current_streak
+        streak_key = "stats.kpi.streak_days_one" if streak == 1 else "stats.kpi.streak_days_many"
+        self.kpi_streak.value_label.setText(i18n.tr(streak_key, count=streak))
+        self.kpi_streak.sub_label.setText(
+            i18n.tr("stats.kpi.best_short", count=data.heatmap.longest_streak)
+        )
+
+        self.kpi_focus.value_label.setText(format_focus_duration(data.period_focus_minutes))
+        pomo_count = data.period_focus_sessions
+        pomo_key = "stats.kpi.pomodoros_one" if pomo_count == 1 else "stats.kpi.pomodoros_many"
+        self.kpi_focus.sub_label.setText(i18n.tr(pomo_key, count=pomo_count))
+
+        self.kpi_reviews.value_label.setText(str(data.period_reviews))
+        self.kpi_reviews.sub_label.setText(self._period_short_label())
+
+        # Constância semanal + Heatmap
+        if data.weekly is not None:
+            self.weekly_widget.set_data(data.weekly)
+            self.weekly_progress_label.setText(
+                i18n.tr("stats.consistency.week_progress", count=data.weekly.active_days)
+            )
+        else:
+            self.weekly_progress_label.setText("")
+        self.heatmap_widget.set_series(data.heatmap)
+
+        # Próximas revisões (resumo + forecast)
+        self.forecast_summary_label.setText(self._format_forecast_summary_html(data))
+        self.forecast_widget.set_data(data.forecast)
+
+        # Domínio dos baralhos + Tempo por matéria
+        self.decks_widget.set_data(data.deck_mastery)
+        self.subjects_widget.set_data(data.subjects)
+        self.reviews_hint_label.setVisible(
+            data.total_all_time_reviews == 0 and bool(data.deck_mastery)
+        )

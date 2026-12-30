@@ -610,6 +610,7 @@ class CalendarView(QWidget):
     dateSelected = Signal(str)  # data ISO 'YYYY-MM-DD'
     dailyNoteRequested = Signal(str)  # data ISO 'YYYY-MM-DD'
     studyDeckRequested = Signal(int)  # deck_id
+    startDueReviewRequested = Signal()
 
     def __init__(
         self,
@@ -970,6 +971,7 @@ class CalendarView(QWidget):
             parent=self,
         )
         self.stats_panel.dayClicked.connect(self._on_stats_day_clicked)
+        self.stats_panel.start_due_review_requested.connect(self.startDueReviewRequested.emit)
 
         self._mode_stack = QStackedWidget(self)
         self._mode_stack.addWidget(self.splitter)

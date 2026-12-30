@@ -460,6 +460,7 @@ class StudyHeatmapWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("StudyHeatmapWidget")
         self.setMinimumWidth(0)
+        self.setMinimumHeight(196)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -540,10 +541,10 @@ class StudyHeatmapWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(820, 206)
+        return QSize(820, 198)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 202)
+        return QSize(0, 196)
 
     def _level_for_day(self, day: HeatmapDay) -> int:
         if self._metric == METRIC_FOCUS:
@@ -580,7 +581,7 @@ class StudyHeatmapWidget(QWidget):
         avail_w = max(80.0, float(self.width()) - left_pad - right_pad)
 
         gap = 3.5 if avail_w >= num_weeks * 19 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
-        cell = min(18.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
+        cell = min(16.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
         grid_w = num_weeks * cell + max(0, num_weeks - 1) * gap
         origin_x = left_pad + max(0.0, (avail_w - grid_w) * 0.5)
 

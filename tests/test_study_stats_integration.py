@@ -123,16 +123,16 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 view.retranslate_ui()
                 self.assertEqual(view.calendar_mode_btn.text(), "Calendário")
                 self.assertEqual(view.stats_mode_btn.text(), "Estatísticas")
-                self.assertEqual(panel.heatmap_title.text(), "Atividade diária")
-                self.assertEqual(panel.subjects_title.text(), "Tempo por matéria")
-                self.assertEqual(panel.decks_title.text(), "Domínio por baralho")
-                self.assertEqual(panel.forecast_title.text(), "Previsão de pendências")
+                self.assertEqual(panel.heatmap_title.text(), "CONSTÂNCIA")
+                self.assertEqual(panel.subjects_title.text(), "TEMPO POR MATÉRIA")
+                self.assertEqual(panel.decks_title.text(), "DOMÍNIO DOS BARALHOS")
+                self.assertEqual(panel.forecast_title.text(), "PRÓXIMAS REVISÕES")
 
                 i18n.set_language(i18n.LANG_EN)
                 view.retranslate_ui()
                 self.assertEqual(view.calendar_mode_btn.text(), "Calendar")
                 self.assertEqual(view.stats_mode_btn.text(), "Statistics")
-                self.assertEqual(panel.heatmap_title.text(), "Daily Activity")
+                self.assertEqual(panel.heatmap_title.text(), "CONSISTENCY")
             finally:
                 view.close()
                 view.deleteLater()
@@ -243,7 +243,7 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 self.assertEqual(data.period_focus_minutes, 15)
                 self.assertEqual(data.period_focus_sessions, 0)
                 self.assertEqual(view.stats_panel.kpi_focus.value_label.text(), "15m")
-                self.assertIn("15m active", view.stats_panel.kpi_focus.sub_label.text())
+                self.assertEqual(view.stats_panel.kpi_focus.sub_label.text(), "0 pomodoros")
                 self.assertEqual(data.heatmap.days[-1].focus_minutes, 15)
                 by_subj = {s.subject: s.focus_minutes for s in data.subjects}
                 self.assertEqual(by_subj["lei8112"], 10)
@@ -252,7 +252,8 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 # Troca para pt_BR e verifica subtítulo e 3 temas
                 i18n.set_language(i18n.LANG_PT_BR)
                 view.retranslate_ui()
-                self.assertIn("15m ativos", view.stats_panel.kpi_focus.sub_label.text())
+                self.assertEqual(view.stats_panel.kpi_focus.value_label.text(), "15m")
+                self.assertEqual(view.stats_panel.kpi_focus.sub_label.text(), "0 pomodoros")
                 for theme_key in (LIGHT, DARK, BLUE):
                     view.apply_theme(PALETTES[theme_key])
                     self.assertFalse(view.stats_panel.grab().isNull())
@@ -274,6 +275,79 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 view.close()
                 view.deleteLater()
                 fc.close()
+
+    def test_editorial_cta_review_weekly_click_and_strict_i18n_isolation(self) -> None:
+        from mdnotes.window import TAB_FLASHCARDS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            settings = QSettings(str(ws / "cta.ini"), QSettings.Format.IniFormat)
+            win = MainWindow(settings=settings)
+            try:
+                win.resize(1440, 900)
+                win.set_folder(ws)
+                win.set_active_tab(TAB_CALENDAR)
+                win.calendar_view.show_statistics_mode()
+                QApplication.processEvents()
+
+                panel = win.calendar_view.stats_panel
+
+                # Sem cards pendentes: CTA desabilitado com "All caught up" em EN
+                self.assertFalse(panel.review_cta_btn.isEnabled())
+                self.assertEqual(panel.review_cta_btn.text(), "All caught up")
+                self.assertEqual(panel.readiness_kicker.text(), "READINESS")
+                self.assertEqual(panel.hero_word_label.text(), "Recall")
+                self.assertEqual(panel.saved_locally_label.text(), "Saved locally")
+
+                # Adiciona 2 cards pendentes -> CTA habilita ("Review 2") com estimativa
+                deck = win.flashcards_view.store.create_deck("Redes")
+                win.flashcards_view.store.create_card(deck.id, "TCP?", "Orientado a conexão")
+                win.flashcards_view.store.create_card(deck.id, "UDP?", "Sem conexão")
+                panel.refresh()
+                QApplication.processEvents()
+
+                self.assertTrue(panel.review_cta_btn.isEnabled())
+                self.assertEqual(panel.review_cta_btn.text(), "Review 2")
+                self.assertIn("min", panel.pace_label.text())
+
+                # Troca ao vivo para pt_BR: zero vazamento de "due" ou inglês
+                i18n.set_language(i18n.LANG_PT_BR)
+                win.retranslate_ui()
+                QApplication.processEvents()
+                self.assertEqual(panel.readiness_kicker.text(), "PRONTIDÃO")
+                self.assertEqual(panel.hero_word_label.text(), "Acerto")
+                self.assertEqual(panel.review_cta_btn.text(), "Revisar 2")
+                self.assertEqual(panel.saved_locally_label.text(), "Salvo localmente")
+                self.assertNotIn("due", panel.decks_widget._due_suffix.casefold())
+
+                # Troca de volta para EN (padrão)
+                i18n.set_language(i18n.LANG_EN)
+                win.retranslate_ui()
+                QApplication.processEvents()
+                self.assertEqual(panel.review_cta_btn.text(), "Review 2")
+                self.assertNotIn("Tempo ativo", panel.kpi_focus.title_label.text())
+                self.assertNotIn("Salvo localmente", panel.saved_locally_label.text())
+
+                # Clicar numa pílula semanal abre a data exata no Calendário
+                pill_rect = panel.weekly_widget.pill_rect_for_index(0)
+                self.assertIsNotNone(pill_rect)
+                assert pill_rect is not None
+                expected_monday = panel.last_data.weekly.days[0].date  # type: ignore[union-attr]
+                panel.weekly_widget.mousePressEvent(_mouse_press(pill_rect.center()))
+                QApplication.processEvents()
+                self.assertEqual(win.calendar_view.active_mode, "calendar")
+                self.assertEqual(win.calendar_view.selected_iso_date, expected_monday.isoformat())
+
+                # Volta às Estatísticas e clica no botão ▶ Review 2 -> abre Flashcards em revisão!
+                win.calendar_view.show_statistics_mode()
+                QApplication.processEvents()
+                panel.review_cta_btn.click()
+                QApplication.processEvents()
+                self.assertEqual(win._active_tab, TAB_FLASHCARDS)
+                self.assertTrue(win.flashcards_view.is_studying)
+            finally:
+                win.cleanup()
+                win.close()
 
 
 if __name__ == "__main__":
