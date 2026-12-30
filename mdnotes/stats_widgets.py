@@ -211,10 +211,10 @@ class ReadinessGaugeWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(380, 52)
+        return QSize(380, 44)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 50)
+        return QSize(0, 42)
 
     def _x_for_pct(self, pct: float) -> float:
         pad = 12.0
@@ -243,7 +243,7 @@ class ReadinessGaugeWidget(QWidget):
         if self._accuracy_pct is None:
             painter.setOpacity(0.78)
 
-        base_y = 28.0
+        base_y = 24.0
         font = create_mono_font(8.0)
         fm = QFontMetrics(font)
 
@@ -344,10 +344,10 @@ class WeeklyConsistencyWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(420, 52)
+        return QSize(420, 44)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 50)
+        return QSize(0, 42)
 
     def _compute_rects(self) -> list[tuple[QRectF, WeeklyDay]]:
         if not self._days:
@@ -356,7 +356,7 @@ class WeeklyConsistencyWidget(QWidget):
         gap = 8.0
         n = len(self._days)
         pill_w = max(18.0, (w - gap * (n - 1)) / n)
-        pill_h = 26.0
+        pill_h = 22.0
         rects: list[tuple[QRectF, WeeklyDay]] = []
         for idx, item in enumerate(self._days):
             x = idx * (pill_w + gap)
@@ -479,7 +479,7 @@ class StudyHeatmapWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("StudyHeatmapWidget")
         self.setMinimumWidth(0)
-        self.setMinimumHeight(212)
+        self.setMinimumHeight(192)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -560,10 +560,10 @@ class StudyHeatmapWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(820, 214)
+        return QSize(820, 194)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 212)
+        return QSize(0, 192)
 
     def _level_for_day(self, day: HeatmapDay) -> int:
         if self._metric == METRIC_FOCUS:
@@ -593,11 +593,11 @@ class StudyHeatmapWidget(QWidget):
 
         left_pad = 18.0
         right_pad = 2.0
-        top_pad = 22.0
+        top_pad = 18.0
         avail_w = max(80.0, float(self.width()) - left_pad - right_pad)
 
-        gap = 4.0 if avail_w >= num_weeks * 16 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
-        cell = min(18.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
+        gap = 3.5 if avail_w >= num_weeks * 16 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
+        cell = min(16.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
         grid_w = num_weeks * cell + max(0, num_weeks - 1) * gap
         origin_x = left_pad + max(0.0, (avail_w - grid_w) * 0.5)
 
@@ -644,7 +644,7 @@ class StudyHeatmapWidget(QWidget):
         total_w = less_w + 6.0 + boxes_w + 6.0 + more_w + 4.0
         right_edge = rects[-1][0].right()
         x = max(origin_x, right_edge - total_w)
-        legend_y = grid_bottom + 10.0
+        legend_y = grid_bottom + 8.0
         legend_h = max(16.0, float(fm.height()) + 2.0)
         return QRectF(x, legend_y, total_w, legend_h)
 
@@ -799,7 +799,7 @@ class StudyHeatmapWidget(QWidget):
 class SubjectBarsWidget(QWidget):
     """Barras horizontais minimalistas de tempo focado por pasta/matéria."""
 
-    _ROW_HEIGHT = 34
+    _ROW_HEIGHT = 30
     _MAX_ROWS = 8
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -912,8 +912,8 @@ class SubjectBarsWidget(QWidget):
 class DeckMasteryWidget(QWidget):
     """Linhas limpas por baralho com taxa de acerto, barra segmentada e pendências."""
 
-    _ROW_HEIGHT = 46
-    _LEGEND_HEIGHT = 24
+    _ROW_HEIGHT = 34
+    _LEGEND_HEIGHT = 18
     _MAX_ROWS = 8
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -1030,7 +1030,7 @@ class DeckMasteryWidget(QWidget):
             painter.setFont(name_font)
             painter.setPen(c.text)
             painter.drawText(
-                QRectF(0.0, y + 3.0, name_w, 18.0),
+                QRectF(0.0, y + 1.0, name_w, 17.0),
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                 elided,
             )
@@ -1038,36 +1038,36 @@ class DeckMasteryWidget(QWidget):
             painter.setFont(meta_font)
             painter.setPen(c.text_strong if item.accuracy is not None else c.muted)
             painter.drawText(
-                QRectF(w - meta_total_w, y + 3.0, acc_col_w, 18.0),
+                QRectF(w - meta_total_w, y + 1.0, acc_col_w, 17.0),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                 acc_str,
             )
 
             painter.setPen(c.muted)
             painter.drawText(
-                QRectF(w - due_col_w - 12.0, y + 3.0, 12.0, 18.0),
+                QRectF(w - due_col_w - 12.0, y + 1.0, 12.0, 17.0),
                 Qt.AlignmentFlag.AlignCenter,
                 "·",
             )
 
             painter.setPen(c.text if item.due_today > 0 else c.muted)
             painter.drawText(
-                QRectF(w - due_col_w, y + 3.0, due_col_w, 18.0),
+                QRectF(w - due_col_w, y + 1.0, due_col_w, 17.0),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                 due_str,
             )
 
-            # Barra segmentada legível (7.5px com cantos arredondados)
-            bar_y = y + 27.0
-            bar_h = 7.5
+            # Barra segmentada legível (7px com cantos arredondados)
+            bar_y = y + 21.5
+            bar_h = 7.0
             track_rect = QRectF(0.0, bar_y, w, bar_h)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(c.bar_track)
-            painter.drawPath(_rounded_rect_path(track_rect, 3.75))
+            painter.drawPath(_rounded_rect_path(track_rect, 3.5))
 
             if item.total_cards > 0:
                 painter.save()
-                painter.setClipPath(_rounded_rect_path(track_rect, 3.75))
+                painter.setClipPath(_rounded_rect_path(track_rect, 3.5))
                 segments = (
                     (item.mastered_count, c.mastered_fill),
                     (item.review_count, c.review_fill),
@@ -1190,10 +1190,10 @@ class ForecastChartWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(320, 186)
+        return QSize(320, 172)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 176)
+        return QSize(0, 166)
 
     def tooltip_for_day(self, item: ForecastDay) -> str:
         date_str = self._format_axis_date(item.day)

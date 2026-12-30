@@ -972,6 +972,8 @@ class CalendarView(QWidget):
         )
         self.stats_panel.dayClicked.connect(self._on_stats_day_clicked)
         self.stats_panel.start_due_review_requested.connect(self.startDueReviewRequested.emit)
+        self.stats_panel.mount_period_bar_in(mode_lay)
+        self.stats_panel.period_bar.hide()
 
         self._mode_stack = QStackedWidget(self)
         self._mode_stack.addWidget(self.splitter)
@@ -996,6 +998,7 @@ class CalendarView(QWidget):
         self._mode_stack.setCurrentWidget(self.splitter)
         self.calendar_mode_btn.setChecked(True)
         self.stats_mode_btn.setChecked(False)
+        self.stats_panel.period_bar.hide()
 
     def show_statistics_mode(self) -> None:
         self.stats_panel.set_stores(
@@ -1006,6 +1009,7 @@ class CalendarView(QWidget):
         self._mode_stack.setCurrentWidget(self.stats_panel)
         self.calendar_mode_btn.setChecked(False)
         self.stats_mode_btn.setChecked(True)
+        self.stats_panel.period_bar.show()
         self.stats_panel.refresh(now=self._review_now)
 
     def refresh_statistics(self, *, now: datetime | None = None) -> None:

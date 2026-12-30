@@ -113,7 +113,7 @@ class _KpiRow(QFrame):
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 12, 0, 12)
+        lay.setContentsMargins(0, 8, 0, 8)
         lay.setSpacing(12)
         lay.addWidget(self.title_label)
         lay.addStretch(1)
@@ -165,6 +165,33 @@ class StudyStatsPanel(QWidget):
         self.apply_theme(self._palette)
 
     def _build_ui(self) -> None:
+        # ---- Faixa fixa de período (7d · 30d · All), fora da QScrollArea ----
+        self.period_bar = QWidget(self)
+        self.period_bar.setObjectName("StudyStatsPeriodBar")
+        period_lay = QHBoxLayout(self.period_bar)
+        period_lay.setContentsMargins(0, 0, 0, 0)
+        period_lay.setSpacing(4)
+
+        self.period_7d_btn = _make_pill_toggle("7d", checked=False, parent=self.period_bar)
+        self.period_30d_btn = _make_pill_toggle("30d", checked=True, parent=self.period_bar)
+        self.period_all_btn = _make_pill_toggle("All", checked=False, parent=self.period_bar)
+        self.period_7d_btn.clicked.connect(lambda: self.set_period(7))
+        self.period_30d_btn.clicked.connect(lambda: self.set_period(30))
+        self.period_all_btn.clicked.connect(lambda: self.set_period(None))
+
+        period_lay.addWidget(self.period_7d_btn)
+        period_lay.addWidget(self.period_30d_btn)
+        period_lay.addWidget(self.period_all_btn)
+
+        # Wrapper usado apenas quando StudyStatsPanel é exibido standalone (fora do CalendarView)
+        self._standalone_header = QWidget(self)
+        self._standalone_header.setObjectName("StudyStatsContent")
+        standalone_lay = QHBoxLayout(self._standalone_header)
+        standalone_lay.setContentsMargins(20, 4, 22, 2)
+        standalone_lay.setSpacing(0)
+        standalone_lay.addStretch(1)
+        standalone_lay.addWidget(self.period_bar)
+
         self._scroll = QScrollArea(self)
         self._scroll.setObjectName("StudyStatsScroll")
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -175,7 +202,7 @@ class StudyStatsPanel(QWidget):
         self._scroll_container = QWidget(self._scroll)
         self._scroll_container.setObjectName("StudyStatsContent")
         outer_lay = QHBoxLayout(self._scroll_container)
-        outer_lay.setContentsMargins(16, 4, 18, 28)
+        outer_lay.setContentsMargins(16, 2, 18, 10)
         outer_lay.setSpacing(0)
         outer_lay.addStretch(1)
 
@@ -187,34 +214,16 @@ class StudyStatsPanel(QWidget):
         outer_lay.addStretch(1)
 
         content_lay = QVBoxLayout(self._content)
-        content_lay.setContentsMargins(4, 2, 4, 12)
-        content_lay.setSpacing(22)
-
-        # ---- 1. Faixa superior: seletor de período (7d · 30d · All) à direita ----
-        top_row = QHBoxLayout()
-        top_row.setContentsMargins(0, 0, 0, 0)
-        top_row.setSpacing(4)
+        content_lay.setContentsMargins(4, 2, 4, 2)
+        content_lay.setSpacing(10)
 
         self.due_today_label = QLabel("", self._content)
         self.due_today_label.setObjectName("StudyStatsDueBadge")
         self.due_today_label.hide()
-        top_row.addStretch(1)
-
-        self.period_7d_btn = _make_pill_toggle("7d", checked=False, parent=self._content)
-        self.period_30d_btn = _make_pill_toggle("30d", checked=True, parent=self._content)
-        self.period_all_btn = _make_pill_toggle("All", checked=False, parent=self._content)
-        self.period_7d_btn.clicked.connect(lambda: self.set_period(7))
-        self.period_30d_btn.clicked.connect(lambda: self.set_period(30))
-        self.period_all_btn.clicked.connect(lambda: self.set_period(None))
-
-        top_row.addWidget(self.period_7d_btn)
-        top_row.addWidget(self.period_30d_btn)
-        top_row.addWidget(self.period_all_btn)
-        content_lay.addLayout(top_row)
 
         # ---- 2. Seção Hero assimétrica (Esquerda: Prontidão + Régua + CTA | Direita: 4 linhas KPI) ----
         self._hero_grid = QGridLayout()
-        self._hero_grid.setContentsMargins(0, 0, 0, 4)
+        self._hero_grid.setContentsMargins(0, 0, 0, 2)
         self._hero_grid.setHorizontalSpacing(40)
         self._hero_grid.setVerticalSpacing(20)
 
@@ -317,7 +326,7 @@ class StudyStatsPanel(QWidget):
         self._mid_left.setMinimumWidth(0)
         ml_lay = QVBoxLayout(self._mid_left)
         ml_lay.setContentsMargins(0, 0, 0, 0)
-        ml_lay.setSpacing(10)
+        ml_lay.setSpacing(6)
 
         cons_hdr = QHBoxLayout()
         cons_hdr.setContentsMargins(0, 0, 0, 0)
@@ -336,7 +345,7 @@ class StudyStatsPanel(QWidget):
         ml_lay.addWidget(self.weekly_widget)
 
         hm_ctrl = QHBoxLayout()
-        hm_ctrl.setContentsMargins(0, 4, 0, 0)
+        hm_ctrl.setContentsMargins(0, 0, 0, 0)
         hm_ctrl.setSpacing(8)
         self.heatmap_hint = QLabel("", self._mid_left)
         self.heatmap_hint.setObjectName("StudyStatsHint")
@@ -363,7 +372,7 @@ class StudyStatsPanel(QWidget):
         self._mid_right.setMinimumWidth(0)
         mr_lay = QVBoxLayout(self._mid_right)
         mr_lay.setContentsMargins(0, 0, 0, 0)
-        mr_lay.setSpacing(10)
+        mr_lay.setSpacing(6)
 
         fc_hdr = QHBoxLayout()
         fc_hdr.setContentsMargins(0, 0, 0, 0)
@@ -403,13 +412,13 @@ class StudyStatsPanel(QWidget):
         self._lower_grid = QGridLayout()
         self._lower_grid.setContentsMargins(0, 0, 0, 0)
         self._lower_grid.setHorizontalSpacing(40)
-        self._lower_grid.setVerticalSpacing(22)
+        self._lower_grid.setVerticalSpacing(14)
 
         self._left_col = QWidget(self._content)
         self._left_col.setMinimumWidth(0)
         left_lay = QVBoxLayout(self._left_col)
         left_lay.setContentsMargins(0, 0, 0, 0)
-        left_lay.setSpacing(10)
+        left_lay.setSpacing(6)
 
         self.decks_title = QLabel("", self._left_col)
         self.decks_title.setObjectName("StudyStatsSectionTitle")
@@ -428,7 +437,7 @@ class StudyStatsPanel(QWidget):
         self._right_col.setMinimumWidth(0)
         right_lay = QVBoxLayout(self._right_col)
         right_lay.setContentsMargins(0, 0, 0, 0)
-        right_lay.setSpacing(10)
+        right_lay.setSpacing(6)
 
         self.subjects_title = QLabel("", self._right_col)
         self.subjects_title.setObjectName("StudyStatsSectionTitle")
@@ -444,7 +453,7 @@ class StudyStatsPanel(QWidget):
         content_lay.addLayout(self._lower_grid)
 
         footer_row = QHBoxLayout()
-        footer_row.setContentsMargins(0, 6, 0, 0)
+        footer_row.setContentsMargins(0, 2, 0, 0)
         footer_row.setSpacing(0)
         footer_row.addStretch(1)
         self.saved_locally_label = QLabel("", self._content)
@@ -460,7 +469,13 @@ class StudyStatsPanel(QWidget):
         root_lay = QVBoxLayout(self)
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
-        root_lay.addWidget(self._scroll)
+        root_lay.addWidget(self._standalone_header, 0)
+        root_lay.addWidget(self._scroll, 1)
+
+    def mount_period_bar_in(self, target_layout: QHBoxLayout) -> None:
+        """Move a barra fixa de período (7d · 30d · All) para o cabeçalho superior do CalendarView."""
+        target_layout.addWidget(self.period_bar, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._standalone_header.hide()
 
     def _make_divider(self, parent: QWidget | None = None) -> QFrame:
         line = QFrame(parent or self._content)

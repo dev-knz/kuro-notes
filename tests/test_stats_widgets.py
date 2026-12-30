@@ -498,6 +498,78 @@ class StatsWidgetsTests(unittest.TestCase):
             panel.close()
             panel.deleteLater()
 
+    def test_period_bar_outside_scroll_area_and_fits_1440x900(self) -> None:
+        from mdnotes.calendar_view import CalendarView
+        from mdnotes.study_stats_panel import StudyStatsPanel
+
+        # 1) Standalone StudyStatsPanel: period_bar fica fora da QScrollArea
+        panel = StudyStatsPanel()
+        try:
+            panel.resize(1280, 620)
+            panel.show()
+            QApplication.processEvents()
+            self.assertFalse(panel._scroll.isAncestorOf(panel.period_bar))
+            self.assertFalse(panel._scroll.isAncestorOf(panel.period_30d_btn))
+            # Rola o conteúdo para baixo e confirma que 7d/30d/All continua visível no topo
+            vbar = panel._scroll.verticalScrollBar()
+            vbar.setValue(vbar.maximum())
+            QApplication.processEvents()
+            self.assertTrue(panel.period_bar.isVisible())
+            self.assertTrue(panel.period_30d_btn.isVisible())
+            self.assertGreaterEqual(panel.period_30d_btn.geometry().height(), 20)
+        finally:
+            panel.close()
+            panel.deleteLater()
+
+        # 2) Dentro do CalendarView: period_bar acoplada na mesma faixa fixa de Calendar · Statistics
+        cal = CalendarView()
+        try:
+            cal.resize(1440, 840)
+            cal.show()
+            QApplication.processEvents()
+            self.assertTrue(cal.mode_bar.isAncestorOf(cal.stats_panel.period_bar))
+            self.assertFalse(cal.stats_panel._scroll.isAncestorOf(cal.stats_panel.period_bar))
+            self.assertFalse(cal.stats_panel.period_bar.isVisible())
+
+            cal.show_statistics_mode()
+            QApplication.processEvents()
+            self.assertTrue(cal.stats_panel.period_bar.isVisible())
+            self.assertTrue(cal.stats_panel.period_7d_btn.isVisible())
+            self.assertTrue(cal.stats_panel.period_30d_btn.isVisible())
+            self.assertTrue(cal.stats_panel.period_all_btn.isVisible())
+            # Popula 3 baralhos e confirma que cabe sem corte em 1440x840 (área útil de 1440x900)
+            cal.stats_panel.decks_widget.set_data(
+                [
+                    DeckMasteryStat(
+                        deck_id=1, deck_name="Estatuto da UFMS", total_cards=20,
+                        new_count=2, learning_count=3, review_count=5, mastered_count=10,
+                        due_today=1, overdue_count=0, total_reviews=20, positive_reviews=19, accuracy=95.0,
+                    ),
+                    DeckMasteryStat(
+                        deck_id=2, deck_name="Sistema Operacional", total_cards=15,
+                        new_count=1, learning_count=2, review_count=4, mastered_count=8,
+                        due_today=1, overdue_count=0, total_reviews=10, positive_reviews=10, accuracy=100.0,
+                    ),
+                    DeckMasteryStat(
+                        deck_id=3, deck_name="Padrão", total_cards=5,
+                        new_count=5, learning_count=0, review_count=0, mastered_count=0,
+                        due_today=0, overdue_count=0, total_reviews=0, positive_reviews=0, accuracy=None,
+                    ),
+                ]
+            )
+            QApplication.processEvents()
+            self.assertLessEqual(
+                cal.stats_panel._content.sizeHint().height(),
+                cal.stats_panel._scroll.viewport().height() + 12,
+            )
+
+            cal.show_calendar_mode()
+            QApplication.processEvents()
+            self.assertFalse(cal.stats_panel.period_bar.isVisible())
+        finally:
+            cal.close()
+            cal.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
