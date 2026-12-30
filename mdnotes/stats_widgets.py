@@ -188,6 +188,8 @@ EDITORIAL_SERIF_FAMILIES: tuple[str, ...] = (
     "Playfair Display",
     "EB Garamond",
     "Georgia",
+    "Cambria",
+    "Palatino Linotype",
     "Liberation Serif",
     "Noto Serif",
     "DejaVu Serif",

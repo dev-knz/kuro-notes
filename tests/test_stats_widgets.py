@@ -652,13 +652,16 @@ class StatsWidgetsTests(unittest.TestCase):
         self.assertEqual(dash.weekly.active_days, 2)
 
     def test_hero_readiness_numeral_scale_and_no_clipping(self) -> None:
-        from PySide6.QtGui import QFont, QFontInfo
+        from PySide6.QtGui import QFont, QFontDatabase, QFontInfo
 
         from mdnotes import i18n
+        from mdnotes.stats_widgets import EDITORIAL_SERIF_FAMILIES
         from mdnotes.study_stats_panel import StudyStatsPanel
         from mdnotes.theme import load_bundled_fonts, stylesheet
 
         load_bundled_fonts()
+        available_families = set(QFontDatabase.families())
+        has_serif_family = any(fam in available_families for fam in EDITORIAL_SERIF_FAMILIES)
         prev_lang = i18n.get_language()
         app = QApplication.instance()
         prev_qss = app.styleSheet() if isinstance(app, QApplication) else ""
@@ -675,6 +678,7 @@ class StatsWidgetsTests(unittest.TestCase):
             self.assertLessEqual(wfont.pixelSize(), 42)
             self.assertEqual(wfont.weight(), QFont.Weight.Normal)
             self.assertTrue(wfont.italic())
+            self.assertEqual(wfont.styleHint(), QFont.StyleHint.Serif)
 
             for theme_key in (LIGHT, DARK, BLUE):
                 pal = PALETTES[theme_key]
@@ -695,11 +699,14 @@ class StatsWidgetsTests(unittest.TestCase):
                             self.assertFalse(val_info.fixedPitch())
                             self.assertNotIn("mono", val_info.family().lower())
                             self.assertEqual(hw.value_font().weight(), QFont.Weight.Medium)
-                            # Palavra editorial em serifa itálica real
-                            word_info = QFontInfo(hw.word_font())
-                            self.assertTrue(word_info.italic())
-                            self.assertNotIn("inter", word_info.family().lower())
-                            self.assertNotIn("sans", word_info.family().lower())
+                            # Palavra editorial em serifa itálica real (quando o ambiente expõe serifas)
+                            self.assertTrue(hw.word_font().italic())
+                            self.assertEqual(hw.word_font().styleHint(), QFont.StyleHint.Serif)
+                            if has_serif_family:
+                                word_info = QFontInfo(hw.word_font())
+                                self.assertTrue(word_info.italic())
+                                self.assertNotIn("inter", word_info.family().lower())
+                                self.assertNotIn("sans", word_info.family().lower())
                             # Baseline idêntica entre numeral e palavra editorial
                             val_by, word_by = hw.baseline_positions()
                             self.assertAlmostEqual(val_by, word_by, places=4)
