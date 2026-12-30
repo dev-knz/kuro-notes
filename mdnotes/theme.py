@@ -3302,13 +3302,13 @@ QLabel#StudyStatsSectionTitle {{
 }}
 QLabel#StudyStatsHeroValue {{
     color: {p.text_strong};
-    font-size: 42px;
+    font-size: 54px;
     font-weight: 600;
     background: transparent;
 }}
 QLabel#StudyStatsHeroWord {{
     color: {'#7DB8F2' if is_blue else ('#88ACD0' if is_dark else '#3E6E96')};
-    font-size: 24px;
+    font-size: 28px;
     font-style: italic;
     background: transparent;
 }}
@@ -3321,16 +3321,18 @@ QPushButton#StudyStatsCtaBtn {{
     background-color: {'#89BBE8' if is_blue else ('#8BAFD1' if is_dark else '#2B5B84')};
     color: {'#0F1D30' if is_blue else ('#11151C' if is_dark else '#FFFFFF')};
     border: none;
-    border-radius: 17px;
-    padding: 7px 18px;
-    font-size: 12.5px;
+    border-radius: 18px;
+    min-height: 36px;
+    max-height: 36px;
+    padding: 0px 22px;
+    font-size: 13px;
     font-weight: 600;
 }}
 QPushButton#StudyStatsCtaBtn:hover {{
     background-color: {'#9CC9F0' if is_blue else ('#9DBEDC' if is_dark else '#234C6F')};
 }}
 QPushButton#StudyStatsCtaBtn:disabled {{
-    background-color: {'rgba(190, 216, 248, 0.10)' if is_blue else ('rgba(255, 255, 255, 0.06)' if is_dark else 'rgba(28, 28, 26, 0.07)')};
+    background-color: {'rgba(190, 216, 248, 0.12)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
     color: {p.muted};
 }}
 QLabel#StudyStatsPaceLabel {{
@@ -3341,7 +3343,7 @@ QLabel#StudyStatsPaceLabel {{
 QFrame#StudyStatsKpiRow {{
     background: transparent;
     border: none;
-    border-bottom: 1px solid {'rgba(190, 216, 248, 0.12)' if is_blue else ('rgba(255, 255, 255, 0.07)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
+    border-bottom: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.12)' if is_dark else 'rgba(28, 28, 26, 0.12)')};
 }}
 QLabel#StudyStatsKpiLabel {{
     color: {p.text};
@@ -3379,7 +3381,7 @@ QLabel#StudyStatsHint {{
     background: transparent;
 }}
 QFrame#StudyStatsDivider {{
-    background: {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.09)')};
+    background: {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.14)' if is_dark else 'rgba(28, 28, 26, 0.14)')};
     border: none;
     max-height: 1px;
 }}

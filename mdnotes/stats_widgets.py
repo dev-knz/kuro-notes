@@ -32,6 +32,7 @@ from .study_stats import (
     SubjectStat,
     WeeklyConsistency,
     WeeklyDay,
+    allocate_integer_percentages,
 )
 from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 from .tooltip import get_tooltip_controller, hide_global_tooltip
@@ -69,6 +70,10 @@ class StatsPalette:
     muted: QColor
     border: QColor
     hover_ring: QColor
+    gauge_tick_minor: QColor
+    gauge_tick_major: QColor
+    gauge_label: QColor
+    gauge_target: QColor
 
 
 def stats_colors(palette: Palette | None) -> StatsPalette:
@@ -79,57 +84,65 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
 
     if is_blue:
         levels = (
-            QColor("#243A59"),
-            QColor("#2F4F7A"),
-            QColor("#416CA3"),
-            QColor("#5A8EC9"),
+            QColor("#284164"),
+            QColor("#315482"),
+            QColor("#4370A8"),
+            QColor("#5C91CC"),
             QColor("#7DB8F2"),
         )
         return StatsPalette(
             heatmap_levels=levels,
             bar_fill=QColor("#6CA8E3"),
             bar_fill_muted=QColor("#4A77A8"),
-            bar_track=QColor(190, 216, 248, 28),
+            bar_track=QColor(190, 216, 248, 32),
             overdue_fill=QColor("#CE867B"),
             mastered_fill=QColor("#6E9E8B"),
             review_fill=QColor("#6898C9"),
             learning_fill=QColor("#BDA06E"),
-            new_fill=QColor(190, 216, 248, 46),
+            new_fill=QColor(190, 216, 248, 48),
             text=QColor(p.text),
             text_strong=QColor(p.text_strong),
             muted=QColor(p.muted),
-            border=QColor(190, 216, 248, 38),
+            border=QColor(190, 216, 248, 52),
             hover_ring=QColor("#A8CEF7"),
+            gauge_tick_minor=QColor("#6282AA"),
+            gauge_tick_major=QColor("#A9C2E0"),
+            gauge_label=QColor("#B9CDE8"),
+            gauge_target=QColor("#7DB8F2"),
         )
 
     if is_dark:
         levels = (
-            QColor("#252932"),
-            QColor("#2D3A49"),
-            QColor("#3E556E"),
-            QColor("#547496"),
+            QColor("#2C313C"),
+            QColor("#324254"),
+            QColor("#425B76"),
+            QColor("#57789B"),
             QColor("#7AA3CC"),
         )
         return StatsPalette(
             heatmap_levels=levels,
             bar_fill=QColor("#6D8FB3"),
             bar_fill_muted=QColor("#4D6580"),
-            bar_track=QColor(255, 255, 255, 18),
+            bar_track=QColor(255, 255, 255, 22),
             overdue_fill=QColor("#C97B70"),
             mastered_fill=QColor("#67917D"),
             review_fill=QColor("#6A8BAE"),
             learning_fill=QColor("#B69765"),
-            new_fill=QColor(255, 255, 255, 34),
+            new_fill=QColor(255, 255, 255, 38),
             text=QColor(p.text),
             text_strong=QColor(p.text_strong),
             muted=QColor(p.muted),
-            border=QColor(255, 255, 255, 28),
+            border=QColor(255, 255, 255, 40),
             hover_ring=QColor("#9FB8D4"),
+            gauge_tick_minor=QColor("#616B7D"),
+            gauge_tick_major=QColor("#A1ABB9"),
+            gauge_label=QColor("#B0BAC9"),
+            gauge_target=QColor("#7FA5CC"),
         )
 
     # Claro (LIGHT)
     levels = (
-        QColor("#EAE7DF"),
+        QColor("#E3DFD5"),
         QColor("#CFDDE7"),
         QColor("#9EBBD0"),
         QColor("#608EB1"),
@@ -139,17 +152,21 @@ def stats_colors(palette: Palette | None) -> StatsPalette:
         heatmap_levels=levels,
         bar_fill=QColor("#3E6E96"),
         bar_fill_muted=QColor("#7BA0BE"),
-        bar_track=QColor(28, 28, 26, 18),
+        bar_track=QColor(28, 28, 26, 22),
         overdue_fill=QColor("#B86D5B"),
         mastered_fill=QColor("#5C8773"),
         review_fill=QColor("#4A7499"),
         learning_fill=QColor("#B3925B"),
-        new_fill=QColor(28, 28, 26, 32),
+        new_fill=QColor(28, 28, 26, 36),
         text=QColor(p.text),
         text_strong=QColor(p.text_strong),
         muted=QColor(p.muted),
-        border=QColor(28, 28, 26, 28),
+        border=QColor(28, 28, 26, 40),
         hover_ring=QColor("#2B5B84"),
+        gauge_tick_minor=QColor("#8E8C84"),
+        gauge_tick_major=QColor("#54534E"),
+        gauge_label=QColor("#4D4C47"),
+        gauge_target=QColor("#2B5B84"),
     )
 
 
@@ -194,10 +211,10 @@ class ReadinessGaugeWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(380, 48)
+        return QSize(380, 52)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 46)
+        return QSize(0, 50)
 
     def _x_for_pct(self, pct: float) -> float:
         pad = 12.0
@@ -224,13 +241,13 @@ class ReadinessGaugeWidget(QWidget):
         c = self._colors
 
         if self._accuracy_pct is None:
-            painter.setOpacity(0.55)
+            painter.setOpacity(0.78)
 
-        base_y = 26.0
-        font = create_mono_font(7.6)
+        base_y = 28.0
+        font = create_mono_font(8.0)
         fm = QFontMetrics(font)
 
-        # 51 ticks de 50% a 100%
+        # 51 ticks de 50% a 100% com contraste real nos 3 temas
         for pct in range(50, 101):
             x = self._x_for_pct(float(pct))
             is_target = pct == self._target_pct
@@ -238,21 +255,23 @@ class ReadinessGaugeWidget(QWidget):
             is_mid = pct % 5 == 0
 
             if is_major:
-                tick_h = 14.0
+                tick_h = 15.0
             elif is_mid:
-                tick_h = 10.0
+                tick_h = 10.5
             else:
-                tick_h = 6.5
+                tick_h = 7.0
 
             if is_target:
-                pen_color = QColor(c.bar_fill)
-                pen_w = 1.6
+                pen_color = QColor(c.gauge_target)
+                pen_w = 1.8
             elif is_major:
-                pen_color = QColor(c.muted)
-                pen_color.setAlpha(185)
-                pen_w = 1.1
+                pen_color = QColor(c.gauge_tick_major)
+                pen_w = 1.5
+            elif is_mid:
+                pen_color = QColor(c.gauge_tick_major)
+                pen_w = 1.15
             else:
-                pen_color = QColor(c.border)
+                pen_color = QColor(c.gauge_tick_minor)
                 pen_w = 1.0
 
             painter.setPen(QPen(pen_color, pen_w))
@@ -262,9 +281,9 @@ class ReadinessGaugeWidget(QWidget):
                 lbl = f"{pct}%"
                 lw = float(fm.horizontalAdvance(lbl))
                 painter.setFont(font)
-                painter.setPen(c.text_strong if is_target else c.muted)
+                painter.setPen(c.text_strong if is_target else c.gauge_label)
                 painter.drawText(
-                    QRectF(x - lw * 0.5 - 2.0, base_y + 4.0, lw + 4.0, 14.0),
+                    QRectF(x - lw * 0.5 - 2.0, base_y + 5.0, lw + 4.0, 15.0),
                     Qt.AlignmentFlag.AlignCenter,
                     lbl,
                 )
@@ -272,12 +291,12 @@ class ReadinessGaugeWidget(QWidget):
         # Pino vertical destacado com bolinha na ponta para o valor real
         px = self.pin_x()
         if px is not None:
-            pin_top = 6.0
-            painter.setPen(QPen(c.text_strong, 1.8))
-            painter.drawLine(QPointF(px, pin_top + 3.0), QPointF(px, base_y + 1.0))
+            pin_top = 5.0
+            painter.setPen(QPen(c.text_strong, 2.0))
+            painter.drawLine(QPointF(px, pin_top + 3.5), QPointF(px, base_y + 1.0))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(c.text_strong)
-            painter.drawEllipse(QPointF(px, pin_top + 2.5), 3.0, 3.0)
+            painter.drawEllipse(QPointF(px, pin_top + 3.0), 3.4, 3.4)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         _show_compact_tooltip(event.globalPosition().toPoint(), self.tooltip_text(), self._palette)
@@ -460,7 +479,7 @@ class StudyHeatmapWidget(QWidget):
         super().__init__(parent)
         self.setObjectName("StudyHeatmapWidget")
         self.setMinimumWidth(0)
-        self.setMinimumHeight(196)
+        self.setMinimumHeight(212)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -541,10 +560,10 @@ class StudyHeatmapWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(820, 198)
+        return QSize(820, 214)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 196)
+        return QSize(0, 212)
 
     def _level_for_day(self, day: HeatmapDay) -> int:
         if self._metric == METRIC_FOCUS:
@@ -567,21 +586,18 @@ class StudyHeatmapWidget(QWidget):
         if not days:
             return [], [], 0.0, 0.0, 0.0, 0.0
 
-        # Alinha linhas com Domingo=0 .. Sábado=6 (mesmo padrão do CalendarView)
-        def _sun_zero(d: date) -> int:
-            return (d.weekday() + 1) % 7
-
-        first_row = _sun_zero(days[0].day)
+        # Alinha linhas com Segunda=0 .. Domingo=6 (mesma semana das 7 pílulas acima)
+        first_row = days[0].day.weekday()
         total_slots = first_row + len(days)
         num_weeks = max(1, (total_slots + 6) // 7)
 
-        left_pad = 36.0
-        right_pad = 6.0
+        left_pad = 18.0
+        right_pad = 2.0
         top_pad = 22.0
         avail_w = max(80.0, float(self.width()) - left_pad - right_pad)
 
-        gap = 3.5 if avail_w >= num_weeks * 19 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
-        cell = min(16.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
+        gap = 4.0 if avail_w >= num_weeks * 16 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
+        cell = min(18.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
         grid_w = num_weeks * cell + max(0, num_weeks - 1) * gap
         origin_x = left_pad + max(0.0, (avail_w - grid_w) * 0.5)
 
@@ -659,12 +675,13 @@ class StudyHeatmapWidget(QWidget):
                 label,
             )
 
-        # Rótulos dos dias da semana (Seg=1, Qua=3, Sex=5)
+        # Rótulos dos dias da semana (Seg=0, Qua=2, Sex=4)
         if step > 0.0:
-            for row_idx, text in zip((1, 3, 5), self._weekday_labels, strict=True):
+            label_w = max(12.0, origin_x - 5.0)
+            for row_idx, text in zip((0, 2, 4), self._weekday_labels, strict=True):
                 ry = top_pad + row_idx * step
                 painter.drawText(
-                    QRectF(0.0, ry - 1.0, max(26.0, origin_x - 8.0), step),
+                    QRectF(0.0, ry - 1.0, label_w, step),
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                     text,
                 )
@@ -675,13 +692,13 @@ class StudyHeatmapWidget(QWidget):
             fill = c.heatmap_levels[lvl]
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(fill)
-            painter.drawPath(_rounded_rect_path(rect, 2.8))
+            painter.drawPath(_rounded_rect_path(rect, 3.2))
 
             if idx == self._hovered_idx:
                 pen = QPen(c.hover_ring, 1.3)
                 painter.setPen(pen)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(_rounded_rect_path(rect.adjusted(0.5, 0.5, -0.5, -0.5), 2.8))
+                painter.drawPath(_rounded_rect_path(rect.adjusted(0.5, 0.5, -0.5, -0.5), 3.2))
 
         # Legenda discreta no rodapé direito com folga vertical garantida
         if rects:
@@ -823,6 +840,16 @@ class SubjectBarsWidget(QWidget):
     def minimumSizeHint(self) -> QSize:
         return QSize(0, self.sizeHint().height())
 
+    def displayed_percents(self) -> list[int]:
+        """Retorna percentuais inteiros exibidos (soma exata 100 quando há dados)."""
+        if not self._items:
+            return []
+        weights = [
+            float(item.focus_seconds) if item.focus_seconds > 0 else max(0.0, float(item.percent))
+            for item in self._items
+        ]
+        return allocate_integer_percentages(weights)
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -844,11 +871,13 @@ class SubjectBarsWidget(QWidget):
         name_fm = QFontMetrics(name_font)
         meta_fm = QFontMetrics(meta_font)
         max_mins = max(1, max(item.focus_minutes for item in self._items))
+        percents = self.displayed_percents()
 
         for idx, item in enumerate(self._items):
             y = float(idx * self._ROW_HEIGHT)
             display_name = self._general_label if item.is_general else item.subject
-            meta_str = f"{format_focus_duration(item.focus_minutes)} · {round(item.percent)}%"
+            pct_val = percents[idx] if idx < len(percents) else round(item.percent)
+            meta_str = f"{format_focus_duration(item.focus_minutes)} · {pct_val}%"
             meta_w = float(meta_fm.horizontalAdvance(meta_str)) + 8.0
             name_w = max(40.0, w - meta_w - 8.0)
             elided = name_fm.elidedText(display_name, Qt.TextElideMode.ElideRight, int(name_w))
@@ -1101,6 +1130,7 @@ class ForecastChartWidget(QWidget):
         self._overdue_label: str = "Overdue"
         self._empty_text: str = "No pending reviews scheduled."
         self._weekday_short: tuple[str, ...] = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        self._date_formatter: Callable[[date], str] | None = None
 
     def set_data(self, days: list[ForecastDay] | tuple[ForecastDay, ...]) -> None:
         self._days = list(days)
@@ -1114,6 +1144,7 @@ class ForecastChartWidget(QWidget):
         overdue_label: str | None = None,
         empty_text: str | None = None,
         weekday_short: tuple[str, ...] | None = None,
+        date_formatter: Callable[[date], str] | None = None,
     ) -> None:
         if today_label is not None:
             self._today_label = today_label
@@ -1123,7 +1154,35 @@ class ForecastChartWidget(QWidget):
             self._empty_text = empty_text
         if weekday_short is not None and len(weekday_short) == 7:
             self._weekday_short = weekday_short
+        if date_formatter is not None:
+            self._date_formatter = date_formatter
         self.update()
+
+    def _format_axis_date(self, day: date) -> str:
+        if self._date_formatter is not None:
+            return self._date_formatter(day)
+        months_en = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        return f"{months_en[day.month - 1]} {day.day}"
+
+    def axis_labels_rendered(self) -> list[str]:
+        """Retorna os rótulos do eixo X que serão desenhados na largura atual."""
+        n = len(self._days)
+        if n == 0:
+            return []
+        side_pad = 4.0
+        chart_w = max(60.0, float(self.width()) - 2.0 * side_pad)
+        slot_w = chart_w / n
+        label_step = 2 if (n > 8 and slot_w < 46.0) else 1
+        out: list[str] = []
+        for idx, item in enumerate(self._days):
+            if idx == 0 or idx % label_step == 0:
+                if item.offset_days == 0:
+                    out.append(self._today_label)
+                elif n <= 7:
+                    out.append(self._weekday_short[item.day.weekday()])
+                else:
+                    out.append(self._format_axis_date(item.day))
+        return out
 
     def apply_theme(self, palette: Palette) -> None:
         self._palette = palette
@@ -1137,10 +1196,11 @@ class ForecastChartWidget(QWidget):
         return QSize(0, 176)
 
     def tooltip_for_day(self, item: ForecastDay) -> str:
+        date_str = self._format_axis_date(item.day)
         header = (
-            f"{self._today_label} ({item.day.strftime('%d/%m')})"
+            f"{self._today_label} ({date_str})"
             if item.offset_days == 0
-            else item.day.strftime("%d/%m")
+            else date_str
         )
         lines = [f"{header}: {item.total_count}"]
         if item.overdue_count > 0:
@@ -1232,7 +1292,7 @@ class ForecastChartWidget(QWidget):
         bar_w = max(9.0, min(26.0, slot_w * 0.54))
         num_font = create_mono_font(7.8)
         axis_font = create_ui_font(7.8)
-        label_step = 2 if (n > 8 and slot_w < 34.0) else 1
+        label_step = 2 if (n > 8 and slot_w < 46.0) else 1
         soft_num_color = QColor(c.muted)
         soft_num_color.setAlpha(205)
         max_bar_h = max(16.0, chart_h - 16.0)
@@ -1325,7 +1385,7 @@ class ForecastChartWidget(QWidget):
                 elif n <= 7:
                     axis_text = self._weekday_short[item.day.weekday()]
                 else:
-                    axis_text = item.day.strftime("%d/%m")
+                    axis_text = self._format_axis_date(item.day)
                 painter.setFont(axis_font)
                 painter.setPen(c.text if is_accent_bar else c.muted)
                 if item.offset_days == 0:
@@ -1333,7 +1393,7 @@ class ForecastChartWidget(QWidget):
                     f.setWeight(QFont.Weight.DemiBold)
                     painter.setFont(f)
                 painter.drawText(
-                    QRectF(cx - max(slot_w * 0.65, 20.0), baseline_y + 4.0, max(slot_w * 1.3, 40.0), 16.0),
+                    QRectF(cx - max(slot_w * 0.85, 24.0), baseline_y + 4.0, max(slot_w * 1.7, 48.0), 16.0),
                     Qt.AlignmentFlag.AlignCenter,
                     axis_text,
                 )

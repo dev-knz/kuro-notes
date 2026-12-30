@@ -476,6 +476,30 @@ def deduplicate_study_time(
     return slices, pomo_total_s, active_non_overlap_s
 
 
+ACTIVE_MIN_FOCUS_SECONDS = 30
+
+
+def is_study_day_active(focus_seconds: int, review_count: int) -> bool:
+    """Regra única de dia ativo compartilhada entre heatmap e constância semanal."""
+    return (int(focus_seconds) >= ACTIVE_MIN_FOCUS_SECONDS) or (int(review_count) > 0)
+
+
+def allocate_integer_percentages(weights: Iterable[float]) -> list[int]:
+    """Converte pesos positivos em percentuais inteiros que somam exatamente 100 (maior resto)."""
+    vals = [max(0.0, float(w)) for w in weights]
+    total = sum(vals)
+    if not vals or total <= 0.0:
+        return [0 for _ in vals]
+    exact = [(v / total) * 100.0 for v in vals]
+    floors = [int(math.floor(x)) for x in exact]
+    remainder = 100 - sum(floors)
+    if remainder > 0:
+        order = sorted(range(len(vals)), key=lambda i: (-(exact[i] - floors[i]), i))
+        for idx in order[:remainder]:
+            floors[idx] += 1
+    return floors
+
+
 def build_heatmap_series(
     end_date: date,
     days: int,
@@ -499,7 +523,7 @@ def build_heatmap_series(
         focus_seconds_by_day[sl.day] = focus_seconds_by_day.get(sl.day, 0) + sl.duration_seconds
 
     focus_by_day: dict[date, int] = {
-        d: max(1, int(round(secs / 60.0))) if secs >= 30 else 0
+        d: max(1, int(round(secs / 60.0))) if secs >= ACTIVE_MIN_FOCUS_SECONDS else 0
         for d, secs in focus_seconds_by_day.items()
     }
 
@@ -509,8 +533,11 @@ def build_heatmap_series(
             continue
         reviews_by_day[day] = reviews_by_day.get(day, 0) + 1
 
-    all_active_dates = {d for d, m in focus_by_day.items() if m > 0} | {
-        d for d, c in reviews_by_day.items() if c > 0
+    candidate_dates = set(focus_seconds_by_day.keys()) | set(reviews_by_day.keys())
+    all_active_dates = {
+        d
+        for d in candidate_dates
+        if is_study_day_active(focus_seconds_by_day.get(d, 0), reviews_by_day.get(d, 0))
     }
     current_streak, longest_streak = _compute_streaks(all_active_dates, end_date)
 
@@ -528,9 +555,10 @@ def build_heatmap_series(
     total_focus = 0
     total_reviews = 0
     for day in window_dates:
+        secs = focus_seconds_by_day.get(day, 0)
         mins = focus_by_day.get(day, 0)
         revs = reviews_by_day.get(day, 0)
-        if mins > 0 or revs > 0:
+        if is_study_day_active(secs, revs):
             active_days += 1
         total_focus += mins
         total_reviews += revs
@@ -576,7 +604,6 @@ def build_subject_breakdown(
 
     # key: (is_general, casefold_name) -> [display_name, is_general, seconds, sessions]
     buckets: dict[tuple[bool, str], list[Any]] = {}
-    total_seconds = 0
 
     for sl in slices:
         if sl.duration_seconds <= 0:
@@ -591,25 +618,34 @@ def build_subject_breakdown(
         else:
             bucket[2] += sl.duration_seconds
             bucket[3] += sess_inc
-        total_seconds += sl.duration_seconds
 
-    if total_seconds <= 0:
+    eligible = [b for b in buckets.values() if int(b[2]) >= ACTIVE_MIN_FOCUS_SECONDS]
+    if not eligible:
         return []
 
-    stats = [
+    eligible.sort(key=lambda b: (-int(b[2]), bool(b[1]), str(b[0]).casefold()))
+    eligible_total = sum(int(b[2]) for b in eligible)
+
+    # Arredondamento por maior resto em décimos de ponto percentual (soma exata 100.0)
+    exact_tenths = [(int(b[2]) / eligible_total) * 1000.0 for b in eligible]
+    tenths = [int(math.floor(x)) for x in exact_tenths]
+    rem_tenths = 1000 - sum(tenths)
+    if rem_tenths > 0:
+        order = sorted(range(len(eligible)), key=lambda i: (-(exact_tenths[i] - tenths[i]), i))
+        for idx in order[:rem_tenths]:
+            tenths[idx] += 1
+
+    return [
         SubjectStat(
             subject=str(b[0]),
             is_general=bool(b[1]),
             focus_seconds=int(b[2]),
-            focus_minutes=max(1, int(round(int(b[2]) / 60.0))) if int(b[2]) >= 30 else 0,
+            focus_minutes=max(1, int(round(int(b[2]) / 60.0))),
             session_count=int(b[3]),
-            percent=round((int(b[2]) / total_seconds) * 100.0, 1),
+            percent=round(tenths[idx] / 10.0, 1),
         )
-        for b in buckets.values()
-        if int(b[2]) >= 30
+        for idx, b in enumerate(eligible)
     ]
-    stats.sort(key=lambda item: (-item.focus_seconds, item.is_general, item.subject.casefold()))
-    return stats
 
 
 def _extract_cards_for_decks(
@@ -943,7 +979,7 @@ def build_weekly_consistency(
 ) -> WeeklyConsistency:
     """Retorna os 7 dias da semana local atual (segunda a domingo) com atividade real."""
     monday = end_date - timedelta(days=end_date.weekday())
-    sunday = monday + timedelta(days=6)
+    upper = min(end_date, monday + timedelta(days=6))
 
     slices, _, _ = deduplicate_study_time(
         pomodoro_entries,
@@ -952,13 +988,13 @@ def build_weekly_consistency(
     )
     focus_by_day: dict[date, int] = {}
     for sl in slices:
-        if monday <= sl.day <= sunday and sl.duration_seconds > 0:
+        if monday <= sl.day <= upper and sl.duration_seconds > 0:
             focus_by_day[sl.day] = focus_by_day.get(sl.day, 0) + sl.duration_seconds
 
     reviews_by_day: dict[date, int] = {}
     for event in review_events:
         day = _review_local_date(event, tz=tz)
-        if day is not None and monday <= day <= sunday:
+        if day is not None and monday <= day <= upper:
             reviews_by_day[day] = reviews_by_day.get(day, 0) + 1
 
     days: list[WeeklyDay] = []
@@ -967,7 +1003,7 @@ def build_weekly_consistency(
         d = monday + timedelta(days=idx)
         focus_s = focus_by_day.get(d, 0)
         rev_count = reviews_by_day.get(d, 0)
-        is_active = (focus_s >= 30) or (rev_count > 0)
+        is_active = is_study_day_active(focus_s, rev_count)
         if is_active:
             active_days += 1
         days.append(

@@ -5,8 +5,8 @@ from __future__ import annotations
 import html
 from datetime import date, datetime
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QFont, QResizeEvent
+from PySide6.QtCore import QPointF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap, QPolygonF, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import i18n, icons
+from . import i18n
 from .activity_tracker import ActiveStudyTracker
 from .flashcards.store import FlashcardStore
 from .pomodoro_log import PomodoroLogStore, format_focus_duration
@@ -39,13 +39,34 @@ from .study_stats import HeatmapDay, StudyDashboardData, build_study_dashboard
 from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 
 
-def create_editorial_serif_font(point_size: float = 20.0) -> QFont:
+def create_editorial_serif_font(point_size: float = 22.0) -> QFont:
     """Cria fonte serifada itálica com fallback nativo multiplataforma (Linux/Windows)."""
     font = QFont("Georgia")
     font.setStyleHint(QFont.StyleHint.Serif)
     font.setItalic(True)
     font.setPointSizeF(point_size)
     return font
+
+
+def _make_solid_play_icon(color_hex: str) -> QIcon:
+    """Desenha um triângulo de play sólido e nítido em HiDPI via QPainter."""
+    px = QPixmap(24, 24)
+    px.setDevicePixelRatio(2.0)
+    px.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(px)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(color_hex))
+    tri = QPolygonF(
+        [
+            QPointF(3.0, 2.0),
+            QPointF(10.5, 6.0),
+            QPointF(3.0, 10.0),
+        ]
+    )
+    painter.drawPolygon(tri)
+    painter.end()
+    return QIcon(px)
 
 
 def _make_flat_toggle(text: str, *, checked: bool = False, parent: QWidget | None = None) -> QPushButton:
@@ -213,11 +234,11 @@ class StudyStatsPanel(QWidget):
 
         self.hero_value_label = QLabel("—", self._hero_left)
         self.hero_value_label.setObjectName("StudyStatsHeroValue")
-        self.hero_value_label.setFont(create_mono_font(32.0))
+        self.hero_value_label.setFont(create_mono_font(40.0))
 
         self.hero_word_label = QLabel("", self._hero_left)
         self.hero_word_label.setObjectName("StudyStatsHeroWord")
-        self.hero_word_label.setFont(create_editorial_serif_font(20.0))
+        self.hero_word_label.setFont(create_editorial_serif_font(23.0))
 
         hero_num_row.addWidget(self.hero_value_label, 0, Qt.AlignmentFlag.AlignBottom)
         hero_num_row.addWidget(self.hero_word_label, 0, Qt.AlignmentFlag.AlignBottom)
@@ -232,13 +253,14 @@ class StudyStatsPanel(QWidget):
         self.readiness_gauge = ReadinessGaugeWidget(self._hero_left)
         hl_lay.addWidget(self.readiness_gauge)
 
-        hl_lay.addSpacing(4)
+        hl_lay.addSpacing(6)
         cta_row = QHBoxLayout()
         cta_row.setContentsMargins(0, 0, 0, 0)
         cta_row.setSpacing(12)
 
         self.review_cta_btn = QPushButton("", self._hero_left)
         self.review_cta_btn.setObjectName("StudyStatsCtaBtn")
+        self.review_cta_btn.setFixedHeight(36)
         self.review_cta_btn.setIconSize(QSize(11, 11))
         self.review_cta_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.review_cta_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -413,11 +435,6 @@ class StudyStatsPanel(QWidget):
         self.subjects_widget = SubjectBarsWidget(self._right_col)
         right_lay.addWidget(self.subjects_title)
         right_lay.addWidget(self.subjects_widget)
-
-        self.saved_locally_label = QLabel("", self._right_col)
-        self.saved_locally_label.setObjectName("StudyStatsKpiSub")
-        right_lay.addSpacing(8)
-        right_lay.addWidget(self.saved_locally_label)
         right_lay.addStretch(1)
 
         self._lower_grid.addWidget(self._left_col, 0, 0)
@@ -425,6 +442,18 @@ class StudyStatsPanel(QWidget):
         self._lower_grid.setColumnStretch(0, 11)
         self._lower_grid.setColumnStretch(1, 10)
         content_lay.addLayout(self._lower_grid)
+
+        footer_row = QHBoxLayout()
+        footer_row.setContentsMargins(0, 6, 0, 0)
+        footer_row.setSpacing(0)
+        footer_row.addStretch(1)
+        self.saved_locally_label = QLabel("", self._content)
+        self.saved_locally_label.setObjectName("StudyStatsKpiSub")
+        self.saved_locally_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        footer_row.addWidget(self.saved_locally_label)
+        content_lay.addLayout(footer_row)
 
         self._scroll.setWidget(self._scroll_container)
 
@@ -534,7 +563,7 @@ class StudyStatsPanel(QWidget):
         is_blue = palette.name == BLUE
         is_dark = is_dark_theme(palette)
         cta_icon_col = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
-        self.review_cta_btn.setIcon(icons.icon("play", cta_icon_col))
+        self.review_cta_btn.setIcon(_make_solid_play_icon(cta_icon_col))
         if self._last_data is not None:
             self._render_data(self._last_data)
 
@@ -617,6 +646,7 @@ class StudyStatsPanel(QWidget):
                 i18n.tr("cal.weekday.sat"),
                 i18n.tr("cal.weekday.sun"),
             ),
+            date_formatter=i18n.format_short_date,
         )
 
         for label in (self.kpi_due.value_label, self.kpi_streak.value_label, self.kpi_focus.value_label, self.kpi_reviews.value_label):
@@ -659,7 +689,7 @@ class StudyStatsPanel(QWidget):
             reviews,
             activity_entries=activity_entries,
             period_days=self._period_days,
-            heatmap_days=140,
+            heatmap_days=161,
             forecast_days=self._forecast_days,
             today=today,
         )

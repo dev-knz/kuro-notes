@@ -388,6 +388,116 @@ class StatsWidgetsTests(unittest.TestCase):
                 w.close()
                 w.deleteLater()
 
+    def test_readiness_gauge_contrast_ratios_across_all_three_themes(self) -> None:
+        from PySide6.QtGui import QColor
+
+        def _rel_luminance(col: QColor) -> float:
+            def _chan(v: float) -> float:
+                c = v / 255.0
+                return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+            return 0.2126 * _chan(col.red()) + 0.7152 * _chan(col.green()) + 0.0722 * _chan(col.blue())
+
+        def _contrast(c1: QColor, c2: QColor) -> float:
+            l1, l2 = _rel_luminance(c1), _rel_luminance(c2)
+            hi, lo = max(l1, l2), min(l1, l2)
+            return (hi + 0.05) / (lo + 0.05)
+
+        for theme_key in (LIGHT, DARK, BLUE):
+            pal = PALETTES[theme_key]
+            bg = QColor(pal.editor_bg)
+            sc = stats_colors(pal)
+            # Sem alpha ultra-baixo nos ticks e rótulos da régua
+            self.assertEqual(sc.gauge_tick_minor.alpha(), 255, theme_key)
+            self.assertEqual(sc.gauge_tick_major.alpha(), 255, theme_key)
+            self.assertEqual(sc.gauge_label.alpha(), 255, theme_key)
+            # Contraste mínimo real contra o fundo do tema
+            self.assertGreaterEqual(_contrast(sc.gauge_tick_minor, bg), 2.5, theme_key)
+            self.assertGreaterEqual(_contrast(sc.gauge_tick_major, bg), 4.5, theme_key)
+            self.assertGreaterEqual(_contrast(sc.gauge_label, bg), 4.5, theme_key)
+
+    def test_subject_bars_percentages_sum_to_100_and_forecast_axis_respects_locale(self) -> None:
+        from mdnotes import i18n
+        from mdnotes.activity_tracker import ActivitySegment
+        from mdnotes.study_stats import build_study_dashboard, build_subject_breakdown
+        from mdnotes.study_stats_panel import StudyStatsPanel
+
+        # 1) Soma exata 100% em Time by Subject (evitando 79% + 20% = 99% e 33+33+33=99)
+        segs_two = [
+            ActivitySegment("2026-12-30", "2026-12-30T10:00:00-04:00", "2026-12-30T10:23:00-04:00", 1380, "Flashcards"),
+            ActivitySegment("2026-12-30", "2026-12-30T11:00:00-04:00", "2026-12-30T11:06:00-04:00", 360, "General"),
+            ActivitySegment("2026-12-30", "2026-12-30T12:00:00-04:00", "2026-12-30T12:00:15-04:00", 15, "Tiny"),
+        ]
+        breakdown = build_subject_breakdown([], activity_entries=segs_two, end_date=date(2026, 12, 30))
+        self.assertEqual(len(breakdown), 2)
+        self.assertAlmostEqual(sum(item.percent for item in breakdown), 100.0, places=1)
+
+        bars = SubjectBarsWidget()
+        bars.set_data(breakdown)
+        self.assertEqual(sum(bars.displayed_percents()), 100)
+
+        bars.set_data(
+            [
+                SubjectStat("A", False, 600, 10, 0, 33.3),
+                SubjectStat("B", False, 600, 10, 0, 33.3),
+                SubjectStat("C", False, 600, 10, 0, 33.3),
+            ]
+        )
+        self.assertEqual(sum(bars.displayed_percents()), 100)
+        bars.close()
+        bars.deleteLater()
+
+        # 2) Forecast X-axis respeita locale (en: Dec/Jan, pt_BR: DD/MM)
+        prev_lang = i18n.get_language()
+        panel = StudyStatsPanel()
+        try:
+            today = date(2026, 12, 30)
+            days_14 = [
+                ForecastDay(today + timedelta(days=i), i, 2 if i in (0, 2, 13) else 0, 0, ())
+                for i in range(14)
+            ]
+            panel.forecast_widget.set_data(days_14)
+            panel.forecast_widget.resize(480, 186)
+
+            i18n.set_language(i18n.LANG_EN)
+            panel.retranslate_ui()
+            en_labels = panel.forecast_widget.axis_labels_rendered()
+            self.assertEqual(en_labels[0], "Today")
+            self.assertTrue(any("Jan" in lbl or "Dec" in lbl for lbl in en_labels[1:]), en_labels)
+            self.assertFalse(any("/" in lbl for lbl in en_labels[1:]), en_labels)
+
+            i18n.set_language(i18n.LANG_PT_BR)
+            panel.retranslate_ui()
+            pt_labels = panel.forecast_widget.axis_labels_rendered()
+            self.assertEqual(pt_labels[0], "Hoje")
+            self.assertTrue(any("/" in lbl for lbl in pt_labels[1:]), pt_labels)
+
+            # 3) Consistência estrita entre pílula W (quarta) e célula de quarta no heatmap All
+            dash = build_study_dashboard(
+                [],
+                [],
+                [],
+                [],
+                activity_entries=segs_two,
+                today=date(2026, 12, 30),
+            )
+            assert dash.weekly is not None
+            wed_pill = dash.weekly.days[2]  # 2026-12-30 (Wed)
+            wed_hm = dash.heatmap.days[-1]
+            self.assertEqual(wed_pill.date, date(2026, 12, 30))
+            self.assertEqual(wed_hm.day, date(2026, 12, 30))
+            self.assertTrue(wed_pill.active)
+            self.assertGreater(wed_hm.level_combined, 0)
+            self.assertEqual(dash.weekly.active_days, 1)
+
+            # E o botão CTA em pílula tem ícone sólido não-nulo e altura fixa 36px
+            self.assertEqual(panel.review_cta_btn.height(), 36)
+            self.assertFalse(panel.review_cta_btn.icon().isNull())
+        finally:
+            i18n.set_language(prev_lang)
+            panel.close()
+            panel.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
