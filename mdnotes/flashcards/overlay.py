@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QMimeData, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QMouseEvent,
     QPainter,
     QPainterPath,
+    QPen,
     QPixmap,
     QTextCursor,
 )
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -206,6 +208,47 @@ class _AdaptiveStackedWidget(QStackedWidget):
         return self.sizeHint().height()
 
 
+class _DeckChipComboBox(QComboBox):
+    """QComboBox estilo chip que abraça o texto atual com padding simétrico e desenha seta ▾ sutil."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._chevron_color = QColor("#3B5268")
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(1)
+        self.setFixedHeight(26)
+        self.currentIndexChanged.connect(lambda _idx: self.sync_chip_width())
+
+    def set_chevron_color(self, color_hex: str) -> None:
+        self._chevron_color = QColor(color_hex)
+        self.update()
+
+    def sync_chip_width(self) -> None:
+        text = self.currentText()
+        fm = self.fontMetrics()
+        text_w = fm.horizontalAdvance(text) if text else 48
+        # 11px padding esquerdo + texto + 8px respiro + 16px área da seta ▾ + 6px margem direita
+        target = max(72, min(230, text_w + 41))
+        self.setFixedWidth(target)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pen = QPen(self._chevron_color, 1.35)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        cx = float(self.width()) - 13.0
+        cy = float(self.height()) * 0.5 + 0.5
+        path = QPainterPath()
+        path.moveTo(QPointF(cx - 3.2, cy - 1.6))
+        path.lineTo(QPointF(cx, cy + 1.8))
+        path.lineTo(QPointF(cx + 3.2, cy - 1.6))
+        painter.drawPath(path)
+        painter.end()
+
+
 class FlashcardModalOverlay(QWidget):
     """Overlay modal in-window reutilizável (editor de card, prompt de texto, confirmação e aviso)."""
 
@@ -269,14 +312,6 @@ class FlashcardModalOverlay(QWidget):
     # ------------------------------------------------------------------ #
 
     def _build_ui(self) -> None:
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 24, 24, 24)
-        outer.addStretch(1)
-
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addStretch(1)
-
         self.panel = QFrame(self)
         self.panel.setObjectName("FlashcardsModalPanel")
         self.panel.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
@@ -286,21 +321,23 @@ class FlashcardModalOverlay(QWidget):
         panel_layout.setContentsMargins(20, 18, 20, 18)
         panel_layout.setSpacing(14)
 
-        # Cabeçalho comum (título + chip de baralho no editor + seletor Edit|Preview central + fechar)
-        hdr = QHBoxLayout()
+        # Cabeçalho em QGridLayout: esquerda (título + chip), centro absoluto (Edit|Preview), direita (fechar)
+        hdr = QGridLayout()
         hdr.setContentsMargins(0, 0, 0, 0)
-        hdr.setSpacing(10)
+        hdr.setHorizontalSpacing(0)
+        hdr.setVerticalSpacing(0)
+
+        left_lay = QHBoxLayout()
+        left_lay.setContentsMargins(0, 0, 0, 0)
+        left_lay.setSpacing(10)
 
         self.title_label = QLabel("", self.panel)
         self.title_label.setObjectName("FlashcardsModalTitle")
         self.title_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
-        self.deck_combo = QComboBox(self.panel)
+        self.deck_combo = _DeckChipComboBox(self.panel)
         self.deck_combo.setObjectName("FlashcardsDeckChipCombo")
         self.deck_combo.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.deck_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.deck_combo.setMinimumContentsLength(6)
-        self.deck_combo.setMaximumWidth(280)
         self.deck_combo.setToolTip(i18n.tr("flashcards.card.deck_label"))
         self.deck_combo.installEventFilter(self)
         self.deck_combo.hide()
@@ -314,8 +351,16 @@ class FlashcardModalOverlay(QWidget):
         self.quick_new_deck_btn.clicked.connect(lambda: self._toggle_quick_deck_row())
         self.quick_new_deck_btn.hide()
 
+        left_lay.addWidget(self.title_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        left_lay.addWidget(self.deck_combo, 0, Qt.AlignmentFlag.AlignVCenter)
+        left_lay.addWidget(self.quick_new_deck_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        left_lay.addStretch(1)
+
         self.card_mode_toggle_frame = QFrame(self.panel)
         self.card_mode_toggle_frame.setObjectName("FlashcardsModeToggle")
+        self.card_mode_toggle_frame.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
         toggle_lay = QHBoxLayout(self.card_mode_toggle_frame)
         toggle_lay.setContentsMargins(3, 3, 3, 3)
         toggle_lay.setSpacing(2)
@@ -353,13 +398,13 @@ class FlashcardModalOverlay(QWidget):
         self.close_btn.setToolTip(i18n.tr("flashcards.card.close_tooltip"))
         self.close_btn.clicked.connect(self.dismiss)
 
-        hdr.addWidget(self.title_label, 0, Qt.AlignmentFlag.AlignVCenter)
-        hdr.addWidget(self.deck_combo, 0, Qt.AlignmentFlag.AlignVCenter)
-        hdr.addWidget(self.quick_new_deck_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        hdr.addStretch(1)
-        hdr.addWidget(self.card_mode_toggle_frame, 0, Qt.AlignmentFlag.AlignVCenter)
-        hdr.addStretch(1)
-        hdr.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addLayout(left_lay, 0, 0, Qt.AlignmentFlag.AlignVCenter)
+        hdr.addWidget(self.card_mode_toggle_frame, 0, 0, Qt.AlignmentFlag.AlignCenter)
+        hdr.addWidget(
+            self.close_btn, 0, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.card_mode_toggle_frame.raise_()
+        self.close_btn.raise_()
         panel_layout.addLayout(hdr)
 
         self.card_header_divider = QFrame(self.panel)
@@ -397,11 +442,6 @@ class FlashcardModalOverlay(QWidget):
             self.free_review_start_btn,
         ):
             ctrl.installEventFilter(self)
-
-        row.addWidget(self.panel)
-        row.addStretch(1)
-        outer.addLayout(row)
-        outer.addStretch(1)
 
     def _build_image_preview_bar(
         self, parent: QWidget, side: str
@@ -538,6 +578,7 @@ class FlashcardModalOverlay(QWidget):
 
         self.front_edit = _ImagePastePlainTextEdit(front_col)
         self.front_edit.setObjectName("FlashcardsOpenFrontEdit")
+        self.front_edit.viewport().setAutoFillBackground(False)
         self.front_edit.setFont(_create_modal_serif_font(18))
         self.front_edit.setPlaceholderText(i18n.tr("flashcards.card.front_placeholder"))
         self.front_edit.setMinimumHeight(140)
@@ -617,6 +658,7 @@ class FlashcardModalOverlay(QWidget):
 
         self.back_edit = _ImagePastePlainTextEdit(back_col)
         self.back_edit.setObjectName("FlashcardsOpenBackEdit")
+        self.back_edit.viewport().setAutoFillBackground(False)
         self.back_edit.setPlaceholderText(i18n.tr("flashcards.card.back_placeholder"))
         self.back_edit.setMinimumHeight(140)
         self.back_edit.setSizePolicy(
@@ -789,7 +831,7 @@ class FlashcardModalOverlay(QWidget):
         self.card_cancel_btn.clicked.connect(self.dismiss)
 
         self.card_save_btn = QPushButton(i18n.tr("flashcards.card.save"), page)
-        self.card_save_btn.setObjectName("FlashcardsPrimaryPillBtn")
+        self.card_save_btn.setObjectName("FlashcardsModalSaveBtn")
         self.card_save_btn.setFixedHeight(36)
         self.card_save_btn.setMinimumWidth(112)
         self.card_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1328,15 +1370,19 @@ class FlashcardModalOverlay(QWidget):
 
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
+        is_blue = p.name == BLUE
+        is_dark = is_dark_theme(p)
+        chip_fg = "#B8D8F8" if is_blue else ("#B4CCE4" if is_dark else "#3B5268")
+        self.deck_combo.set_chevron_color(chip_fg)
         self.close_btn.setIcon(icons.icon("close", p.muted))
         self.front_add_image_btn.setIcon(icons.icon("image_plus", p.muted))
         self.back_add_image_btn.setIcon(icons.icon("image_plus", p.muted))
         self.front_remove_image_btn.setIcon(icons.icon("trash", p.muted))
         self.back_remove_image_btn.setIcon(icons.icon("trash", p.muted))
         self.stats_train_difficult_btn.setIcon(
-            icons.icon("play", p.text_strong if p.name == BLUE else p.input_bg)
+            icons.icon("play", p.text_strong if is_blue else p.input_bg)
         )
-        self.stats_mastery_bar.set_dark(is_dark_theme(p))
+        self.stats_mastery_bar.set_dark(is_dark)
         if self._preview_mode:
             self._refresh_card_preview()
         if (
@@ -1444,6 +1490,7 @@ class FlashcardModalOverlay(QWidget):
                 self.deck_combo.setItemText(
                     idx, i18n.tr("flashcards.card.in_deck", deck=dname)
                 )
+        self.deck_combo.sync_chip_width()
 
         self.text_cancel_btn.setText(i18n.tr("dialog.cancel"))
         self.confirm_cancel_btn.setText(i18n.tr("dialog.cancel"))
@@ -1475,7 +1522,9 @@ class FlashcardModalOverlay(QWidget):
             st.polish(self.title_label)
 
         self.deck_combo.setVisible(is_card_page)
-        if not is_card_page:
+        if is_card_page:
+            self.deck_combo.sync_chip_width()
+        else:
             self.quick_new_deck_btn.hide()
         self.card_mode_toggle_frame.setVisible(is_card_page)
         self.card_header_divider.setVisible(is_card_page)
@@ -1507,9 +1556,28 @@ class FlashcardModalOverlay(QWidget):
         self.raise_()
         focus_widget.setFocus()
 
+    def _position_panel(self) -> None:
+        """Centraliza o painel horizontal e verticalmente na janela host visível."""
+        pw = self.panel.width()
+        ph = self.panel.height()
+        x = max(0, (self.width() - pw) // 2)
+        y = max(0, (self.height() - ph) // 2)
+        self.panel.move(x, y)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.is_open:
+            self._position_panel()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._position_panel()
+
     def _update_panel_dimensions(self, page_index: int) -> None:
+        self.setGeometry(self._host.rect())
         avail_w = max(320, self._host.width() - 48)
         avail_h = max(360, self._host.height() - 48)
+        max_h: int | None = None
         if page_index == self._PAGE_CARD:
             responsive_w = int(self._host.width() * 0.86)
             target_w = min(1120, max(560, min(avail_w, responsive_w)))
@@ -1556,13 +1624,22 @@ class FlashcardModalOverlay(QWidget):
             self.pages.layout().invalidate()
         if self.panel.layout() is not None:
             self.panel.layout().invalidate()
+            self.panel.layout().activate()
         self.pages.updateGeometry()
         self.panel.updateGeometry()
-        if page_index != self._PAGE_CARD:
+        if page_index == self._PAGE_CARD:
+            self.panel.resize(target_w, target_h)
+        else:
             self.panel.adjustSize()
-        if self.layout() is not None:
-            self.layout().invalidate()
-            self.layout().activate()
+            hint_h = self.panel.sizeHint().height()
+            if max_h is not None:
+                hint_h = min(max_h, hint_h)
+            else:
+                hint_h = min(avail_h, hint_h)
+            self.panel.resize(target_w, max(1, hint_h))
+        if self.panel.layout() is not None:
+            self.panel.layout().activate()
+        self._position_panel()
 
     def _finish_close(self, *, cancelled: bool) -> None:
         cancel_cb = self._cancel_cb if cancelled else None
@@ -1925,6 +2002,7 @@ class FlashcardModalOverlay(QWidget):
             )
             existing_idx = self.deck_combo.count() - 1
         self.deck_combo.setCurrentIndex(existing_idx)
+        self.deck_combo.sync_chip_width()
         self.quick_deck_input.clear()
         self.quick_deck_row.hide()
         self.card_error_label.hide()

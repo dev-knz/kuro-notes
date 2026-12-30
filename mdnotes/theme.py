@@ -1733,6 +1733,23 @@ QPushButton#FlashcardsPrimaryPillBtn:disabled {{
     background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#eae8e1')};
     color: {p.muted};
 }}
+QPushButton#FlashcardsModalSaveBtn {{
+    background-color: {fc_primary_bg};
+    color: {fc_primary_fg};
+    border: none;
+    border-radius: 18px;
+    padding: 0px 22px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QPushButton#FlashcardsModalSaveBtn:hover {{
+    background-color: {fc_primary_hover};
+    color: {fc_primary_fg};
+}}
+QPushButton#FlashcardsModalSaveBtn:disabled {{
+    background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#eae8e1')};
+    color: {p.muted};
+}}
 QLabel#FlashcardsPillText {{
     color: {fc_primary_fg};
     font-size: 13px;
@@ -2189,37 +2206,39 @@ QPlainTextEdit#FlashcardsEditorField:focus {{
     border-color: {fc_focus_ring};
 }}
 QPlainTextEdit#FlashcardsOpenFrontEdit {{
-    background: transparent;
+    background: {fc_paper_bg};
     color: {p.text_strong};
     border: 1px solid transparent;
     border-radius: 6px;
-    padding: 4px 4px 12px 2px;
+    padding: 4px 6px 12px 4px;
     font-family: {SERIF_FONT};
     font-size: 18px;
     font-weight: 400;
 }}
 QPlainTextEdit#FlashcardsOpenFrontEdit:focus {{
-    border: 1px solid {fc_focus_ring};
+    background: {fc_paper_bg};
+    border: 1px solid {'rgba(137, 187, 232, 0.24)' if is_blue else ('rgba(127, 165, 204, 0.22)' if is_dark else 'rgba(44, 62, 82, 0.16)')};
 }}
 QPlainTextEdit#FlashcardsOpenBackEdit {{
-    background: transparent;
+    background: {fc_paper_bg};
     color: {p.text};
     border: 1px solid transparent;
     border-radius: 6px;
-    padding: 4px 4px 16px 2px;
+    padding: 4px 6px 16px 4px;
     font-family: {UI_FONT};
     font-size: 14.5px;
     font-weight: 400;
 }}
 QPlainTextEdit#FlashcardsOpenBackEdit:focus {{
-    border: 1px solid {fc_focus_ring};
+    background: {fc_paper_bg};
+    border: 1px solid {'rgba(137, 187, 232, 0.24)' if is_blue else ('rgba(127, 165, 204, 0.22)' if is_dark else 'rgba(44, 62, 82, 0.16)')};
 }}
 QComboBox#FlashcardsDeckChipCombo {{
     background: {fc_chip_bg};
     color: {fc_chip_fg};
-    border: none;
-    border-radius: 11px;
-    padding: 3px 22px 3px 11px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    padding: 2px 24px 2px 11px;
     font-size: 12px;
     font-weight: 500;
     min-height: 22px;
@@ -2234,9 +2253,14 @@ QComboBox#FlashcardsDeckChipCombo:focus {{
 QComboBox#FlashcardsDeckChipCombo::drop-down {{
     subcontrol-origin: padding;
     subcontrol-position: center right;
-    width: 18px;
+    width: 20px;
     border: none;
     background: transparent;
+}}
+QComboBox#FlashcardsDeckChipCombo::down-arrow {{
+    image: none;
+    width: 0px;
+    height: 0px;
 }}
 QComboBox#FlashcardsDeckChipCombo QAbstractItemView {{
     background: {fc_paper_bg};

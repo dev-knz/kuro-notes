@@ -2453,7 +2453,7 @@ class UnifiedStudySessionTests(unittest.TestCase):
         self.widget.rate_current_card(Rating.GOOD, now=self.now)
         self.assertIsNone(self.widget.current_card)
         self.assertEqual(finished_events, [0])
-        self.assertIn("difíceis", self.widget.done_label.text())
+        self.assertIn("hard cards", self.widget.done_label.text())
 
 
 class StudyStatisticsTests(unittest.TestCase):
@@ -3150,7 +3150,7 @@ class EditorialStudyAndModalTests(unittest.TestCase):
             for pt_leak in ("editar", "baralho", "frente", "verso", "imagem", "inverter", "cancelar", "salvar"):
                 self.assertNotIn(pt_leak, visible_en_texts)
 
-            # 2) Dimensões responsivas em 1280x720 e 1440x900 sem clipping
+            # 2) Dimensões responsivas e centralização exata em 1280x720 e 1440x900 sem clipping
             for w_px, h_px in ((1280, 720), (1440, 900)):
                 self.host.resize(w_px, h_px)
                 self._app.processEvents()
@@ -3160,13 +3160,26 @@ class EditorialStudyAndModalTests(unittest.TestCase):
                 self.assertLessEqual(pw, 1140)
                 self.assertGreaterEqual(ph, int(h_px * 0.70))
                 self.assertLessEqual(ph, h_px - 40)
+                # Centralização horizontal e vertical do modal na janela host
+                host_center = self.host.rect().center()
+                panel_center = ov.panel.geometry().center()
+                self.assertLessEqual(abs(panel_center.x() - host_center.x()), 2)
+                self.assertLessEqual(abs(panel_center.y() - host_center.y()), 2)
+                # Seletor Edit | Preview centralizado no mesmo eixo X do divisor central (⇄)
+                toggle_cx = ov.card_mode_toggle_frame.mapTo(
+                    ov.panel, ov.card_mode_toggle_frame.rect().center()
+                ).x()
+                swap_cx = ov.swap_sides_btn.mapTo(
+                    ov.panel, ov.swap_sides_btn.rect().center()
+                ).x()
+                self.assertLessEqual(abs(toggle_cx - swap_cx), 2)
                 # Colunas esquerda e direita lado a lado (2 colunas)
                 self.assertLess(
                     ov.front_edit.mapTo(ov.panel, ov.front_edit.rect().topLeft()).x(),
                     ov.back_edit.mapTo(ov.panel, ov.back_edit.rect().topLeft()).x(),
                 )
 
-            # 3) Botão ⇄ inverte frente e verso e chip troca baralho
+            # 3) Botão ⇄ inverte frente e verso e chip troca baralho abraçando texto curto
             ov.swap_sides_btn.click()
             self.assertEqual(ov.front_edit.toPlainText(), "Autonomia didático-científica.")
             self.assertEqual(ov.back_edit.toPlainText(), "Quais são as autonomias?")
@@ -3175,7 +3188,9 @@ class EditorialStudyAndModalTests(unittest.TestCase):
             d2_idx = ov.deck_combo.findData(d2.id)
             self.assertGreaterEqual(d2_idx, 0)
             ov.deck_combo.setCurrentIndex(d2_idx)
+            self._app.processEvents()
             self.assertEqual(ov.deck_combo.currentText(), "in Redes")
+            self.assertLess(ov.deck_combo.width(), 140)
 
             # 4) Edit | Preview via Ctrl+P preserva altura estável
             h_before = ov.panel.height()
