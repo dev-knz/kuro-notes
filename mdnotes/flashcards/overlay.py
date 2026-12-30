@@ -1750,6 +1750,7 @@ class FlashcardModalOverlay(QWidget):
         selected_deck_id: int | None = None,
         initial_front: str = "",
         initial_back: str = "",
+        initial_tags: str = "",
         initial_front_image: str | Path | QImage | None = None,
         initial_back_image: str | Path | QImage | None = None,
         source_path: str = "",
@@ -1784,15 +1785,25 @@ class FlashcardModalOverlay(QWidget):
         self.quick_deck_input.setText(suggested_new_deck_name if not decks else "")
         self.quick_deck_row.setVisible(can_create_deck and not decks)
 
+        self.swap_sides_btn.setText(f"⇄ {i18n.tr('flashcards.card.swap')}")
+        self.swap_sides_btn.setToolTip(i18n.tr("flashcards.card.swap_tooltip"))
         self.front_edit.setPlainText(initial_front)
         self.back_edit.setPlainText(initial_back)
-        self.tags_edit.setText("")
+        self.tags_edit.setText(initial_tags.strip())
         self.set_side_image("front", initial_front_image)
         self.set_side_image("back", initial_back_image)
 
         if self._source_path_pending:
-            label_suffix = f" ({source_label})" if source_label else ""
-            self.link_source_checkbox.setText(f"Vincular à nota de origem{label_suffix}")
+            note_stem = Path(self._source_path_pending).stem
+            if self._source_path_pending.lower().endswith(".md"):
+                ref = (
+                    f"{source_label} · [[{note_stem}]]"
+                    if source_label and source_label != note_stem
+                    else f"[[{note_stem}]]"
+                )
+            else:
+                ref = source_label or note_stem
+            self.link_source_checkbox.setText(f"Vincular à nota de origem ({ref})")
             self.link_source_checkbox.setToolTip(self._source_path_pending)
             self.link_source_checkbox.setChecked(True)
             self.link_source_checkbox.show()

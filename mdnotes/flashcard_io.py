@@ -751,3 +751,41 @@ def export_delimited(
             tmp_path.unlink(missing_ok=True)
 
     return count
+
+
+def split_selection_to_flashcard(text: str) -> tuple[str, str]:
+    """Divide uma seleção Markdown em `(front, back)` de forma intuitiva.
+
+    Regras:
+    1. Se houver separador explícito `::`, divide no primeiro `::` em `(front, back)`.
+    2. Se for multilinha e a primeira linha não vazia parecer título (`# ...`) ou
+       pergunta (terminando em `?`), usa-a como `front` e o restante como `back`.
+    3. Se for um trecho único terminando em `?`, preenche `front` e deixa `back` vazio.
+    4. Caso contrário, preenche `back` e deixa `front` vazio (para digitar a pergunta).
+    """
+    cleaned = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not cleaned:
+        return "", ""
+
+    if "::" in cleaned:
+        left, right = cleaned.split("::", 1)
+        left_clean = re.sub(r"^#+\s*", "", left.strip())
+        right_clean = right.strip()
+        if left_clean or right_clean:
+            return left_clean, right_clean
+
+    lines = cleaned.split("\n")
+    non_empty_indices = [idx for idx, ln in enumerate(lines) if ln.strip()]
+    if len(non_empty_indices) >= 2:
+        first_idx = non_empty_indices[0]
+        first_line = lines[first_idx].strip()
+        rest = "\n".join(lines[first_idx + 1 :]).strip()
+        if first_line.startswith("#") or first_line.endswith("?"):
+            front = re.sub(r"^#+\s*", "", first_line).strip()
+            return front, rest
+
+    if cleaned.endswith("?"):
+        return re.sub(r"^#+\s*", "", cleaned).strip(), ""
+
+    return "", cleaned
+

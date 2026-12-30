@@ -1104,6 +1104,13 @@ class MainWindow(QMainWindow):
             self.calendar_view.refresh_flashcard_reviews()
             return deck
 
+        from .flashcard_io import split_selection_to_flashcard
+        from .pomodoro_log import extract_subject
+
+        initial_front, initial_back = split_selection_to_flashcard(selected_text or "")
+        subj = extract_subject(source_path) if source_path else ""
+        suggested_tags = subj if subj and subj.casefold() not in ("geral", "general") else ""
+
         def _on_submit(
             deck_id: int,
             front: str,
@@ -1129,17 +1136,20 @@ class MainWindow(QMainWindow):
                 return str(exc)
             self.flashcards_view.refresh()
             self.calendar_view.refresh_flashcard_reviews()
+            if hasattr(self.calendar_view, "refresh_study_stats"):
+                self.calendar_view.refresh_study_stats()
             deck_title = card.deck_name or "baralho"
             self.statusBar().showMessage(
-                f"Flashcard adicionado a “{deck_title}”.", 3500
+                i18n.tr("flashcards.card.saved_toast", deck=deck_title), 3500
             )
             return None
 
         self._modal_overlay.open_quick_card_editor(
             decks,
             selected_deck_id=suggested_deck.id if suggested_deck is not None else None,
-            initial_front="",
-            initial_back=(selected_text or "").strip(),
+            initial_front=initial_front,
+            initial_back=initial_back,
+            initial_tags=suggested_tags,
             initial_back_image=selected_image,
             source_path=source_path,
             source_page=source_page,
@@ -2014,6 +2024,22 @@ class MainWindow(QMainWindow):
                         "calendário",
                     ),
                     icon_name="calendar",
+                ),
+                PaletteCommand(
+                    command_id="editor.create_flashcard",
+                    title=i18n.tr("palette.cmd.create_flashcard"),
+                    callback=self._on_create_flashcard_shortcut,
+                    keywords=(
+                        "flashcard",
+                        "card",
+                        "create",
+                        "criar",
+                        "selection",
+                        "selecao",
+                        "seleção",
+                        "anki",
+                    ),
+                    icon_name="plus",
                 ),
             ]
         )

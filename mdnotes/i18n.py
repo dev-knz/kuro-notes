@@ -673,6 +673,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flashcards.free_review.rate.good": "Next",
         "flashcards.free_review.rate.easy": "Mastered",
         "flashcards.ctx.free_review": "Free review (no SM-2 changes)",
+        "flashcards.card.swap": "Swap",
+        "flashcards.card.swap_tooltip": "Swap Front and Back",
+        "flashcards.card.saved_toast": 'Flashcard added to "{deck}".',
+        "palette.cmd.create_flashcard": "Create flashcard from selection (Ctrl+Shift+F)",
         # Graph view & connected knowledge
         "graph.title": "Graph",
         "graph.local_title": "Local Graph",
@@ -1450,6 +1454,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "flashcards.free_review.rate.good": "Próximo",
         "flashcards.free_review.rate.easy": "Dominei",
         "flashcards.ctx.free_review": "Revisão livre (sem alterar SM-2)",
+        "flashcards.card.swap": "Inverter",
+        "flashcards.card.swap_tooltip": "Inverter Frente e Verso",
+        "flashcards.card.saved_toast": 'Flashcard adicionado a "{deck}".',
+        "palette.cmd.create_flashcard": "Criar flashcard da seleção (Ctrl+Shift+F)",
         # Grafo e conhecimento conectado
         "graph.title": "Grafo",
         "graph.local_title": "Grafo Local",
