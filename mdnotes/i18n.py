@@ -580,6 +580,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "calendar.legend.daily_note": "Daily note",
         "calendar.legend.flashcards": "Flashcards",
         "calendar.tooltip.focus_time": "Focus: {duration}",
+        "daily_note.section.goals": "Daily goals",
+        "daily_note.section.subjects": "Subjects / Reviews",
+        "daily_note.section.notes": "Notes",
         # Flashcards
         "flashcards.title": "Flashcards",
         "flashcards.subtitle": "SM-2 spaced repetition · 100% offline",
@@ -1524,6 +1527,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "calendar.legend.daily_note": "Nota diária",
         "calendar.legend.flashcards": "Flashcards",
         "calendar.tooltip.focus_time": "Foco: {duration}",
+        "daily_note.section.goals": "Metas do dia",
+        "daily_note.section.subjects": "Matérias / Revisões",
+        "daily_note.section.notes": "Anotações",
         # Flashcards
         "flashcards.title": "Flashcards",
         "flashcards.subtitle": "Repetição espaçada SM-2 · 100% offline",

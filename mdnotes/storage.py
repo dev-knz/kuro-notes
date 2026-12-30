@@ -352,19 +352,26 @@ def format_daily_note_date(target_date: date | datetime | QDate | str) -> str:
     raise TypeError(f"Tipo de data não suportado: {type(target_date).__name__}")
 
 
-def daily_note_template(target_date: date | datetime | QDate | str) -> str:
+def daily_note_template(
+    target_date: date | datetime | QDate | str,
+    *,
+    language: str | None = None,
+) -> str:
     """Gera o conteúdo Markdown inicial de uma Daily Note para a data informada."""
     iso = format_daily_note_date(target_date)
+    goals = i18n.tr("daily_note.section.goals", language=language)
+    subjects = i18n.tr("daily_note.section.subjects", language=language)
+    notes = i18n.tr("daily_note.section.notes", language=language)
     return (
         f"# {iso}\n"
         "\n"
-        "## Metas do dia\n"
+        f"## {goals}\n"
         "- [ ] \n"
         "\n"
-        "## Matérias / Revisões\n"
+        f"## {subjects}\n"
         "- \n"
         "\n"
-        "## Anotações\n"
+        f"## {notes}\n"
     )
 
 
@@ -374,7 +381,12 @@ def daily_note_path(root_folder: Path, target_date: date | datetime | QDate | st
     return root_folder / DAILY_NOTES_DIR_NAME / f"{iso}{NOTE_SUFFIX}"
 
 
-def ensure_daily_note(root_folder: Path, target_date: date | datetime | QDate | str) -> Path:
+def ensure_daily_note(
+    root_folder: Path,
+    target_date: date | datetime | QDate | str,
+    *,
+    language: str | None = None,
+) -> Path:
     """Garante a existência da nota `Daily/YYYY-MM-DD.md`, criando a pasta e o template se necessário.
 
     Nunca sobrescreve uma nota diária já existente.
@@ -383,7 +395,7 @@ def ensure_daily_note(root_folder: Path, target_date: date | datetime | QDate | 
     if path.is_file():
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_note(path, daily_note_template(target_date))
+    write_note(path, daily_note_template(target_date, language=language))
     return path
 
 

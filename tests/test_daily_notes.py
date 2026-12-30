@@ -70,39 +70,72 @@ class DailyNoteStorageTests(unittest.TestCase):
             storage.format_daily_note_date(20260704)  # type: ignore[arg-type]
 
     def test_ensure_daily_note_creates_folder_and_expected_markdown_template(self) -> None:
-        daily_dir = self.root / storage.DAILY_NOTES_DIR_NAME
-        self.assertFalse(daily_dir.exists())
+        from mdnotes import i18n
 
-        note_path = storage.ensure_daily_note(self.root, date(2026, 4, 15))
+        prev_lang = i18n.get_language()
+        try:
+            daily_dir = self.root / storage.DAILY_NOTES_DIR_NAME
+            self.assertFalse(daily_dir.exists())
 
-        self.assertTrue(daily_dir.is_dir())
-        self.assertEqual(note_path.resolve(), (daily_dir / "2026-04-15.md").resolve())
-        self.assertTrue(note_path.is_file())
+            # 1) Idioma EN -> títulos em inglês e zero vazamento PT-BR
+            i18n.set_language(i18n.LANG_EN)
+            note_en = storage.ensure_daily_note(self.root, date(2026, 4, 15))
+            self.assertTrue(daily_dir.is_dir())
+            self.assertEqual(note_en.resolve(), (daily_dir / "2026-04-15.md").resolve())
+            self.assertTrue(note_en.is_file())
+            content_en = storage.read_note(note_en)
+            expected_en = (
+                "# 2026-04-15\n"
+                "\n"
+                "## Daily goals\n"
+                "- [ ] \n"
+                "\n"
+                "## Subjects / Reviews\n"
+                "- \n"
+                "\n"
+                "## Notes\n"
+            )
+            self.assertEqual(content_en, expected_en)
+            for pt_leak in ("Metas do dia", "Matérias / Revisões", "Anotações"):
+                self.assertNotIn(pt_leak, content_en)
 
-        expected = (
-            "# 2026-04-15\n"
-            "\n"
-            "## Metas do dia\n"
-            "- [ ] \n"
-            "\n"
-            "## Matérias / Revisões\n"
-            "- \n"
-            "\n"
-            "## Anotações\n"
-        )
-        self.assertEqual(storage.read_note(note_path), expected)
+            # 2) Idioma pt_BR -> preserva títulos em português
+            i18n.set_language(i18n.LANG_PT_BR)
+            note_pt = storage.ensure_daily_note(self.root, date(2026, 4, 16))
+            expected_pt = (
+                "# 2026-04-16\n"
+                "\n"
+                "## Metas do dia\n"
+                "- [ ] \n"
+                "\n"
+                "## Matérias / Revisões\n"
+                "- \n"
+                "\n"
+                "## Anotações\n"
+            )
+            self.assertEqual(storage.read_note(note_pt), expected_pt)
+        finally:
+            i18n.set_language(prev_lang)
 
     def test_ensure_daily_note_does_not_overwrite_existing_file(self) -> None:
-        daily_dir = self.root / storage.DAILY_NOTES_DIR_NAME
-        daily_dir.mkdir(parents=True)
-        existing = daily_dir / "2026-04-15.md"
-        custom_content = "# 2026-04-15\n\nConteúdo já escrito pelo usuário.\n"
-        existing.write_text(custom_content, encoding="utf-8")
+        from mdnotes import i18n
 
-        returned = storage.ensure_daily_note(self.root, "2026-04-15")
+        prev_lang = i18n.get_language()
+        try:
+            daily_dir = self.root / storage.DAILY_NOTES_DIR_NAME
+            daily_dir.mkdir(parents=True)
+            existing = daily_dir / "2026-04-15.md"
+            custom_content = "# 2026-04-15\n\nConteúdo já escrito pelo usuário.\n"
+            existing.write_text(custom_content, encoding="utf-8")
 
-        self.assertEqual(returned.resolve(), existing.resolve())
-        self.assertEqual(storage.read_note(returned), custom_content)
+            # Mesmo alternando idioma para EN ou pt_BR, o arquivo existente nunca é sobrescrito
+            for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
+                i18n.set_language(lang)
+                returned = storage.ensure_daily_note(self.root, "2026-04-15")
+                self.assertEqual(returned.resolve(), existing.resolve())
+                self.assertEqual(storage.read_note(returned), custom_content)
+        finally:
+            i18n.set_language(prev_lang)
 
     def test_list_daily_note_dates_ignores_invalid_names_and_non_markdown(self) -> None:
         self.assertEqual(storage.list_daily_note_dates(None), set())
