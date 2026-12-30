@@ -2655,6 +2655,285 @@ class StudyStatisticsTests(unittest.TestCase):
         self.assertEqual(keys, sorted(keys))
 
 
+class EditorialDeckListTests(unittest.TestCase):
+    """Testes do redesign minimalista e editorial da tela inicial de baralhos."""
+
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QApplication
+
+        from mdnotes.flashcards import FlashcardsWidget
+
+        self._app = QApplication.instance() or QApplication([])
+        self._tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self._tmp.name)
+        self.now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=timezone.utc)
+        self.widget = FlashcardsWidget(workspace=self.ws)
+        self.widget._study_now = self.now
+        self.store = self.widget.store
+
+    def tearDown(self) -> None:
+        self.widget.cleanup()
+        self.widget.close()
+        self.widget.deleteLater()
+        self._app.processEvents()
+        self._tmp.cleanup()
+
+    def test_editorial_deck_list_serif_header_container_and_i18n_parity(self) -> None:
+        from PySide6.QtGui import QFont
+
+        from mdnotes import i18n, theme
+        from mdnotes.stats_widgets import resolve_editorial_serif_family
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            self.widget.retranslate_ui()
+            self.widget.apply_theme(theme.palette(theme.LIGHT))
+
+            # Container editorial centralizado (~980–1040px)
+            self.assertGreaterEqual(self.widget._decks_container.maximumWidth(), 980)
+            self.assertLessEqual(self.widget._decks_container.maximumWidth(), 1040)
+
+            # Título "Flashcards" usa o helper serifado compartilhado (seguro em Windows offscreen)
+            title_font = self.widget.title_label.font()
+            self.assertEqual(title_font.family(), resolve_editorial_serif_family())
+            self.assertEqual(title_font.styleHint(), QFont.StyleHint.Serif)
+            self.assertFalse(title_font.italic())
+            self.assertEqual(title_font.weight(), QFont.Weight.Normal)
+            self.assertGreaterEqual(title_font.pixelSize(), 26)
+            self.assertLessEqual(title_font.pixelSize(), 30)
+
+            # Subtítulo dinâmico singular/plural em en e rodapé silencioso
+            d1 = self.store.create_deck("Redes", now=self.now)
+            self.store.create_card(d1.id, "Q1", "A1", now=self.now)
+            self.widget.refresh(now=self.now)
+            self.assertEqual(self.widget.subtitle_label.text(), "1 deck · 1 card · 1 due today")
+            self.assertEqual(
+                self.widget.footer_label.text(), "SM-2 spaced repetition · 100% offline"
+            )
+
+            d2 = self.store.create_deck("Lei 8112", now=self.now)
+            self.store.create_card(d2.id, "Q2", "A2", now=self.now)
+            self.widget.refresh(now=self.now)
+            self.assertEqual(self.widget.subtitle_label.text(), "2 decks · 2 cards · 2 due today")
+
+            # Paridade em pt_BR (singular/plural, cabeçalhos em caixa baixa, rodapé)
+            i18n.set_language(i18n.LANG_PT_BR)
+            self.widget.retranslate_ui()
+            self.widget.refresh(now=self.now)
+            self.assertEqual(self.widget.subtitle_label.text(), "2 baralhos · 2 cards · 2 para hoje")
+            self.assertEqual(
+                self.widget.footer_label.text(), "Repetição espaçada SM-2 · 100% offline"
+            )
+            self.assertEqual(
+                [
+                    self.widget.deck_table.horizontalHeaderItem(c).text()
+                    for c in range(6)
+                ],
+                ["baralho", "novos", "aprender", "revisar", "total", "ações"],
+            )
+        finally:
+            i18n.set_language(prev_lang)
+            self.widget.retranslate_ui()
+
+    def test_editorial_deck_microbar_empty_vs_mastered_states(self) -> None:
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtWidgets import QStyleOptionViewItem
+
+        from mdnotes import i18n, theme
+        from mdnotes.flashcards.browser import DECK_META_ROLE, DeckRowMeta
+        from mdnotes.stats_widgets import stats_colors
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            self.widget.retranslate_ui()
+            pal = theme.palette(theme.LIGHT)
+            self.widget.apply_theme(pal)
+            sc = stats_colors(pal)
+
+            # Baralho 0 ("A Vazio"): 0 cards -> trilha neutra vazia, nunca verde
+            self.store.create_deck("A Vazio", now=self.now)
+
+            # Baralho 1 ("B Novos"): 2 cards novos sem histórico -> trilha neutra vazia, nunca verde
+            d_new = self.store.create_deck("B Novos", now=self.now)
+            self.store.create_card(d_new.id, "Q1", "A1", now=self.now)
+            self.store.create_card(d_new.id, "Q2", "A2", now=self.now)
+
+            # Baralho 2 ("C Dominado"): 2 cards consolidados (>= 21 dias) -> barra verde-sálvia
+            d_master = self.store.create_deck("C Dominado", now=self.now)
+            for idx in range(2):
+                self.store.create_card(
+                    d_master.id,
+                    f"MQ{idx}",
+                    f"MA{idx}",
+                    schedule=ScheduleState(
+                        state=STATE_REVIEW,
+                        interval=30.0,
+                        repetitions=5,
+                        due_at=self.now + timedelta(days=30),
+                    ),
+                    now=self.now,
+                )
+
+            self.widget.refresh(now=self.now)
+            self._app.processEvents()
+
+            meta_empty = self.widget.deck_table.item(0, 0).data(DECK_META_ROLE)
+            meta_new = self.widget.deck_table.item(1, 0).data(DECK_META_ROLE)
+            meta_master = self.widget.deck_table.item(2, 0).data(DECK_META_ROLE)
+            self.assertIsInstance(meta_empty, DeckRowMeta)
+            self.assertIsInstance(meta_new, DeckRowMeta)
+            self.assertIsInstance(meta_master, DeckRowMeta)
+            self.assertEqual(meta_empty.subtitle, "0 cards")
+            self.assertEqual(meta_new.subtitle, "2 cards · 2 due now")
+            self.assertEqual(meta_master.subtitle, "2 cards · 100% mastered")
+
+            delegate = self.widget.deck_table.itemDelegate()
+            model = self.widget.deck_table.model()
+
+            def _has_color_in_bar(row: int, target: QColor) -> bool:
+                img = QImage(360, 64, QImage.Format.Format_ARGB32)
+                img.fill(QColor(pal.editor_bg))
+                painter = QPainter(img)
+                opt = QStyleOptionViewItem()
+                opt.rect = QRect(0, 0, 360, 64)
+                opt.widget = self.widget.deck_table
+                delegate.paint(painter, opt, model.index(row, 0))
+                painter.end()
+                for y in range(44, 58):
+                    for x in range(6, 155):
+                        c = img.pixelColor(x, y)
+                        if (
+                            abs(c.red() - target.red()) <= 18
+                            and abs(c.green() - target.green()) <= 18
+                            and abs(c.blue() - target.blue()) <= 18
+                        ):
+                            return True
+                return False
+
+            # Baralho vazio e baralho apenas com cards novos NÃO exibem verde mastered
+            self.assertFalse(_has_color_in_bar(0, sc.mastered_fill))
+            self.assertFalse(_has_color_in_bar(1, sc.mastered_fill))
+            # Baralho 100% dominado exibe a microbarra verde-sálvia
+            self.assertTrue(_has_color_in_bar(2, sc.mastered_fill))
+        finally:
+            i18n.set_language(prev_lang)
+            self.widget.retranslate_ui()
+
+    def test_editorial_overflow_menus_row_study_and_responsive_viewports(self) -> None:
+        from PySide6.QtWidgets import QApplication, QDialog, QPushButton, QToolButton
+
+        from mdnotes import i18n, theme
+
+        prev_lang = i18n.get_language()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            self.widget.retranslate_ui()
+            dark_pal = theme.palette(theme.DARK)
+            self.widget.setStyleSheet(theme.stylesheet(dark_pal))
+            self.widget.apply_theme(dark_pal)
+
+            # Baralho 0 ("Ativo"): 1 card due -> botão Study sólido (due="true")
+            d_due = self.store.create_deck("Ativo", now=self.now)
+            self.store.create_card(d_due.id, "Q1", "A1", now=self.now)
+
+            # Baralho 1 ("Zerado"): 1 card no futuro -> botão Study ghost (due="false"), clicável -> free review
+            d_zero = self.store.create_deck("Zerado", now=self.now)
+            self.store.create_card(
+                d_zero.id,
+                "Q2",
+                "A2",
+                schedule=ScheduleState(
+                    state=STATE_REVIEW,
+                    interval=10.0,
+                    repetitions=2,
+                    due_at=self.now + timedelta(days=10),
+                ),
+                now=self.now,
+            )
+            self.widget.refresh(now=self.now)
+
+            # 1) Menu "···" do cabeçalho agrupa exatamente as 5 ações esperadas
+            hdr_labels = [
+                act.text()
+                for act in self.widget.header_more_menu.actions()
+                if not act.isSeparator()
+            ]
+            self.assertEqual(
+                hdr_labels,
+                ["New deck", "Free review", "Import", "Export", "Statistics"],
+            )
+
+            # 2) Linha com due > 0 tem pílula sólida com ícone de play; linha zerada tem ghost clicável
+            cell0 = self.widget.deck_table.cellWidget(0, 5)
+            cell1 = self.widget.deck_table.cellWidget(1, 5)
+            assert cell0 is not None and cell1 is not None
+            btn0 = cell0.findChild(QPushButton, "FlashcardsStudyRowBtn")
+            btn1 = cell1.findChild(QPushButton, "FlashcardsStudyRowBtn")
+            more0 = cell0.findChild(QToolButton, "FlashcardsRowMoreBtn")
+            assert btn0 is not None and btn1 is not None and more0 is not None
+
+            self.assertEqual(btn0.property("due"), "true")
+            self.assertFalse(btn0.icon().isNull())
+            self.assertEqual(btn1.property("due"), "false")
+            self.assertTrue(btn1.isEnabled())
+            self.assertTrue(btn1.icon().isNull())
+
+            # Clicar no Study ghost de linha zerada inicia revisão livre
+            btn1.click()
+            self.assertTrue(self.widget.is_cram_study)
+            self.widget.show_decks()
+
+            # 3) Menu "···" da linha contém as 4 ações (Manage cards, Export, Rename, Delete)
+            row_menu = more0.menu()
+            assert row_menu is not None
+            row_actions = [act for act in row_menu.actions() if not act.isSeparator()]
+            self.assertEqual(
+                [act.text() for act in row_actions],
+                ["Manage cards", "Export", "Rename", "Delete"],
+            )
+
+            # Ação Delete abre confirmação via overlay interno, sem QDialog
+            row_actions[3].trigger()
+            self._app.processEvents()
+            self.assertTrue(self.widget.overlay.is_open)
+            self.assertEqual(
+                [w for w in QApplication.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible()],
+                [],
+            )
+            self.widget.overlay.dismiss()
+
+            # 4) Sem clipping/quebra nos viewports 1280x720 e 1440x900 em en e pt_BR
+            for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
+                i18n.set_language(lang)
+                self.widget.retranslate_ui()
+                for w_px, h_px in ((1280, 720), (1440, 900)):
+                    self.widget.resize(w_px, h_px)
+                    self.widget.show()
+                    self._app.processEvents()
+                    self.assertLessEqual(self.widget._decks_container.width(), 1020)
+                    for btn in (
+                        self.widget.study_due_btn,
+                        self.widget.new_card_btn,
+                        self.widget.browse_cards_btn,
+                        self.widget.header_more_btn,
+                    ):
+                        self.assertGreaterEqual(
+                            btn.width(),
+                            btn.sizeHint().width() - 1,
+                            f"Clipped header button {btn.objectName()} at {w_px}x{h_px} ({lang})",
+                        )
+        finally:
+            i18n.set_language(prev_lang)
+            self.widget.retranslate_ui()
+
+
 if __name__ == "__main__":
     unittest.main()
+
 
