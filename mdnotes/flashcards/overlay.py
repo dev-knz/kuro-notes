@@ -10,10 +10,11 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetrics,
     QImage,
     QKeyEvent,
     QKeySequence,
@@ -41,6 +42,8 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
+    QStyle,
+    QStyleOptionComboBox,
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
@@ -225,11 +228,37 @@ class _DeckChipComboBox(QComboBox):
 
     def sync_chip_width(self) -> None:
         text = self.currentText()
-        fm = self.fontMetrics()
+        self.ensurePolished()
+        fm = QFontMetrics(self.font())
         text_w = fm.horizontalAdvance(text) if text else 48
-        # 11px padding esquerdo + texto + 8px respiro + 16px área da seta ▾ + 6px margem direita
-        target = max(72, min(230, text_w + 41))
-        self.setFixedWidth(target)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        probe_w = 260
+        opt.rect = QRect(0, 0, probe_w, max(26, self.height()))
+        st = self.style()
+        if st is not None:
+            edit_rect = st.subControlRect(
+                QStyle.ComplexControl.CC_ComboBox,
+                opt,
+                QStyle.SubControl.SC_ComboBoxEditField,
+                self,
+            )
+            overhead = max(42, probe_w - edit_rect.width()) if edit_rect.width() > 0 else 44
+        else:
+            overhead = 44
+        # +8px de folga para subpixel/antialiasing; limita a 260px com elipse em nomes muito longos
+        target = max(84, min(260, text_w + overhead + 8))
+        if self.width() != target:
+            self.setFixedWidth(target)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.sync_chip_width()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self.sync_chip_width()
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -315,6 +344,7 @@ class FlashcardModalOverlay(QWidget):
         self.panel = QFrame(self)
         self.panel.setObjectName("FlashcardsModalPanel")
         self.panel.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
+        self.panel.installEventFilter(self)
 
         panel_layout = QVBoxLayout(self.panel)
         self._panel_layout = panel_layout
@@ -1555,14 +1585,24 @@ class FlashcardModalOverlay(QWidget):
         self._update_panel_dimensions(page_index)
         self.raise_()
         focus_widget.setFocus()
+        QTimer.singleShot(0, self._recenter_if_open)
+
+    def _recenter_if_open(self) -> None:
+        if not self.is_open:
+            return
+        self._update_panel_dimensions(self.pages.currentIndex())
 
     def _position_panel(self) -> None:
-        """Centraliza o painel horizontal e verticalmente na janela host visível."""
+        """Centraliza o painel horizontal e verticalmente na largura/altura total visível do overlay."""
+        host_rect = self._host.rect()
+        if self.geometry() != host_rect:
+            self.setGeometry(host_rect)
         pw = self.panel.width()
         ph = self.panel.height()
         x = max(0, (self.width() - pw) // 2)
         y = max(0, (self.height() - ph) // 2)
-        self.panel.move(x, y)
+        if self.panel.x() != x or self.panel.y() != y:
+            self.panel.move(x, y)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -3022,6 +3062,8 @@ class FlashcardModalOverlay(QWidget):
             if self.is_open:
                 self._update_panel_dimensions(self.pages.currentIndex())
                 self.raise_()
+        elif obj is self.panel and event.type() == QEvent.Type.Resize and self.is_open:
+            self._position_panel()
         elif event.type() == QEvent.Type.FocusIn:
             if obj is self.front_edit:
                 self._last_edit_side = "front"

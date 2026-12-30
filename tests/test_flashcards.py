@@ -3160,11 +3160,11 @@ class EditorialStudyAndModalTests(unittest.TestCase):
                 self.assertLessEqual(pw, 1140)
                 self.assertGreaterEqual(ph, int(h_px * 0.70))
                 self.assertLessEqual(ph, h_px - 40)
-                # Centralização horizontal e vertical do modal na janela host
-                host_center = self.host.rect().center()
+                # Centralização horizontal e vertical do modal na largura/altura total do overlay
+                overlay_center = ov.rect().center()
                 panel_center = ov.panel.geometry().center()
-                self.assertLessEqual(abs(panel_center.x() - host_center.x()), 2)
-                self.assertLessEqual(abs(panel_center.y() - host_center.y()), 2)
+                self.assertLessEqual(abs(panel_center.x() - overlay_center.x()), 2)
+                self.assertLessEqual(abs(panel_center.y() - overlay_center.y()), 2)
                 # Seletor Edit | Preview centralizado no mesmo eixo X do divisor central (⇄)
                 toggle_cx = ov.card_mode_toggle_frame.mapTo(
                     ov.panel, ov.card_mode_toggle_frame.rect().center()
@@ -3179,18 +3179,31 @@ class EditorialStudyAndModalTests(unittest.TestCase):
                     ov.back_edit.mapTo(ov.panel, ov.back_edit.rect().topLeft()).x(),
                 )
 
-            # 3) Botão ⇄ inverte frente e verso e chip troca baralho abraçando texto curto
+            # 3) Botão ⇄ inverte frente e verso e chip troca baralho sem truncar o texto
             ov.swap_sides_btn.click()
             self.assertEqual(ov.front_edit.toPlainText(), "Autonomia didático-científica.")
             self.assertEqual(ov.back_edit.toPlainText(), "Quais são as autonomias?")
             ov.swap_sides_btn.click()
+
+            from PySide6.QtGui import QFontMetrics
+            from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
 
             d2_idx = ov.deck_combo.findData(d2.id)
             self.assertGreaterEqual(d2_idx, 0)
             ov.deck_combo.setCurrentIndex(d2_idx)
             self._app.processEvents()
             self.assertEqual(ov.deck_combo.currentText(), "in Redes")
-            self.assertLess(ov.deck_combo.width(), 140)
+            self.assertLess(ov.deck_combo.width(), 150)
+            opt = QStyleOptionComboBox()
+            ov.deck_combo.initStyleOption(opt)
+            edit_rect = ov.deck_combo.style().subControlRect(
+                QStyle.ComplexControl.CC_ComboBox,
+                opt,
+                QStyle.SubControl.SC_ComboBoxEditField,
+                ov.deck_combo,
+            )
+            text_w = QFontMetrics(ov.deck_combo.font()).horizontalAdvance("in Redes")
+            self.assertGreaterEqual(edit_rect.width(), text_w)
 
             # 4) Edit | Preview via Ctrl+P preserva altura estável
             h_before = ov.panel.height()

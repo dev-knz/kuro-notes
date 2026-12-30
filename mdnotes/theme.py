@@ -2238,7 +2238,7 @@ QComboBox#FlashcardsDeckChipCombo {{
     color: {fc_chip_fg};
     border: 1px solid transparent;
     border-radius: 13px;
-    padding: 2px 24px 2px 11px;
+    padding: 2px 6px 2px 12px;
     font-size: 12px;
     font-weight: 500;
     min-height: 22px;
@@ -2253,7 +2253,7 @@ QComboBox#FlashcardsDeckChipCombo:focus {{
 QComboBox#FlashcardsDeckChipCombo::drop-down {{
     subcontrol-origin: padding;
     subcontrol-position: center right;
-    width: 20px;
+    width: 22px;
     border: none;
     background: transparent;
 }}
