@@ -1776,6 +1776,15 @@ QLabel#FlashcardsDeckBadge {{
     font-size: 11px;
     font-weight: 600;
 }}
+QLabel#FlashcardsCramBadge {{
+    color: {'#E0B96A' if is_blue else ('#fbbf24' if is_dark else '#92400e')};
+    background: {'rgba(224, 185, 106, 0.14)' if is_blue else ('rgba(251, 191, 36, 0.14)' if is_dark else '#fef3c7')};
+    border: 1px solid {'rgba(224, 185, 106, 0.32)' if is_blue else ('rgba(251, 191, 36, 0.30)' if is_dark else '#fde68a')};
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+}}
 QLabel#FlashcardsCountNew {{
     color: {'#7CC2FA' if is_blue else ('#60a5fa' if is_dark else '#1d4ed8')};
     font-family: {MONO_FONT};

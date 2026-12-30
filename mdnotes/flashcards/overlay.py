@@ -202,6 +202,7 @@ class FlashcardModalOverlay(QWidget):
     _PAGE_EXPORT = 3
     _PAGE_IMPORT = 4
     _PAGE_STATS = 5
+    _PAGE_FREE_REVIEW = 6
 
     def __init__(
         self,
@@ -237,6 +238,7 @@ class FlashcardModalOverlay(QWidget):
         self._confirm_cb: Callable[[], None] | None = None
         self._export_submit_cb: Callable[[int | None], None] | None = None
         self._import_submit_cb: Callable[[int | None, str], str | None] | None = None
+        self._free_review_submit_cb: Callable[[int | None, str | None, bool], str | None] | None = None
         self._stats_train_cb: Callable[[list[Card]], None] | None = None
         self._cancel_cb: Callable[[], None] | None = None
 
@@ -321,6 +323,7 @@ class FlashcardModalOverlay(QWidget):
         self.pages.addWidget(self._build_export_page())
         self.pages.addWidget(self._build_import_page())
         self.pages.addWidget(self._build_stats_page())
+        self.pages.addWidget(self._build_free_review_page())
         panel_layout.addWidget(self.pages)
 
         for ctrl in (
@@ -337,6 +340,8 @@ class FlashcardModalOverlay(QWidget):
             self.import_ok_btn,
             self.stats_train_difficult_btn,
             self.stats_close_btn,
+            self.free_review_cancel_btn,
+            self.free_review_start_btn,
         ):
             ctrl.installEventFilter(self)
 
@@ -914,6 +919,72 @@ class FlashcardModalOverlay(QWidget):
         btn_row.addWidget(self.import_ok_btn)
         layout.addLayout(btn_row)
         self._import_delim_cb: Callable[[str | None, bool], None] | None = None
+        return page
+
+    def _build_free_review_page(self) -> QWidget:
+        page = QWidget(self.panel)
+        page.setObjectName("FlashcardsCardInner")
+        page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+
+        self.free_review_subtitle = QLabel(i18n.tr("flashcards.free_review.subtitle"), page)
+        self.free_review_subtitle.setObjectName("FlashcardsSubtitle")
+        self.free_review_subtitle.setWordWrap(True)
+        layout.addWidget(self.free_review_subtitle)
+
+        self._free_review_deck_lbl = QLabel(i18n.tr("flashcards.free_review.scope"), page)
+        self._free_review_deck_lbl.setObjectName("PanelTitle")
+        layout.addWidget(self._free_review_deck_lbl)
+
+        self.free_review_deck_combo = QComboBox(page)
+        self.free_review_deck_combo.installEventFilter(self)
+        self.free_review_deck_combo.currentIndexChanged.connect(self._update_free_review_count)
+        layout.addWidget(self.free_review_deck_combo)
+
+        self._free_review_tag_lbl = QLabel(i18n.tr("flashcards.free_review.by_tag"), page)
+        self._free_review_tag_lbl.setObjectName("PanelTitle")
+        layout.addWidget(self._free_review_tag_lbl)
+
+        self.free_review_tag_combo = QComboBox(page)
+        self.free_review_tag_combo.installEventFilter(self)
+        self.free_review_tag_combo.currentIndexChanged.connect(self._update_free_review_count)
+        layout.addWidget(self.free_review_tag_combo)
+
+        self.free_review_shuffle_check = QCheckBox(i18n.tr("flashcards.free_review.shuffle"), page)
+        self.free_review_shuffle_check.setChecked(True)
+        layout.addWidget(self.free_review_shuffle_check)
+
+        self.free_review_count_label = QLabel("", page)
+        self.free_review_count_label.setObjectName("FlashcardsSubtitle")
+        layout.addWidget(self.free_review_count_label)
+
+        self.free_review_error_label = QLabel("", page)
+        self.free_review_error_label.setObjectName("FlashcardsModalError")
+        self.free_review_error_label.setWordWrap(True)
+        self.free_review_error_label.hide()
+        layout.addWidget(self.free_review_error_label)
+
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(0, 6, 0, 0)
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+
+        self.free_review_cancel_btn = QPushButton(i18n.tr("flashcards.import.cancel"), page)
+        self.free_review_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.free_review_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.free_review_cancel_btn.clicked.connect(self.dismiss)
+
+        self.free_review_start_btn = QPushButton(i18n.tr("flashcards.free_review.start"), page)
+        self.free_review_start_btn.setObjectName("FlashcardsPrimaryBtn")
+        self.free_review_start_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.free_review_start_btn.clicked.connect(self.submit_free_review)
+
+        btn_row.addWidget(self.free_review_cancel_btn)
+        btn_row.addWidget(self.free_review_start_btn)
+        layout.addLayout(btn_row)
+        self._free_review_count_fn: Callable[[int | None, str | None], int] | None = None
         return page
 
     def _build_stats_page(self) -> QWidget:
@@ -2314,6 +2385,84 @@ class FlashcardModalOverlay(QWidget):
             if error:
                 self.import_error_label.setText(error)
                 self.import_error_label.show()
+                return False
+        self._finish_close(cancelled=False)
+        return True
+
+    def _update_free_review_count(self, _index: int = 0) -> None:
+        if self._free_review_count_fn is None:
+            return
+        deck_data = self.free_review_deck_combo.currentData()
+        deck_id = int(deck_data) if deck_data is not None else None
+        tag_data = self.free_review_tag_combo.currentData()
+        tag = str(tag_data) if tag_data else None
+        count = self._free_review_count_fn(deck_id, tag)
+        self.free_review_count_label.setText(i18n.tr("flashcards.free_review.count", count=count))
+        self.free_review_start_btn.setEnabled(count > 0)
+        self.free_review_error_label.hide()
+
+    def open_free_review_prompt(
+        self,
+        decks: list[Deck],
+        tags: list[str],
+        *,
+        count_fn: Callable[[int | None, str | None], int],
+        on_submit: Callable[[int | None, str | None, bool], str | None],
+        selected_deck_id: int | None = None,
+        on_cancel: Callable[[], None] | None = None,
+    ) -> None:
+        self._clear_callbacks()
+        self._free_review_submit_cb = on_submit
+        self._free_review_count_fn = count_fn
+        self._cancel_cb = on_cancel
+
+        self.free_review_subtitle.setText(i18n.tr("flashcards.free_review.subtitle"))
+        self._free_review_deck_lbl.setText(i18n.tr("flashcards.free_review.scope"))
+        self._free_review_tag_lbl.setText(i18n.tr("flashcards.free_review.by_tag"))
+        self.free_review_shuffle_check.setText(i18n.tr("flashcards.free_review.shuffle"))
+        self.free_review_cancel_btn.setText(i18n.tr("flashcards.import.cancel"))
+        self.free_review_start_btn.setText(i18n.tr("flashcards.free_review.start"))
+
+        self.free_review_deck_combo.blockSignals(True)
+        self.free_review_deck_combo.clear()
+        self.free_review_deck_combo.addItem(i18n.tr("flashcards.free_review.all_decks"), None)
+        sel_idx = 0
+        for idx, deck in enumerate(decks, start=1):
+            self.free_review_deck_combo.addItem(f"{deck.name} ({deck.total_count})", deck.id)
+            if selected_deck_id is not None and deck.id == selected_deck_id:
+                sel_idx = idx
+        self.free_review_deck_combo.setCurrentIndex(sel_idx)
+        self.free_review_deck_combo.blockSignals(False)
+
+        self.free_review_tag_combo.blockSignals(True)
+        self.free_review_tag_combo.clear()
+        self.free_review_tag_combo.addItem(i18n.tr("flashcards.free_review.all_tags"), None)
+        for tag in tags:
+            self.free_review_tag_combo.addItem(f"#{tag}", tag)
+        self.free_review_tag_combo.setCurrentIndex(0)
+        self.free_review_tag_combo.blockSignals(False)
+
+        self.free_review_shuffle_check.setChecked(True)
+        self.free_review_error_label.hide()
+        self._update_free_review_count()
+
+        self._open_page(
+            self._PAGE_FREE_REVIEW,
+            i18n.tr("flashcards.free_review.title"),
+            self.free_review_deck_combo,
+        )
+
+    def submit_free_review(self) -> bool:
+        deck_data = self.free_review_deck_combo.currentData()
+        deck_id = int(deck_data) if deck_data is not None else None
+        tag_data = self.free_review_tag_combo.currentData()
+        tag = str(tag_data) if tag_data else None
+        shuffle = self.free_review_shuffle_check.isChecked()
+        if self._free_review_submit_cb is not None:
+            error = self._free_review_submit_cb(deck_id, tag, shuffle)
+            if error:
+                self.free_review_error_label.setText(error)
+                self.free_review_error_label.show()
                 return False
         self._finish_close(cancelled=False)
         return True

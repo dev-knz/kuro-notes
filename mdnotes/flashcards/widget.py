@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QKeyEvent, QPixmap
+from PySide6.QtCore import QEvent, QPoint, QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -154,6 +155,10 @@ class FlashcardsWidget(QWidget):
         self._active_deck_id: int | None = None
         self._is_unified_study: bool = False
         self._is_difficult_study: bool = False
+        self._is_cram_study: bool = False
+        self._cram_scope_label: str = ""
+        self._cram_total: int = 0
+        self._cram_completed: int = 0
         self._study_queue: list[int] = []
         self._session_preserve_priority: bool = True
         self._current_card: Card | None = None
@@ -270,6 +275,14 @@ class FlashcardsWidget(QWidget):
         self.new_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.new_card_btn.clicked.connect(lambda: self.prompt_new_card())
 
+        self.free_review_btn = QPushButton(i18n.tr("flashcards.free_review.btn"), page)
+        self.free_review_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.free_review_btn.setIconSize(QSize(13, 13))
+        self.free_review_btn.setEnabled(False)
+        self.free_review_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.free_review_btn.setToolTip(i18n.tr("flashcards.free_review.tooltip"))
+        self.free_review_btn.clicked.connect(lambda: self.prompt_free_review())
+
         self.study_due_btn = QPushButton(i18n.tr("flashcards.study_due", count=0), page)
         self.study_due_btn.setObjectName("FlashcardsStudyDueBtn")
         self.study_due_btn.setIconSize(QSize(13, 13))
@@ -285,6 +298,7 @@ class FlashcardsWidget(QWidget):
         hdr.addWidget(self.browse_cards_btn)
         hdr.addWidget(self.new_deck_btn)
         hdr.addWidget(self.new_card_btn)
+        hdr.addWidget(self.free_review_btn)
         hdr.addWidget(self.study_due_btn)
         layout.addLayout(hdr)
 
@@ -319,6 +333,8 @@ class FlashcardsWidget(QWidget):
         self.deck_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.deck_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.deck_table.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.deck_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.deck_table.customContextMenuRequested.connect(self._on_deck_table_context_menu)
         self.deck_table.cellDoubleClicked.connect(self._on_deck_row_double_clicked)
         self.deck_table.installEventFilter(self)
 
@@ -388,6 +404,11 @@ class FlashcardsWidget(QWidget):
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
         )
 
+        self.cram_mode_badge = QLabel(i18n.tr("flashcards.free_review.badge"), self.study_header_bar)
+        self.cram_mode_badge.setObjectName("FlashcardsCramBadge")
+        self.cram_mode_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.cram_mode_badge.hide()
+
         self.study_new_label = QLabel("Novos: 0", self.study_header_bar)
         self.study_new_label.setObjectName("FlashcardsCountNew")
         self.study_new_label.setSizePolicy(
@@ -413,6 +434,7 @@ class FlashcardsWidget(QWidget):
 
         top.addWidget(self.back_btn)
         top.addWidget(self.study_deck_label, 1)
+        top.addWidget(self.cram_mode_badge)
         top.addWidget(self.study_new_label)
         top.addWidget(self.study_learn_label)
         top.addWidget(self.study_review_label)
@@ -1107,6 +1129,7 @@ class FlashcardsWidget(QWidget):
         self.new_card_btn.setIcon(
             icons.icon("plus", p.text_strong if p.name == BLUE else p.input_bg)
         )
+        self.free_review_btn.setIcon(icons.icon("rotate_ccw", p.muted))
         self.back_btn.setIcon(icons.icon("chevron_left", p.muted))
         self.expanded_back_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
         self.edit_card_btn.setIcon(icons.icon("pencil", p.muted))
@@ -1126,6 +1149,10 @@ class FlashcardsWidget(QWidget):
         self.overlay.apply_theme(p)
         self.browser_page.apply_theme(p)
         self.refresh()
+
+    @property
+    def is_cram_study(self) -> bool:
+        return self.is_studying and self._is_cram_study
 
     @property
     def toast_message(self) -> str:
@@ -1163,6 +1190,13 @@ class FlashcardsWidget(QWidget):
         self._active_deck_id = None
         self._is_unified_study = False
         self._is_difficult_study = False
+        self._is_cram_study = False
+        self._cram_scope_label = ""
+        self._cram_total = 0
+        self._cram_completed = 0
+        self.cram_mode_badge.hide()
+        self.study_new_label.show()
+        self.study_learn_label.show()
         self._study_queue = []
         self._current_card = None
         self._scratchpad_card_id = None
@@ -1179,6 +1213,13 @@ class FlashcardsWidget(QWidget):
         self._active_deck_id = None
         self._is_unified_study = False
         self._is_difficult_study = False
+        self._is_cram_study = False
+        self._cram_scope_label = ""
+        self._cram_total = 0
+        self._cram_completed = 0
+        self.cram_mode_badge.hide()
+        self.study_new_label.show()
+        self.study_learn_label.show()
         self._study_queue = []
         self._current_card = None
         self._scratchpad_card_id = None
@@ -1286,6 +1327,9 @@ class FlashcardsWidget(QWidget):
         self.browse_cards_btn.setEnabled(has_workspace)
         self.new_deck_btn.setEnabled(has_workspace)
         self.new_card_btn.setEnabled(has_workspace and bool(self._decks))
+        self.free_review_btn.setEnabled(
+            has_workspace and any(d.total_count > 0 for d in self._decks)
+        )
         self._update_study_due_button()
 
         self.deck_table.setRowCount(0)
@@ -1405,6 +1449,34 @@ class FlashcardsWidget(QWidget):
         if item is not None:
             deck_id = int(item.data(Qt.ItemDataRole.UserRole))
             self.show_browser(deck_id)
+
+    def _on_deck_table_context_menu(self, pos: QPoint) -> None:
+        idx = self.deck_table.indexAt(pos)
+        if not idx.isValid():
+            return
+        item = self.deck_table.item(idx.row(), 0)
+        if item is None:
+            return
+        deck_id = int(item.data(Qt.ItemDataRole.UserRole))
+        deck = self.store.get_deck(deck_id, now=self._study_now)
+        if deck is None:
+            return
+        menu = QMenu(self)
+        study_act = QAction(i18n.tr("flashcards.study_row_btn"), menu)
+        study_act.setEnabled(deck.due_total > 0)
+        study_act.triggered.connect(lambda: self.start_study(deck_id))
+        menu.addAction(study_act)
+
+        cram_act = QAction(i18n.tr("flashcards.ctx.free_review"), menu)
+        cram_act.setEnabled(deck.total_count > 0)
+        cram_act.triggered.connect(lambda: self.start_free_review(deck_id=deck_id))
+        menu.addAction(cram_act)
+
+        manage_act = QAction(i18n.tr("flashcards.manage_cards"), menu)
+        manage_act.triggered.connect(lambda: self.show_browser(deck_id))
+        menu.addAction(manage_act)
+
+        menu.exec(self.deck_table.viewport().mapToGlobal(pos))
 
     # ------------------------------------------------------------------ #
     # Importação e Exportação (JSON e CSV compatível com Anki)           #
@@ -1928,6 +2000,10 @@ class FlashcardsWidget(QWidget):
             return
         self._is_unified_study = False
         self._is_difficult_study = False
+        self._is_cram_study = False
+        self.cram_mode_badge.hide()
+        self.study_new_label.show()
+        self.study_learn_label.show()
         self._study_queue = []
         self._active_deck_id = deck_id
         self.scratchpad.clear()
@@ -1968,6 +2044,10 @@ class FlashcardsWidget(QWidget):
 
         self._is_unified_study = True
         self._is_difficult_study = False
+        self._is_cram_study = False
+        self.cram_mode_badge.hide()
+        self.study_new_label.show()
+        self.study_learn_label.show()
         self._active_deck_id = None
         self._session_preserve_priority = preserve_priority
         self._study_queue = [card.id for card in due]
@@ -1992,12 +2072,158 @@ class FlashcardsWidget(QWidget):
 
         self._is_unified_study = False
         self._is_difficult_study = True
+        self._is_cram_study = False
+        self.cram_mode_badge.hide()
+        self.study_new_label.show()
+        self.study_learn_label.show()
         self._active_deck_id = None
         self._study_queue = [card.id for card in selected]
         self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=ref)
         self.setFocus()
+
+    def _collect_cram_cards(
+        self,
+        *,
+        deck_id: int | None = None,
+        tag: str | None = None,
+    ) -> list[Card]:
+        """Retorna todos os cards do escopo (inclusive maduros/futuros) sem alterar SM-2."""
+        cards = self.store.list_cards(deck_id=deck_id)
+        if not tag:
+            return cards
+        wanted = tag.strip().lstrip("#").casefold()
+        if not wanted:
+            return cards
+        matched: list[Card] = []
+        for card in cards:
+            card_tags = {
+                tok.strip().lstrip("#").casefold()
+                for tok in card.tags.replace(";", ",").split(",")
+                if tok.strip()
+            }
+            if wanted in card_tags:
+                matched.append(card)
+        return matched
+
+    def _list_all_card_tags(self) -> list[str]:
+        tags_map: dict[str, str] = {}
+        for card in self.store.list_cards():
+            for raw in card.tags.replace(";", ",").split(","):
+                tok = raw.strip().lstrip("#").strip()
+                if tok and tok.casefold() not in tags_map:
+                    tags_map[tok.casefold()] = tok
+        return sorted(tags_map.values(), key=str.casefold)
+
+    def prompt_free_review(self, *, deck_id: int | None = None) -> None:
+        """Abre diálogo compacto para iniciar Revisão Livre (Cram) por baralho ou #tag."""
+        if self.store.workspace is None:
+            return
+        decks = self.store.list_decks(now=self._study_now)
+        if not any(d.total_count > 0 for d in decks):
+            self.overlay.open_notice(
+                i18n.tr("flashcards.free_review.title"),
+                i18n.tr("flashcards.free_review.empty"),
+            )
+            return
+        tags = self._list_all_card_tags()
+
+        def _count(did: int | None, tag_name: str | None) -> int:
+            return len(self._collect_cram_cards(deck_id=did, tag=tag_name))
+
+        def _on_submit(did: int | None, tag_name: str | None, shuffle: bool) -> str | None:
+            started = self.start_free_review(deck_id=did, tag=tag_name, shuffle=shuffle)
+            if not started:
+                return i18n.tr("flashcards.free_review.empty")
+            return None
+
+        self.overlay.open_free_review_prompt(
+            decks,
+            tags,
+            count_fn=_count,
+            on_submit=_on_submit,
+            selected_deck_id=deck_id,
+        )
+
+    def start_free_review(
+        self,
+        *,
+        deck_id: int | None = None,
+        tag: str | None = None,
+        shuffle: bool = True,
+        rng: random.Random | None = None,
+    ) -> bool:
+        """Inicia Revisão Livre / Pré-prova (Cram) sem alterar o agendamento SM-2."""
+        if self.store.workspace is None:
+            return False
+        cards = self._collect_cram_cards(deck_id=deck_id, tag=tag)
+        if not cards:
+            return False
+
+        card_ids = [c.id for c in cards]
+        if shuffle:
+            use_rng = rng if rng is not None else self._study_rng
+            if use_rng is not None:
+                use_rng.shuffle(card_ids)
+            else:
+                random.shuffle(card_ids)
+
+        scope_parts: list[str] = []
+        if deck_id is not None:
+            deck = self.store.get_deck(deck_id, now=self._study_now)
+            if deck is not None:
+                scope_parts.append(deck.name)
+        else:
+            scope_parts.append(i18n.tr("flashcards.free_review.all_decks"))
+        if tag:
+            scope_parts.append(f"#{tag.strip().lstrip('#')}")
+
+        self._is_unified_study = False
+        self._is_difficult_study = False
+        self._is_cram_study = True
+        self._active_deck_id = deck_id
+        self._cram_scope_label = " · ".join(scope_parts)
+        self._cram_total = len(card_ids)
+        self._cram_completed = 0
+        self._study_queue = card_ids
+        self.scratchpad.clear()
+        self.stack.setCurrentWidget(self.study_page)
+        self._load_next_card(now=self._study_now)
+        self.setFocus()
+        return True
+
+    def _load_next_cram_card(self, *, now: datetime | None = None) -> None:
+        ref = now if now is not None else self._study_now
+        self._decks = self.store.list_decks(now=ref)
+
+        next_card: Card | None = None
+        while self._study_queue:
+            cid = self._study_queue.pop(0)
+            candidate = self.store.get_card(cid)
+            if candidate is not None:
+                next_card = candidate
+                break
+
+        remaining_count = (1 if next_card is not None else 0) + len(self._study_queue)
+        self.study_deck_label.setText(self._cram_scope_label or i18n.tr("flashcards.free_review.badge"))
+        self.cram_mode_badge.setText(i18n.tr("flashcards.free_review.badge"))
+        self.cram_mode_badge.show()
+        self.study_new_label.hide()
+        self.study_learn_label.hide()
+        self.study_review_label.setText(
+            i18n.tr("flashcards.free_review.progress", count=remaining_count)
+        )
+
+        self._answer_revealed = False
+        if next_card is None:
+            self._current_card = None
+            self._populate_deck_table()
+            self._render_study_done(None)
+            return
+
+        self._current_card = next_card
+        self._render_study_card(now=ref)
 
     def _load_next_difficult_card(self, *, now: datetime | None = None) -> None:
         ref = now if now is not None else self._study_now
@@ -2101,6 +2327,9 @@ class FlashcardsWidget(QWidget):
         now: datetime | None = None,
         rng: random.Random | None = None,
     ) -> None:
+        if self._is_cram_study:
+            self._load_next_cram_card(now=now)
+            return
         if self._is_difficult_study:
             self._load_next_difficult_card(now=now)
             return
@@ -2254,9 +2483,19 @@ class FlashcardsWidget(QWidget):
         self.edit_card_btn.setEnabled(True)
         self.delete_card_btn.setEnabled(True)
 
-        previews = preview_intervals(card.to_schedule_state(), now=ref)
-        for rating, btn in self.rate_buttons.items():
-            btn.setText(f"{int(rating)} · {RATING_LABELS[rating]}\n{previews[rating]}")
+        if self._is_cram_study:
+            cram_sublabels = {
+                Rating.AGAIN: i18n.tr("flashcards.free_review.rate.again"),
+                Rating.HARD: i18n.tr("flashcards.free_review.rate.hard"),
+                Rating.GOOD: i18n.tr("flashcards.free_review.rate.good"),
+                Rating.EASY: i18n.tr("flashcards.free_review.rate.easy"),
+            }
+            for rating, btn in self.rate_buttons.items():
+                btn.setText(f"{int(rating)} · {RATING_LABELS[rating]}\n{cram_sublabels[rating]}")
+        else:
+            previews = preview_intervals(card.to_schedule_state(), now=ref)
+            for rating, btn in self.rate_buttons.items():
+                btn.setText(f"{int(rating)} · {RATING_LABELS[rating]}\n{previews[rating]}")
 
         self.action_stack.setCurrentIndex(1 if self._answer_revealed else 0)
 
@@ -2286,7 +2525,10 @@ class FlashcardsWidget(QWidget):
         self.edit_card_btn.setEnabled(False)
         self.delete_card_btn.setEnabled(False)
 
-        if deck is None and self._is_difficult_study:
+        if deck is None and self._is_cram_study:
+            self.done_label.setText(i18n.tr("flashcards.free_review.done"))
+            self.done_add_card_btn.setVisible(False)
+        elif deck is None and self._is_difficult_study:
             self.done_label.setText(
                 "Sessão concluída!\n"
                 "Todos os cartões difíceis selecionados foram revisados."
@@ -2415,10 +2657,21 @@ class FlashcardsWidget(QWidget):
         ref = now if now is not None else self._study_now
         card_id = self._current_card.id
         rate = Rating(int(rating))
-        self.store.review_card(card_id, rate, now=ref)
-        self.cardReviewed.emit(card_id)
-        if self._is_difficult_study and rate == Rating.AGAIN and card_id not in self._study_queue:
-            self._study_queue.append(card_id)
+        if self._is_cram_study:
+            if rate == Rating.AGAIN:
+                insert_pos = min(len(self._study_queue), 2)
+                self._study_queue.insert(insert_pos, card_id)
+            else:
+                self._cram_completed += 1
+        else:
+            self.store.review_card(card_id, rate, now=ref)
+            self.cardReviewed.emit(card_id)
+            if (
+                self._is_difficult_study
+                and rate == Rating.AGAIN
+                and card_id not in self._study_queue
+            ):
+                self._study_queue.append(card_id)
         self._scratchpad_card_id = None
         self.scratchpad.clear()
         self._load_next_card(now=ref)
@@ -2562,6 +2815,9 @@ class FlashcardsWidget(QWidget):
         self.browse_cards_btn.setToolTip(i18n.tr("flashcards.manage_cards_tooltip"))
         self.new_deck_btn.setText(i18n.tr("flashcards.new_deck"))
         self.new_card_btn.setText(i18n.tr("flashcards.new_card"))
+        self.free_review_btn.setText(i18n.tr("flashcards.free_review.btn"))
+        self.free_review_btn.setToolTip(i18n.tr("flashcards.free_review.tooltip"))
+        self.cram_mode_badge.setText(i18n.tr("flashcards.free_review.badge"))
         self.deck_table.setHorizontalHeaderLabels(
             [
                 i18n.tr("flashcards.col.deck"),

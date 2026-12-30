@@ -1688,6 +1688,121 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
                 f"Expected semantic green ({expected_rev_hex}) preserved on selected last row in {theme_name}",
             )
 
+    def test_free_review_cram_mode_isolates_sm2_and_stats(self) -> None:
+        from datetime import date
+
+        from mdnotes import i18n, theme
+        from mdnotes.flashcards import FlashcardsWidget
+        from mdnotes.study_stats import build_deck_mastery, build_due_forecast
+
+        widget = self._track(FlashcardsWidget(workspace=self.ws1))
+        now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=timezone.utc)
+        widget._study_now = now
+
+        d1 = widget.store.create_deck("Direito", now=now)
+        # Card 1: maduro com vencimento futuro (não vence hoje)
+        c1 = widget.store.create_card(d1.id, "Maduro Q", "Maduro A", tags="prova, lei8112", now=now)
+        widget.store.review_card(c1.id, Rating.EASY, now=now)  # due +4 dias
+        # Card 2: também futuro, sem tag #prova
+        c2 = widget.store.create_card(d1.id, "Outro Q", "Outro A", tags="extra", now=now)
+        widget.store.review_card(c2.id, Rating.EASY, now=now)  # due +4 dias
+
+        # Snapshot completo de SM-2 e estatísticas ANTES do Cram
+        before_c1 = widget.store.get_card(c1.id)
+        before_c2 = widget.store.get_card(c2.id)
+        assert before_c1 is not None and before_c2 is not None
+        before_reviews = widget.store.list_review_logs()
+        decks_before = widget.store.list_decks(now=now)
+        cards_before = widget.store.list_cards()
+        mastery_before = build_deck_mastery(decks_before, before_reviews, cards=cards_before)
+        forecast_before = build_due_forecast(
+            decks_before, date(2026, 12, 30), horizon_days=7, cards=cards_before
+        )
+
+        reviewed_signals: list[int] = []
+        widget.cardReviewed.connect(reviewed_signals.append)
+
+        # 1) Abre prompt de Revisão Livre e filtra por tag #prova
+        widget.prompt_free_review()
+        self._app.processEvents()
+        self.assertTrue(widget.overlay.is_open)
+        tag_idx = widget.overlay.free_review_tag_combo.findData("prova")
+        self.assertGreaterEqual(tag_idx, 1)
+        widget.overlay.free_review_tag_combo.setCurrentIndex(tag_idx)
+        self._app.processEvents()
+        self.assertTrue(widget.overlay.submit_free_review())
+        self._app.processEvents()
+
+        self.assertTrue(widget.is_cram_study)
+        self.assertFalse(widget.cram_mode_badge.isHidden())
+        self.assertEqual(widget._current_card.id, c1.id)
+
+        # 2) Marcar AGAIN re-enfileira na sessão temporária sem alterar SM-2
+        widget.reveal_answer()
+        widget.rate_current_card(Rating.AGAIN, now=now)
+        self._app.processEvents()
+        self.assertTrue(widget.is_cram_study)
+        self.assertIsNotNone(widget._current_card)
+        self.assertEqual(widget._current_card.id, c1.id)
+
+        # 3) Marcar GOOD avança e conclui sessão Cram
+        widget.reveal_answer()
+        widget.rate_current_card(Rating.GOOD, now=now)
+        self._app.processEvents()
+        self.assertIsNone(widget._current_card)
+        self.assertEqual(widget.action_stack.currentIndex(), 2)
+
+        # 4) Isolamento estrito: SM-2, review_logs, Deck Mastery e Pending Forecast idênticos
+        after_c1 = widget.store.get_card(c1.id)
+        after_c2 = widget.store.get_card(c2.id)
+        assert after_c1 is not None and after_c2 is not None
+        for b, a in ((before_c1, after_c1), (before_c2, after_c2)):
+            self.assertEqual(a.state, b.state)
+            self.assertEqual(a.step, b.step)
+            self.assertEqual(a.ease_factor, b.ease_factor)
+            self.assertEqual(a.interval, b.interval)
+            self.assertEqual(a.repetitions, b.repetitions)
+            self.assertEqual(a.lapses, b.lapses)
+            self.assertEqual(a.due_at, b.due_at)
+
+        self.assertEqual(reviewed_signals, [])
+        self.assertEqual(len(widget.store.list_review_logs()), len(before_reviews))
+        decks_after = widget.store.list_decks(now=now)
+        cards_after = widget.store.list_cards()
+        self.assertEqual(
+            build_deck_mastery(decks_after, widget.store.list_review_logs(), cards=cards_after),
+            mastery_before,
+        )
+        self.assertEqual(
+            build_due_forecast(decks_after, date(2026, 12, 30), horizon_days=7, cards=cards_after),
+            forecast_before,
+        )
+
+        # 5) Modo expandido + saída limpa para baralhos
+        self.assertTrue(widget.start_free_review(deck_id=d1.id, shuffle=False))
+        widget.set_scratchpad_expanded(True)
+        self._app.processEvents()
+        self.assertTrue(widget.scratchpad.is_expanded)
+        widget.expanded_back_btn.click()
+        self._app.processEvents()
+        self.assertFalse(widget.is_studying)
+        self.assertFalse(widget.is_cram_study)
+        self.assertTrue(widget.cram_mode_badge.isHidden())
+
+        # 6) Paridade i18n en / pt_BR e 3 temas
+        for key in (
+            "flashcards.free_review.btn",
+            "flashcards.free_review.badge",
+            "flashcards.free_review.title",
+            "flashcards.ctx.free_review",
+        ):
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_EN])
+            self.assertIn(key, i18n.TRANSLATIONS[i18n.LANG_PT_BR])
+
+        for theme_name in (theme.LIGHT, theme.DARK, theme.BLUE):
+            qss = theme.stylesheet(theme.palette(theme_name))
+            self.assertIn("QLabel#FlashcardsCramBadge", qss)
+
 
 class CardFormattingTests(unittest.TestCase):
     def test_detection_escaping_markdown_lists_code_and_cloze(self) -> None:
