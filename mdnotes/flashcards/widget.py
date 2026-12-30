@@ -1013,7 +1013,7 @@ class FlashcardsWidget(QWidget):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setToolTip(
-                i18n.tr("flashcards.rate.tooltip", label=r_label, key=int(rating))
+                i18n.tr("flashcards.rate.tooltip", label=r_label, shortcut=int(rating))
             )
             btn.clicked.connect(lambda _=False, r=rating: self.rate_current_card(r))
             self.rate_buttons[rating] = btn
@@ -2786,7 +2786,7 @@ class FlashcardsWidget(QWidget):
                 r_label = i18n.tr(f"flashcards.rate.{RATING_KEYS[rating]}")
                 btn.setText(f"{int(rating)} · {r_label}\n{cram_sublabels[rating]}")
                 btn.setToolTip(
-                    i18n.tr("flashcards.rate.tooltip", label=r_label, key=int(rating))
+                    i18n.tr("flashcards.rate.tooltip", label=r_label, shortcut=int(rating))
                 )
         else:
             previews = preview_intervals(card.to_schedule_state(), now=ref)
@@ -2794,7 +2794,7 @@ class FlashcardsWidget(QWidget):
                 r_label = i18n.tr(f"flashcards.rate.{RATING_KEYS[rating]}")
                 btn.setText(f"{int(rating)} · {r_label}\n{previews[rating]}")
                 btn.setToolTip(
-                    i18n.tr("flashcards.rate.tooltip", label=r_label, key=int(rating))
+                    i18n.tr("flashcards.rate.tooltip", label=r_label, shortcut=int(rating))
                 )
 
         self.action_stack.setCurrentIndex(1 if self._answer_revealed else 0)
