@@ -260,11 +260,6 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(255, 255, 255, 0.06)" if is_dark else "rgba(28, 28, 26, 0.07)")
     )
-    scratch_divider = (
-        "rgba(180, 212, 250, 0.16)"
-        if is_blue
-        else ("rgba(255, 255, 255, 0.08)" if is_dark else "rgba(24, 26, 31, 0.08)")
-    )
     scratch_btn_hover = (
         "rgba(180, 212, 250, 0.12)"
         if is_blue
@@ -303,6 +298,51 @@ def stylesheet(p: Palette) -> str:
     cal_review_bg = "#89BBE8" if is_blue else ("#8BAFD1" if is_dark else "#556F8A")
     cal_review_hover = "#9CC9F0" if is_blue else ("#9DBEDC" if is_dark else "#263E56")
     cal_review_fg = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
+    fc_paper_bg = "#1F3452" if is_blue else ("#20242D" if is_dark else "#FCFBF8")
+    fc_paper_border = (
+        "rgba(190, 216, 248, 0.16)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.08)" if is_dark else "rgba(28, 28, 26, 0.10)")
+    )
+    fc_hairline = (
+        "rgba(190, 216, 248, 0.14)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.07)" if is_dark else "rgba(28, 28, 26, 0.08)")
+    )
+    fc_primary_bg = "#89BBE8" if is_blue else ("#7FA5CC" if is_dark else "#2C3E52")
+    fc_primary_hover = "#9CC9F0" if is_blue else ("#93B6DA" if is_dark else "#395069")
+    fc_primary_fg = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
+    fc_focus_ring = (
+        "rgba(137, 187, 232, 0.42)"
+        if is_blue
+        else ("rgba(127, 165, 204, 0.38)" if is_dark else "rgba(44, 62, 82, 0.28)")
+    )
+    fc_chip_bg = (
+        "rgba(137, 187, 232, 0.14)"
+        if is_blue
+        else ("rgba(127, 165, 204, 0.14)" if is_dark else "#E8EEF3")
+    )
+    fc_chip_hover = (
+        "rgba(137, 187, 232, 0.22)"
+        if is_blue
+        else ("rgba(127, 165, 204, 0.22)" if is_dark else "#DCE5ED")
+    )
+    fc_chip_fg = "#B8D8F8" if is_blue else ("#B4CCE4" if is_dark else "#3B5268")
+    fc_keycap_bg = (
+        "rgba(15, 29, 48, 0.16)"
+        if is_blue
+        else ("rgba(17, 21, 28, 0.16)" if is_dark else "rgba(255, 255, 255, 0.15)")
+    )
+    fc_keycap_fg = (
+        "rgba(15, 29, 48, 0.85)"
+        if is_blue
+        else ("rgba(17, 21, 28, 0.85)" if is_dark else "rgba(255, 255, 255, 0.86)")
+    )
+    fc_toggle_bg = (
+        "rgba(190, 216, 248, 0.10)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.06)" if is_dark else "#F1EFEA")
+    )
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -1659,22 +1699,112 @@ QLabel#FlashcardsEditorialFooter {{
     background: transparent;
 }}
 QPushButton#FlashcardsPrimaryBtn {{
-    background-color: {'#365785' if is_blue else ('#e6e9ef' if is_dark else '#1f2328')};
-    color: {'#F7FAFF' if is_blue else ('#181a1f' if is_dark else '#ffffff')};
-    border: 1px solid {'#527BB3' if is_blue else ('#e6e9ef' if is_dark else '#1f2328')};
+    background-color: {fc_primary_bg};
+    color: {fc_primary_fg};
+    border: 1px solid {fc_primary_bg};
     border-radius: 7px;
     padding: 5px 14px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsPrimaryBtn:hover {{
-    background-color: {'#41679B' if is_blue else ('#ffffff' if is_dark else '#32383f')};
-    border-color: {'#6B97D1' if is_blue else ('#ffffff' if is_dark else '#32383f')};
+    background-color: {fc_primary_hover};
+    border-color: {fc_primary_hover};
 }}
 QPushButton#FlashcardsPrimaryBtn:disabled {{
     background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#eae8e1')};
     color: {'#738EAE' if is_blue else ('#9aa3b2' if is_dark else '#6e6d69')};
     border-color: {'#314D74' if is_blue else ('#2e3340' if is_dark else '#d9d6cc')};
+}}
+QPushButton#FlashcardsPrimaryPillBtn {{
+    background-color: {fc_primary_bg};
+    color: {fc_primary_fg};
+    border: none;
+    border-radius: 20px;
+    padding: 0px 22px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QPushButton#FlashcardsPrimaryPillBtn:hover {{
+    background-color: {fc_primary_hover};
+    color: {fc_primary_fg};
+}}
+QPushButton#FlashcardsPrimaryPillBtn:disabled {{
+    background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#eae8e1')};
+    color: {p.muted};
+}}
+QLabel#FlashcardsPillText {{
+    color: {fc_primary_fg};
+    font-size: 13px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#FlashcardsKeycap {{
+    background: {fc_keycap_bg};
+    color: {fc_keycap_fg};
+    border: none;
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-family: {UI_FONT};
+    font-size: 11px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsStudyBackBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 6px;
+    padding: 4px 8px 4px 2px;
+    font-size: 13px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsStudyBackBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
+}}
+QLabel#FlashcardsStudyDeckTitle {{
+    font-family: {SERIF_FONT};
+    color: {p.text_strong};
+    font-size: 24px;
+    font-weight: 400;
+    letter-spacing: -0.3px;
+    background: transparent;
+}}
+QLabel#FlashcardsStudyRemaining {{
+    color: {p.muted};
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}}
+QToolButton#FlashcardsStudyMoreBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 0px;
+}}
+QToolButton#FlashcardsStudyMoreBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
+}}
+QToolButton#FlashcardsStudyMoreBtn::menu-indicator {{
+    image: none;
+    width: 0px;
+}}
+QPushButton#FlashcardsCardGhostBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 6px;
+    padding: 0px 8px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsCardGhostBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
 }}
 QPushButton#FlashcardsSecondaryBtn {{
     background: {p.input_bg};
@@ -1828,9 +1958,9 @@ QTableWidget#FlashcardsDeckTable QHeaderView::section {{
     font-weight: 500;
 }}
 QFrame#FlashcardsStudyCard {{
-    background: {p.input_bg};
-    border: 1px solid {p.border};
-    border-radius: 14px;
+    background: {fc_paper_bg};
+    border: 1px solid {fc_paper_border};
+    border-radius: 15px;
 }}
 QScrollArea#FlashcardsCardScroll, QScrollArea#FlashcardsBackScroll, QWidget#FlashcardsBackSection, QWidget#FlashcardsCardInner, QWidget#FlashcardsActionsCell {{
     background: transparent;
@@ -1841,17 +1971,29 @@ QFrame#FlashcardsScratchpadBox, QFrame#FlashcardsScratchBar {{
     border: none;
 }}
 QFrame#FlashcardsScratchDivider {{
-    background: {scratch_divider};
+    background: {fc_hairline};
     border: none;
     min-height: 1px;
     max-height: 1px;
 }}
+QFrame#FlashcardsModalHairline {{
+    background: {fc_hairline};
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
+}}
+QFrame#FlashcardsSplitDivider {{
+    background: {fc_hairline};
+    border: none;
+    min-width: 1px;
+    max-width: 1px;
+}}
 QPushButton#FlashcardsScratchToggleBtn {{
     background: transparent;
     color: {p.muted};
-    border: none;
-    border-radius: 6px;
-    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 0 9px;
     font-size: 12px;
     font-weight: 500;
 }}
@@ -1860,9 +2002,10 @@ QPushButton#FlashcardsScratchToggleBtn:hover {{
     color: {p.text_strong};
 }}
 QPushButton#FlashcardsScratchToggleBtn:checked {{
-    background: {scratch_btn_checked};
+    background: {fc_toggle_bg};
     color: {p.text_strong};
-    font-weight: 600;
+    border: 1px solid {fc_hairline};
+    font-weight: 500;
 }}
 QToolButton#FlashcardsScratchBtn {{
     background: transparent;
@@ -1935,16 +2078,17 @@ QToolButton#FlashcardsScratchMinimapZoomBtn:hover {{
     color: {p.text_strong};
 }}
 QLabel#FlashcardsCardFaceLabel {{
-    color: {p.muted};
-    font-size: 11px;
+    color: {cal_muted_soft};
+    font-size: 10.5px;
     font-weight: 600;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.9px;
     background: transparent;
 }}
 QLabel#FlashcardsCardPrompt {{
+    font-family: {SERIF_FONT};
     color: {p.text_strong};
-    font-size: 18px;
-    font-weight: 600;
+    font-size: 22px;
+    font-weight: 400;
     background: transparent;
 }}
 QLabel#FlashcardsCardAnswer {{
@@ -1962,22 +2106,22 @@ QLabel#FlashcardsTagBadge {{
     font-size: 11px;
 }}
 QLabel#FlashcardsDeckBadge {{
-    color: {'#A8D4FA' if is_blue else ('#93c5fd' if is_dark else '#1d4ed8')};
-    background: {'rgba(116, 176, 234, 0.16)' if is_blue else ('rgba(96, 165, 250, 0.14)' if is_dark else '#eff6ff')};
-    border: 1px solid {'rgba(116, 176, 234, 0.34)' if is_blue else ('rgba(96, 165, 250, 0.36)' if is_dark else '#bfdbfe')};
-    border-radius: 6px;
-    padding: 2px 9px;
+    color: {fc_chip_fg};
+    background: {fc_chip_bg};
+    border: none;
+    border-radius: 10px;
+    padding: 2px 10px;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
 }}
 QLabel#FlashcardsCramBadge {{
-    color: {'#E0B96A' if is_blue else ('#fbbf24' if is_dark else '#92400e')};
-    background: {'rgba(224, 185, 106, 0.14)' if is_blue else ('rgba(251, 191, 36, 0.14)' if is_dark else '#fef3c7')};
-    border: 1px solid {'rgba(224, 185, 106, 0.32)' if is_blue else ('rgba(251, 191, 36, 0.30)' if is_dark else '#fde68a')};
-    border-radius: 6px;
-    padding: 2px 9px;
-    font-size: 11px;
-    font-weight: 600;
+    color: {'#E0B96A' if is_blue else ('#D4B06A' if is_dark else '#856838')};
+    background: {'rgba(224, 185, 106, 0.14)' if is_blue else ('rgba(212, 176, 106, 0.14)' if is_dark else '#F2EAD9')};
+    border: 1px solid {'rgba(224, 185, 106, 0.28)' if is_blue else ('rgba(212, 176, 106, 0.26)' if is_dark else '#E6D9BE')};
+    border-radius: 11px;
+    padding: 3px 11px;
+    font-size: 11.5px;
+    font-weight: 500;
 }}
 QLabel#FlashcardsCountNew {{
     color: {'#7CC2FA' if is_blue else ('#60a5fa' if is_dark else '#1d4ed8')};
@@ -2004,45 +2148,136 @@ QPushButton#FlashcardsRateAgain,
 QPushButton#FlashcardsRateHard,
 QPushButton#FlashcardsRateGood,
 QPushButton#FlashcardsRateEasy {{
-    background: {p.input_bg};
+    background: {fc_paper_bg};
     color: {p.text_strong};
-    border: 1px solid {p.border};
-    border-radius: 9px;
-    padding: 8px 14px;
+    border: 1px solid {fc_paper_border};
+    border-radius: 10px;
+    padding: 7px 16px;
     font-size: 12.5px;
-    font-weight: 600;
+    font-weight: 500;
     min-width: 108px;
 }}
 QPushButton#FlashcardsRateAgain:hover {{
-    background: {p.hover};
-    border-color: {'#E08A7B' if is_blue else ('#e07a6a' if is_dark else '#c45544')};
-    color: {'#E08A7B' if is_blue else ('#e07a6a' if is_dark else '#c45544')};
+    background: {'rgba(224, 138, 123, 0.14)' if is_blue else ('rgba(216, 122, 108, 0.14)' if is_dark else '#FAF1EF')};
+    border-color: {'#E08A7B' if is_blue else ('#D87A6C' if is_dark else '#C97B6E')};
+    color: {'#F0A89B' if is_blue else ('#E69688' if is_dark else '#9E463A')};
 }}
 QPushButton#FlashcardsRateHard:hover {{
-    background: {p.hover};
-    border-color: {'#E0B96A' if is_blue else ('#d99a4e' if is_dark else '#c07a2c')};
-    color: {'#E0B96A' if is_blue else ('#d99a4e' if is_dark else '#c07a2c')};
+    background: {'rgba(224, 185, 106, 0.14)' if is_blue else ('rgba(212, 176, 106, 0.14)' if is_dark else '#F9F3E7')};
+    border-color: {'#E0B96A' if is_blue else ('#D4B06A' if is_dark else '#C9A463')};
+    color: {'#ECD08E' if is_blue else ('#E3C382' if is_dark else '#8A6528')};
 }}
 QPushButton#FlashcardsRateGood:hover {{
-    background: {p.hover};
-    border-color: {'#76C7A3' if is_blue else ('#63ab8f' if is_dark else '#3f846b')};
-    color: {'#76C7A3' if is_blue else ('#63ab8f' if is_dark else '#3f846b')};
+    background: {'rgba(118, 199, 163, 0.14)' if is_blue else ('rgba(110, 172, 146, 0.14)' if is_dark else '#EFF6F2')};
+    border-color: {'#76C7A3' if is_blue else ('#6EAC92' if is_dark else '#6B9C86')};
+    color: {'#94D8B9' if is_blue else ('#8AC3AA' if is_dark else '#346952')};
 }}
 QPushButton#FlashcardsRateEasy:hover {{
-    background: {p.hover};
-    border-color: {'#7CC2FA' if is_blue else ('#6fa0d1' if is_dark else '#3f6f9f')};
-    color: {'#7CC2FA' if is_blue else ('#6fa0d1' if is_dark else '#3f6f9f')};
+    background: {'rgba(137, 187, 232, 0.14)' if is_blue else ('rgba(127, 165, 204, 0.14)' if is_dark else '#EEF3F8')};
+    border-color: {'#89BBE8' if is_blue else ('#7FA5CC' if is_dark else '#6D8AA6')};
+    color: {'#A8D4FA' if is_blue else ('#9BBCE0' if is_dark else '#2C4B68')};
 }}
 QPlainTextEdit#FlashcardsEditorField {{
-    background: {p.input_bg};
+    background: {fc_paper_bg};
     color: {p.text_strong};
-    border: 1px solid {p.border};
+    border: 1px solid {fc_paper_border};
     border-radius: 7px;
     padding: 6px 8px;
     font-size: 13px;
 }}
 QPlainTextEdit#FlashcardsEditorField:focus {{
-    border-color: {p.accent};
+    border-color: {fc_focus_ring};
+}}
+QPlainTextEdit#FlashcardsOpenFrontEdit {{
+    background: transparent;
+    color: {p.text_strong};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 4px 12px 2px;
+    font-family: {SERIF_FONT};
+    font-size: 18px;
+    font-weight: 400;
+}}
+QPlainTextEdit#FlashcardsOpenFrontEdit:focus {{
+    border: 1px solid {fc_focus_ring};
+}}
+QPlainTextEdit#FlashcardsOpenBackEdit {{
+    background: transparent;
+    color: {p.text};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 4px 4px 16px 2px;
+    font-family: {UI_FONT};
+    font-size: 14.5px;
+    font-weight: 400;
+}}
+QPlainTextEdit#FlashcardsOpenBackEdit:focus {{
+    border: 1px solid {fc_focus_ring};
+}}
+QComboBox#FlashcardsDeckChipCombo {{
+    background: {fc_chip_bg};
+    color: {fc_chip_fg};
+    border: none;
+    border-radius: 11px;
+    padding: 3px 22px 3px 11px;
+    font-size: 12px;
+    font-weight: 500;
+    min-height: 22px;
+}}
+QComboBox#FlashcardsDeckChipCombo:hover {{
+    background: {fc_chip_hover};
+    color: {p.text_strong};
+}}
+QComboBox#FlashcardsDeckChipCombo:focus {{
+    border: 1px solid {fc_focus_ring};
+}}
+QComboBox#FlashcardsDeckChipCombo::drop-down {{
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    width: 18px;
+    border: none;
+    background: transparent;
+}}
+QComboBox#FlashcardsDeckChipCombo QAbstractItemView {{
+    background: {fc_paper_bg};
+    color: {p.text};
+    border: 1px solid {fc_paper_border};
+    border-radius: 8px;
+    selection-background-color: {cal_hover_soft};
+    selection-color: {p.text_strong};
+    padding: 4px;
+    outline: none;
+}}
+QLineEdit#FlashcardsTagsInlineEdit {{
+    background: transparent;
+    color: {p.text};
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-size: 12.5px;
+}}
+QLineEdit#FlashcardsTagsInlineEdit:focus {{
+    background: transparent;
+    border: 1px solid {fc_focus_ring};
+}}
+QLabel#FlashcardsTagsInlineLabel {{
+    color: {p.muted};
+    font-size: 12.5px;
+    font-weight: 500;
+    background: transparent;
+}}
+QPushButton#FlashcardsGhostCancelBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+    font-weight: 500;
+}}
+QPushButton#FlashcardsGhostCancelBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
 }}
 QTableWidget QPushButton#FlashcardsStudyRowBtn {{
     background-color: {cal_review_bg};
@@ -2076,9 +2311,9 @@ QTableWidget QPushButton#FlashcardsStudyRowBtn:disabled {{
     border: 1px solid {cal_hairline};
 }}
 QFrame#FlashcardsModalPanel {{
-    background: {p.input_bg};
-    border: 1px solid {p.border};
-    border-radius: 12px;
+    background: {fc_paper_bg};
+    border: 1px solid {fc_paper_border};
+    border-radius: 14px;
 }}
 QFrame#FlashcardsImportPreviewBox {{
     background: {'#1D314D' if is_blue else (p.sidebar_bg if is_dark else p.sidebar_bg)};
@@ -2095,6 +2330,14 @@ QLabel#FlashcardsModalTitle {{
     color: {p.text_strong};
     font-size: 15px;
     font-weight: 600;
+    background: transparent;
+}}
+QLabel#FlashcardsModalEditorialTitle {{
+    font-family: {SERIF_FONT};
+    color: {p.text_strong};
+    font-size: 24px;
+    font-weight: 400;
+    letter-spacing: -0.3px;
     background: transparent;
 }}
 QLabel#FlashcardsModalError {{
@@ -2117,19 +2360,33 @@ QPushButton#FlashcardsSwapBtn:hover {{
     color: {p.text_strong};
     border-color: {p.accent};
 }}
-QToolButton#FlashcardsQuickDeckBtn {{
-    background: {p.input_bg};
+QToolButton#FlashcardsSplitSwapBtn {{
+    background: {fc_paper_bg};
     color: {p.muted};
-    border: 1px solid {p.border};
-    border-radius: 6px;
-    padding: 3px 8px;
+    border: 1px solid {fc_hairline};
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 0px;
+}}
+QToolButton#FlashcardsSplitSwapBtn:hover {{
+    background: {cal_hover_soft};
+    color: {p.text_strong};
+    border-color: {fc_focus_ring};
+}}
+QToolButton#FlashcardsQuickDeckBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: 1px solid {fc_hairline};
+    border-radius: 10px;
+    padding: 2px 9px;
     font-size: 11.5px;
     font-weight: 500;
 }}
 QToolButton#FlashcardsQuickDeckBtn:hover {{
-    background: {p.hover};
+    background: {cal_hover_soft};
     color: {p.text_strong};
-    border-color: {p.accent};
+    border-color: {fc_focus_ring};
 }}
 QCheckBox#FlashcardsSourceCheck {{
     color: {p.muted};
@@ -2156,85 +2413,84 @@ QPushButton#FlashcardsSourceLinkBtn:hover {{
     border-color: {p.border};
 }}
 QPushButton#FlashcardsDangerBtn {{
-    background-color: {'#2f2423' if is_dark else '#fbf3f1'};
-    color: {'#e08b7e' if is_dark else '#9c4a3e'};
-    border: 1px solid {'#4a3532' if is_dark else '#e2c8c3'};
+    background-color: {'#3B2938' if is_blue else ('#2f2423' if is_dark else '#fbf3f1')};
+    color: {'#F0A89B' if is_blue else ('#e08b7e' if is_dark else '#9c4a3e')};
+    border: 1px solid {'#5C3B4B' if is_blue else ('#4a3532' if is_dark else '#e2c8c3')};
     border-radius: 7px;
     padding: 5px 14px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsDangerBtn:hover {{
-    background-color: {'#3d2b29' if is_dark else '#f4e3df'};
-    color: {'#efb0a6' if is_dark else '#84372c'};
-    border-color: {'#6b4742' if is_dark else '#cfa7a0'};
+    background-color: {'#4A3346' if is_blue else ('#3d2b29' if is_dark else '#f4e3df')};
+    color: {'#F7C2B8' if is_blue else ('#efb0a6' if is_dark else '#84372c')};
+    border-color: {'#754A5F' if is_blue else ('#6b4742' if is_dark else '#cfa7a0')};
 }}
 QPushButton#FlashcardsDangerBtn:pressed {{
-    background-color: {'#4a3330' if is_dark else '#ecd4ce'};
-    border-color: {'#7d524c' if is_dark else '#be8c84'};
+    background-color: {'#563C52' if is_blue else ('#4a3330' if is_dark else '#ecd4ce')};
+    border-color: {'#895770' if is_blue else ('#7d524c' if is_dark else '#be8c84')};
 }}
 QPushButton#FlashcardsImageBtn {{
     background: transparent;
     color: {p.muted};
-    border: 1px solid {p.border};
-    border-radius: 6px;
-    padding: 2px 8px;
+    border: none;
+    border-radius: 5px;
+    padding: 2px 6px;
     font-size: 11.5px;
     font-weight: 500;
 }}
 QPushButton#FlashcardsImageBtn:hover {{
-    background: {p.hover};
+    background: {cal_hover_soft};
     color: {p.text_strong};
-    border-color: {p.accent};
 }}
 QToolButton#FlashcardsFormatBtn {{
     background: transparent;
     color: {p.muted};
-    border: 1px solid transparent;
+    border: none;
     border-radius: 5px;
-    padding: 1px 5px;
+    padding: 2px 5px;
     font-family: {MONO_FONT};
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 11.5px;
+    font-weight: 500;
 }}
 QToolButton#FlashcardsFormatBtn:hover {{
-    background: {p.hover};
+    background: {cal_hover_soft};
     color: {p.text_strong};
-    border-color: {p.border};
 }}
 QToolButton#FlashcardsFormatBtn:pressed {{
     background: {p.selected};
 }}
 QFrame#FlashcardsModeToggle {{
-    background: {p.sidebar_bg};
-    border: 1px solid {p.border};
-    border-radius: 7px;
+    background: {fc_toggle_bg};
+    border: none;
+    border-radius: 13px;
 }}
 QPushButton#FlashcardsModeToggleBtn {{
     background: transparent;
     color: {p.muted};
     border: none;
-    border-radius: 5px;
-    padding: 3px 10px;
-    font-size: 11.5px;
-    font-weight: 600;
+    border-radius: 10px;
+    padding: 4px 14px;
+    font-size: 12px;
+    font-weight: 500;
 }}
 QPushButton#FlashcardsModeToggleBtn:hover {{
     color: {p.text_strong};
 }}
 QPushButton#FlashcardsModeToggleBtn:checked {{
-    background: {p.input_bg};
+    background: {fc_paper_bg};
     color: {p.text_strong};
-    border: 1px solid {p.border};
+    border: 1px solid {fc_hairline};
+    font-weight: 600;
 }}
 QFrame#FlashcardsImagePreviewBar {{
-    background: {p.sidebar_bg};
-    border: 1px solid {p.border};
+    background: {fc_toggle_bg};
+    border: 1px solid {fc_hairline};
     border-radius: 7px;
 }}
 QLabel#FlashcardsImageThumb {{
-    background: {p.input_bg};
-    border: 1px solid {p.border};
+    background: {fc_paper_bg};
+    border: 1px solid {fc_hairline};
     border-radius: 5px;
     padding: 2px;
 }}
