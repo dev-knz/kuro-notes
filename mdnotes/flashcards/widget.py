@@ -39,8 +39,9 @@ from ..flashcard_scratchpad import (
     resolve_scratchpad_colors,
 )
 from ..stats_widgets import resolve_editorial_serif_family
-from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font, is_dark_theme
-from .browser import CardBrowserWidget, DeckTableItemDelegate
+from ..study_stats import DeckMasteryStat, build_deck_mastery
+from ..theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, is_dark_theme
+from .browser import DECK_META_ROLE, CardBrowserWidget, DeckRowMeta, DeckTableItemDelegate
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
 from .scheduler import (
@@ -65,6 +66,7 @@ from .transfer import (
 STUDY_LEARN_AHEAD_MINUTES = 20
 STUDY_IMAGE_MAX_HEIGHT = 340
 MAX_DECKS_CONTENT_WIDTH = 1020
+DECK_ROW_HEIGHT = 64
 
 _RATE_BTN_OBJECT_NAMES: dict[Rating, str] = {
     Rating.AGAIN: "FlashcardsRateAgain",
@@ -383,9 +385,11 @@ class FlashcardsWidget(QWidget):
             ]
         )
         self.deck_table.verticalHeader().setVisible(False)
-        self.deck_table.verticalHeader().setDefaultSectionSize(44)
+        self.deck_table.verticalHeader().setDefaultSectionSize(DECK_ROW_HEIGHT)
         self.deck_table.setShowGrid(False)
         self.deck_table.setAlternatingRowColors(False)
+        self.deck_table.setMouseTracking(True)
+        self.deck_table.viewport().setMouseTracking(True)
         self.deck_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.deck_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.deck_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -394,13 +398,14 @@ class FlashcardsWidget(QWidget):
         self.deck_table.customContextMenuRequested.connect(self._on_deck_table_context_menu)
         self.deck_table.cellDoubleClicked.connect(self._on_deck_row_double_clicked)
         self.deck_table.installEventFilter(self)
+        self.deck_table.viewport().installEventFilter(self)
 
         header = self.deck_table.horizontalHeader()
-        header.setFixedHeight(36)
+        header.setFixedHeight(32)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in (1, 2, 3, 4):
             header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
-            self.deck_table.setColumnWidth(col, 92)
+            self.deck_table.setColumnWidth(col, 88)
             hdr_item = self.deck_table.horizontalHeaderItem(col)
             if hdr_item is not None:
                 hdr_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -410,7 +415,12 @@ class FlashcardsWidget(QWidget):
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
-        self.deck_table.setColumnWidth(5, 250)
+        self.deck_table.setColumnWidth(5, 148)
+        actions_hdr = self.deck_table.horizontalHeaderItem(5)
+        if actions_hdr is not None:
+            actions_hdr.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
 
         self.empty_decks_label = QLabel(
             i18n.tr("flashcards.empty_decks"),
@@ -1398,6 +1408,79 @@ class FlashcardsWidget(QWidget):
             icon_color = p.muted
         self.study_due_btn.setIcon(_make_solid_play_icon(icon_color))
 
+    def _build_deck_row_meta(
+        self,
+        deck: Deck,
+        mastery: DeckMasteryStat | None,
+    ) -> DeckRowMeta:
+        cards_label = i18n.tr(
+            "flashcards.summary.card_one"
+            if deck.total_count == 1
+            else "flashcards.summary.card_other",
+            count=deck.total_count,
+        )
+        mastered = mastery.mastered_count if mastery is not None else 0
+        review_non_mastered = mastery.review_count if mastery is not None else 0
+        learning = mastery.learning_count if mastery is not None else 0
+        has_history = bool(mastery is not None and mastery.total_reviews > 0)
+
+        if deck.total_count <= 0:
+            subtitle = cards_label
+        elif mastered > 0:
+            pct = round((mastered / deck.total_count) * 100)
+            mastery_str = i18n.tr("flashcards.row.mastered", pct=pct)
+            subtitle = f"{cards_label} · {mastery_str}"
+        elif deck.due_total > 0:
+            due_str = i18n.tr("flashcards.row.due_now", count=deck.due_total)
+            subtitle = f"{cards_label} · {due_str}"
+        else:
+            zero_due_str = i18n.tr("flashcards.row.zero_due")
+            subtitle = f"{cards_label} · {zero_due_str}"
+
+        return DeckRowMeta(
+            subtitle=subtitle,
+            total_cards=deck.total_count,
+            mastered_count=mastered,
+            review_count=review_non_mastered,
+            learning_count=learning,
+            has_history=has_history,
+        )
+
+    def _build_deck_row_menu(self, deck_id: int, parent: QWidget | None = None) -> QMenu:
+        p = self._palette or PALETTES[LIGHT]
+        menu = QMenu(parent or self)
+        menu.setObjectName("FlashcardsOverflowMenu")
+
+        manage_act = QAction(icons.icon("toc", p.muted), i18n.tr("flashcards.row.manage"), menu)
+        manage_act.setToolTip(i18n.tr("flashcards.row.manage_tooltip"))
+        manage_act.triggered.connect(lambda _=False, did=deck_id: self.show_browser(did))
+        menu.addAction(manage_act)
+
+        export_act = QAction(
+            icons.icon("download", p.muted), i18n.tr("flashcards.row.export"), menu
+        )
+        export_act.setToolTip(i18n.tr("flashcards.row.export_tooltip"))
+        export_act.triggered.connect(
+            lambda _=False, did=deck_id: self.prompt_export_decks(deck_id=did)
+        )
+        menu.addAction(export_act)
+
+        rename_act = QAction(icons.icon("pencil", p.muted), i18n.tr("flashcards.row.rename"), menu)
+        rename_act.setToolTip(i18n.tr("flashcards.row.rename_tooltip"))
+        rename_act.triggered.connect(lambda _=False, did=deck_id: self.prompt_rename_deck(did))
+        menu.addAction(rename_act)
+
+        menu.addSeparator()
+
+        delete_act = QAction(
+            icons.icon("trash", p.danger), i18n.tr("flashcards.row.delete"), menu
+        )
+        delete_act.setToolTip(i18n.tr("flashcards.row.delete_tooltip"))
+        delete_act.triggered.connect(lambda _=False, did=deck_id: self.confirm_delete_deck(did))
+        menu.addAction(delete_act)
+
+        return menu
+
     def _populate_deck_table(self) -> None:
         has_workspace = self.store.workspace is not None
         has_decks = bool(self._decks)
@@ -1413,6 +1496,7 @@ class FlashcardsWidget(QWidget):
         self.subtitle_label.setText(self._format_decks_summary())
         self._update_study_due_button()
 
+        self._deck_table_delegate.set_hovered_row(-1)
         self.deck_table.setRowCount(0)
         if not self._decks:
             self.deck_table.hide()
@@ -1422,17 +1506,31 @@ class FlashcardsWidget(QWidget):
 
         self.empty_decks_label.hide()
         self.deck_table.show()
-        header_h = self.deck_table.horizontalHeader().height() or 36
-        self.deck_card.setMaximumHeight(header_h + len(self._decks) * 46 + 2)
+        header_h = self.deck_table.horizontalHeader().height() or 32
+        self.deck_card.setMaximumHeight(header_h + len(self._decks) * DECK_ROW_HEIGHT + 4)
 
-        is_blue = self._palette is not None and self._palette.name == BLUE
-        is_dark = self._palette is not None and self._palette.name == DARK
-        col_new = QColor("#7CC2FA" if is_blue else ("#60a5fa" if is_dark else "#1d4ed8"))
-        col_learn = QColor("#E0B96A" if is_blue else ("#fbbf24" if is_dark else "#b45309"))
-        col_rev = QColor("#76C7A3" if is_blue else ("#4ade80" if is_dark else "#15803d"))
-        col_total = QColor("#EAF1FA" if is_blue else ("#e6e9ef" if is_dark else "#18181b"))
-        col_zero = QColor("#7E99BA" if is_blue else ("#9aa3b2" if is_dark else "#71717a"))
-        col_muted = QColor(self._palette.muted if self._palette else "#85837c")
+        mastery_by_deck: dict[int, DeckMasteryStat] = {}
+        if has_workspace:
+            all_cards = self.store.list_cards()
+            review_logs = self.store.list_review_logs()
+            ref_today = self._study_now.date() if self._study_now is not None else None
+            for stat in build_deck_mastery(
+                self._decks,
+                review_logs,
+                cards=all_cards,
+                today=ref_today,
+            ):
+                mastery_by_deck[stat.deck_id] = stat
+
+        p = self._palette or PALETTES[LIGHT]
+        is_blue = p.name == BLUE
+        is_dark = is_dark_theme(p)
+        col_new = QColor("#B4CAE4" if is_blue else ("#A5AEBC" if is_dark else "#57554E"))
+        col_learn = QColor("#E0B96A" if is_blue else ("#CFA968" if is_dark else "#9A7230"))
+        col_rev = QColor("#89BBE8" if is_blue else ("#8BAFD1" if is_dark else "#3B6285"))
+        col_total = QColor("#EAF1FA" if is_blue else ("#DCE1EA" if is_dark else "#2B2A27"))
+        col_zero = QColor("#6F8CB0" if is_blue else ("#555C6A" if is_dark else "#B5B2AA"))
+        play_icon_fg = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
 
         font_active = create_mono_font(pixel_size=14, weight=QFont.Weight.DemiBold)
         font_total = create_mono_font(pixel_size=14, weight=QFont.Weight.Medium)
@@ -1440,10 +1538,14 @@ class FlashcardsWidget(QWidget):
 
         for row_idx, deck in enumerate(self._decks):
             self.deck_table.insertRow(row_idx)
-            self.deck_table.setRowHeight(row_idx, 46)
+            self.deck_table.setRowHeight(row_idx, DECK_ROW_HEIGHT)
 
             name_item = QTableWidgetItem(deck.name)
             name_item.setData(Qt.ItemDataRole.UserRole, deck.id)
+            name_item.setData(
+                DECK_META_ROLE,
+                self._build_deck_row_meta(deck, mastery_by_deck.get(deck.id)),
+            )
             self.deck_table.setItem(row_idx, 0, name_item)
 
             counts = (
@@ -1459,69 +1561,51 @@ class FlashcardsWidget(QWidget):
                 item.setForeground(fg if value > 0 else col_zero)
                 self.deck_table.setItem(row_idx, col_idx, item)
 
-            # Ações da linha: Estudar + Gerenciar cards + Exportar + Renomear + Excluir
+            # Ações da linha: Study (pílula sólida se due > 0; ghost se due == 0) + menu "···"
             actions_widget = QWidget(self.deck_table)
             actions_widget.setObjectName("FlashcardsActionsCell")
             act_layout = QHBoxLayout(actions_widget)
-            act_layout.setContentsMargins(8, 0, 8, 0)
+            act_layout.setContentsMargins(4, 0, 2, 0)
             act_layout.setSpacing(6)
             act_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight)
 
+            has_due = deck.due_total > 0
             study_btn = QPushButton(i18n.tr("flashcards.study_row_btn"), actions_widget)
             study_btn.setObjectName("FlashcardsStudyRowBtn")
-            study_btn.setFixedHeight(28)
-            study_btn.setMinimumWidth(78)
-            has_due = deck.due_total > 0
-            study_btn.setEnabled(has_due)
-            study_btn.setCursor(
-                Qt.CursorShape.PointingHandCursor if has_due else Qt.CursorShape.ArrowCursor
-            )
-            study_btn.setToolTip(
-                i18n.tr("flashcards.study_row_tooltip")
-                if has_due
-                else i18n.tr("flashcards.study_row_empty_tooltip")
-            )
-            study_btn.clicked.connect(lambda _=False, did=deck.id: self.start_study(did))
+            study_btn.setProperty("due", "true" if has_due else "false")
+            study_btn.setFixedHeight(26)
+            study_btn.setMinimumWidth(74 if has_due else 60)
+            study_btn.setEnabled(True)
+            study_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            if has_due:
+                study_btn.setIcon(_make_solid_play_icon(play_icon_fg))
+                study_btn.setIconSize(QSize(9, 9))
+                study_btn.setToolTip(i18n.tr("flashcards.study_row_tooltip"))
+                study_btn.clicked.connect(lambda _=False, did=deck.id: self.start_study(did))
+            else:
+                study_btn.setToolTip(
+                    i18n.tr("flashcards.study_row_free_tooltip")
+                    if deck.total_count > 0
+                    else i18n.tr("flashcards.study_row_empty_tooltip")
+                )
+                if deck.total_count > 0:
+                    study_btn.clicked.connect(
+                        lambda _=False, did=deck.id: self.start_free_review(deck_id=did)
+                    )
+                else:
+                    study_btn.clicked.connect(lambda _=False, did=deck.id: self.start_study(did))
 
-            browse_btn = QToolButton(actions_widget)
-            browse_btn.setIcon(icons.icon("toc", col_muted.name()))
-            browse_btn.setIconSize(QSize(14, 14))
-            browse_btn.setFixedSize(28, 28)
-            browse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            browse_btn.setToolTip(i18n.tr("flashcards.row.manage_tooltip"))
-            browse_btn.clicked.connect(lambda _=False, did=deck.id: self.show_browser(did))
-
-            export_row_btn = QToolButton(actions_widget)
-            export_row_btn.setIcon(icons.icon("download", col_muted.name()))
-            export_row_btn.setIconSize(QSize(14, 14))
-            export_row_btn.setFixedSize(28, 28)
-            export_row_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            export_row_btn.setToolTip(i18n.tr("flashcards.row.export_tooltip"))
-            export_row_btn.clicked.connect(
-                lambda _=False, did=deck.id: self.prompt_export_decks(deck_id=did)
-            )
-
-            rename_btn = QToolButton(actions_widget)
-            rename_btn.setIcon(icons.icon("pencil", col_muted.name()))
-            rename_btn.setIconSize(QSize(14, 14))
-            rename_btn.setFixedSize(28, 28)
-            rename_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            rename_btn.setToolTip(i18n.tr("flashcards.row.rename_tooltip"))
-            rename_btn.clicked.connect(lambda _=False, did=deck.id: self.prompt_rename_deck(did))
-
-            del_btn = QToolButton(actions_widget)
-            del_btn.setIcon(icons.icon("trash", col_muted.name()))
-            del_btn.setIconSize(QSize(14, 14))
-            del_btn.setFixedSize(28, 28)
-            del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            del_btn.setToolTip(i18n.tr("flashcards.row.delete_tooltip"))
-            del_btn.clicked.connect(lambda _=False, did=deck.id: self.confirm_delete_deck(did))
+            row_more_btn = QToolButton(actions_widget)
+            row_more_btn.setObjectName("FlashcardsRowMoreBtn")
+            row_more_btn.setText("···")
+            row_more_btn.setFixedSize(26, 26)
+            row_more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            row_more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            row_more_btn.setToolTip(i18n.tr("flashcards.row.more_tooltip"))
+            row_more_btn.setMenu(self._build_deck_row_menu(deck.id, parent=row_more_btn))
 
             act_layout.addWidget(study_btn)
-            act_layout.addWidget(browse_btn)
-            act_layout.addWidget(export_row_btn)
-            act_layout.addWidget(rename_btn)
-            act_layout.addWidget(del_btn)
+            act_layout.addWidget(row_more_btn)
             self.deck_table.setItem(row_idx, 5, QTableWidgetItem(""))
             self.deck_table.setCellWidget(row_idx, 5, actions_widget)
 
@@ -2689,6 +2773,16 @@ class FlashcardsWidget(QWidget):
                 anchor = QPointF(pad_w * 0.5, pad_h * 0.5)
             if self.scratchpad.handle_zoom_wheel(event, anchor=anchor):
                 return True
+        elif (
+            hasattr(self, "deck_table")
+            and obj is self.deck_table.viewport()
+            and event.type() in (QEvent.Type.MouseMove, QEvent.Type.Leave)
+        ):
+            if event.type() == QEvent.Type.Leave:
+                self._deck_table_delegate.set_hovered_row(-1)
+            else:
+                idx = self.deck_table.indexAt(event.position().toPoint())
+                self._deck_table_delegate.set_hovered_row(idx.row() if idx.isValid() else -1)
         elif (
             obj is getattr(self, "deck_table", None)
             and event.type() == QEvent.Type.KeyPress

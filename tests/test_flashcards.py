@@ -1456,10 +1456,10 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
 
         # Linha 0 = "Ativo" (ordem alfabética), Linha 1 = "Vazio"
         light_expected = {
-            1: ("#1d4ed8", QFont.Weight.DemiBold),
-            2: ("#b45309", QFont.Weight.DemiBold),
-            3: ("#15803d", QFont.Weight.DemiBold),
-            4: ("#18181b", QFont.Weight.Medium),
+            1: ("#57554e", QFont.Weight.DemiBold),
+            2: ("#9a7230", QFont.Weight.DemiBold),
+            3: ("#3b6285", QFont.Weight.DemiBold),
+            4: ("#2b2a27", QFont.Weight.Medium),
         }
         for col, (hex_color, weight) in light_expected.items():
             active_item = widget.deck_table.item(0, col)
@@ -1470,26 +1470,26 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             self.assertEqual(active_item.foreground().color().name().lower(), hex_color)
             self.assertEqual(zero_item.font().pixelSize(), 14)
             self.assertEqual(zero_item.font().weight(), QFont.Weight.Normal)
-            self.assertEqual(zero_item.foreground().color().name().lower(), "#71717a")
+            self.assertEqual(zero_item.foreground().color().name().lower(), "#b5b2aa")
 
         # Tema escuro
         widget.apply_theme(theme.palette(theme.DARK))
         self._app.processEvents()
 
         dark_expected = {
-            1: "#60a5fa",
-            2: "#fbbf24",
-            3: "#4ade80",
-            4: "#e6e9ef",
+            1: "#a5aebc",
+            2: "#cfa968",
+            3: "#8bafd1",
+            4: "#dce1ea",
         }
         for col, hex_color in dark_expected.items():
             active_item = widget.deck_table.item(0, col)
             zero_item = widget.deck_table.item(1, col)
             assert active_item is not None and zero_item is not None
             self.assertEqual(active_item.foreground().color().name().lower(), hex_color)
-            self.assertEqual(zero_item.foreground().color().name().lower(), "#9aa3b2")
+            self.assertEqual(zero_item.foreground().color().name().lower(), "#555c6a")
 
-        # Tema azul-ardósia (BLUE): Total claro, semânticos suaves e bom contraste WCAG sobre #243B5C
+        # Tema azul-ardósia (BLUE): Total claro, semânticos suaves e bom contraste WCAG sobre editor_bg
         def _rel_luminance(hex_rgb: str) -> float:
             h = hex_rgb.lstrip("#")
             chans = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
@@ -1508,12 +1508,12 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         self._app.processEvents()
 
         blue_expected = {
-            1: "#7cc2fa",
+            1: "#b4cae4",
             2: "#e0b96a",
-            3: "#76c7a3",
+            3: "#89bbe8",
             4: "#eaf1fa",
         }
-        row_bg = blue_palette.input_bg  # #243B5C
+        row_bg = blue_palette.editor_bg
         for col, hex_color in blue_expected.items():
             active_item = widget.deck_table.item(0, col)
             zero_item = widget.deck_table.item(1, col)
@@ -1521,7 +1521,7 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             fg_hex = active_item.foreground().color().name().lower()
             zero_hex = zero_item.foreground().color().name().lower()
             self.assertEqual(fg_hex, hex_color)
-            self.assertEqual(zero_hex, "#7e99ba")
+            self.assertEqual(zero_hex, "#6f8cb0")
             self.assertGreaterEqual(
                 _contrast_ratio(fg_hex, row_bg),
                 4.5,
@@ -1533,7 +1533,7 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
                 f"Low contrast for zero counter ({zero_hex} on {row_bg})",
             )
 
-        # QSS do tema azul não usa branco chapado nem grafite-carvão nos botões dos Flashcards
+        # QSS do tema azul usa pílula azul-ardósia/mist-blue harmônica com Statistics
         blue_qss = theme.stylesheet(blue_palette)
         self.assertIn(
             "QPushButton#FlashcardsPrimaryBtn {\n    background-color: #365785;", blue_qss
@@ -1542,11 +1542,12 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             "QPushButton#FlashcardsStudyDueBtn {\n    background-color: #89BBE8;", blue_qss
         )
         self.assertIn(
-            "QTableWidget QPushButton#FlashcardsStudyRowBtn {\n    background-color: #467BB5;",
+            "QTableWidget QPushButton#FlashcardsStudyRowBtn {\n    background-color: #89BBE8;",
             blue_qss,
         )
         self.assertIn(
-            "QTableWidget QPushButton#FlashcardsStudyRowBtn:disabled {\n    background-color: #203452;",
+            'QTableWidget QPushButton#FlashcardsStudyRowBtn[due="false"] {\n'
+            "    background-color: transparent;",
             blue_qss,
         )
         self.assertNotIn(
@@ -1591,32 +1592,35 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
         widget.store.review_card(c2.id, Rating.EASY, now=now - timedelta(days=5))
 
         self.assertEqual(widget.deck_table.frameShape(), QFrame.Shape.NoFrame)
+        self.assertFalse(widget.deck_table.showGrid())
 
         expected_review_by_theme = {
-            theme.LIGHT: "#15803d",
-            theme.DARK: "#4ade80",
-            theme.BLUE: "#76c7a3",
+            theme.LIGHT: "#3b6285",
+            theme.DARK: "#8bafd1",
+            theme.BLUE: "#89bbe8",
         }
 
         for theme_name, expected_rev_hex in expected_review_by_theme.items():
             pal = theme.palette(theme_name)
             qss = theme.stylesheet(pal)
-            # Itens internos sem borda/border-radius próprio (evita bordas duplas/cantos picotados)
+            # Lista editorial sem gaiola externa, sem fundo cinza-bege no header e sem bordas verticais
             self.assertIn(
-                "QTableWidget#FlashcardsDeckTable::item {\n    padding: 6px 10px;\n"
+                "QFrame#FlashcardsDeckCard {\n    background: transparent;\n"
                 "    border: none;\n    border-radius: 0px;\n}",
                 qss,
             )
             self.assertIn(
-                "QTableWidget#FlashcardsDeckTable QHeaderView::section:first {\n"
-                "    border-top-left-radius: 7px;\n}",
+                "QTableWidget#FlashcardsDeckTable::item {\n    padding: 6px 8px;\n"
+                "    border: none;\n    border-radius: 0px;\n}",
                 qss,
             )
             self.assertIn(
-                "QTableWidget#FlashcardsDeckTable QHeaderView::section:last {\n"
-                "    border-top-right-radius: 7px;\n}",
+                "QTableWidget#FlashcardsDeckTable QHeaderView::section {\n"
+                "    background: transparent;",
                 qss,
             )
+            self.assertNotIn("QTableWidget#FlashcardsDeckTable QHeaderView::section:first", qss)
+            self.assertNotIn("QTableWidget#FlashcardsDeckTable QHeaderView::section:last", qss)
 
             widget.apply_theme(pal)
             widget.deck_table.selectRow(1)  # Seleciona a última linha ("Sistema Operacional")
@@ -1629,41 +1633,49 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
             delegate = widget.deck_table.itemDelegate()
             model = widget.deck_table.model()
 
-            # 1) Linha 0 (não última) desenha o divisor 1px na borda inferior
-            img_row0 = QImage(92, 46, QImage.Format.Format_ARGB32)
-            img_row0.fill(QColor(pal.input_bg))
+            # 1) Linha 0 (não última) desenha o divisor hairline 1px na borda inferior (e nenhuma borda vertical)
+            img_row0 = QImage(88, 64, QImage.Format.Format_ARGB32)
+            img_row0.fill(QColor(pal.editor_bg))
             p0 = QPainter(img_row0)
             opt0 = QStyleOptionViewItem()
-            opt0.rect = QRect(0, 0, 92, 46)
+            opt0.rect = QRect(0, 0, 88, 64)
             opt0.widget = widget.deck_table
             delegate.paint(p0, opt0, model.index(0, 3))
             p0.end()
             self.assertEqual(
-                img_row0.pixelColor(46, 45).name().lower(),
-                QColor(pal.border).name().lower(),
+                img_row0.pixelColor(44, 63).name().lower(),
+                delegate.divider_color.name().lower(),
+            )
+            # Nenhuma borda vertical na lateral esquerda/direita da célula
+            self.assertEqual(
+                img_row0.pixelColor(0, 32).name().lower(),
+                QColor(pal.editor_bg).name().lower(),
+            )
+            self.assertEqual(
+                img_row0.pixelColor(87, 32).name().lower(),
+                QColor(pal.editor_bg).name().lower(),
             )
 
-            # 2) Última linha (row 1) NÃO desenha divisor inferior (sem borda dupla com o QFrame)
-            img_row1 = QImage(92, 46, QImage.Format.Format_ARGB32)
-            img_row1.fill(QColor(pal.input_bg))
+            # 2) Última linha (row 1) NÃO desenha divisor inferior
+            img_row1 = QImage(88, 64, QImage.Format.Format_ARGB32)
+            img_row1.fill(QColor(pal.editor_bg))
             p1 = QPainter(img_row1)
             opt1 = QStyleOptionViewItem()
-            opt1.rect = QRect(0, 0, 92, 46)
+            opt1.rect = QRect(0, 0, 88, 64)
             opt1.widget = widget.deck_table
             delegate.paint(p1, opt1, model.index(1, 3))
             p1.end()
             self.assertEqual(
-                img_row1.pixelColor(46, 45).name().lower(),
-                QColor(pal.input_bg).name().lower(),
+                img_row1.pixelColor(44, 63).name().lower(),
+                QColor(pal.editor_bg).name().lower(),
             )
 
-            # 3) Com a última linha selecionada, a cor semântica de Review=1 (verde) é preservada
-            #    (não vira branco de selection-color)
-            img_sel = QImage(92, 46, QImage.Format.Format_ARGB32)
-            img_sel.fill(QColor(pal.input_bg))
+            # 3) Com a última linha selecionada, a cor semântica de Review=1 (azul-ardósia) é preservada
+            img_sel = QImage(88, 64, QImage.Format.Format_ARGB32)
+            img_sel.fill(QColor(pal.editor_bg))
             ps = QPainter(img_sel)
             opt_sel = QStyleOptionViewItem()
-            opt_sel.rect = QRect(0, 0, 92, 46)
+            opt_sel.rect = QRect(0, 0, 88, 64)
             opt_sel.widget = widget.deck_table
             opt_sel.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Selected
             delegate.paint(ps, opt_sel, model.index(1, 3))
@@ -1671,8 +1683,8 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
 
             target_rgb = QColor(expected_rev_hex)
             found_semantic_pixel = False
-            for y in range(6, 40):
-                for x in range(25, 67):
+            for y in range(12, 52):
+                for x in range(20, 68):
                     c = img_sel.pixelColor(x, y)
                     if (
                         abs(c.red() - target_rgb.red()) <= 35
@@ -1685,7 +1697,7 @@ class FlashcardsWidgetAndWindowTests(unittest.TestCase):
                     break
             self.assertTrue(
                 found_semantic_pixel,
-                f"Expected semantic green ({expected_rev_hex}) preserved on selected last row in {theme_name}",
+                f"Expected semantic slate-blue ({expected_rev_hex}) preserved on selected last row in {theme_name}",
             )
 
     def test_free_review_cram_mode_isolates_sm2_and_stats(self) -> None:

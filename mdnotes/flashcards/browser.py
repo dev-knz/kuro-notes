@@ -99,14 +99,16 @@ class DeckTableItemDelegate(QStyledItemDelegate):
         self._stats_colors = stats_colors(palette)
         is_blue = palette.name == BLUE
         is_dark = is_dark_theme(palette)
-        self._divider_color = QColor(palette.border)
         if is_blue:
+            self._divider_color = QColor("#2B4468")
             self._selected_bg = QColor(116, 176, 234, 28)
             self._hover_bg = QColor(190, 216, 248, 16)
         elif is_dark:
+            self._divider_color = QColor("#2A2E38")
             self._selected_bg = QColor(255, 255, 255, 14)
             self._hover_bg = QColor(255, 255, 255, 8)
         else:
+            self._divider_color = QColor("#E8E5DE")
             self._selected_bg = QColor(38, 62, 86, 12)
             self._hover_bg = QColor(38, 62, 86, 7)
 
