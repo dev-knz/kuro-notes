@@ -268,8 +268,135 @@ class StudyStatsEngineTests(unittest.TestCase):
                 # c1 graduou para +4 dias (Easy), c2 continua novo (Hoje)
                 self.assertEqual(dash.forecast[0].due_count, 1)
                 self.assertEqual(dash.forecast[4].due_count, 1)
+                assert dash.readiness is not None
+                assert dash.weekly is not None
+                assert dash.forecast_summary is not None
+                self.assertEqual(dash.readiness.done_today, 1)
+                self.assertEqual(dash.readiness.due_today, 1)
+                self.assertEqual(dash.weekly.active_days, 1)
             finally:
                 fc.close()
+
+    def test_readiness_metrics_empty_above_on_below_and_local_done_today(self) -> None:
+        from mdnotes.study_stats import build_readiness_metrics
+
+        tz = timezone(timedelta(hours=-4))
+        today = date(2026, 12, 30)
+
+        # Vazio
+        empty = build_readiness_metrics([], [], today, target_pct=90, period_days=30, tz=tz)
+        self.assertIsNone(empty.accuracy_pct)
+        self.assertIsNone(empty.delta_from_target)
+        self.assertEqual(empty.status, "empty")
+        self.assertEqual(empty.done_today, 0)
+        self.assertEqual(empty.due_today, 0)
+        self.assertEqual(empty.estimated_minutes, 0)
+
+        # Acima da meta (19 good + 1 again = 95%), 2 revisões hoje no fuso local
+        decks = [{"id": 1, "name": "Redes", "due_total": 4}]
+        events = [
+            {"rating": "good", "reviewed_at": "2026-12-30T15:00:00+00:00"},  # 11h local -> hoje
+            {"rating": "easy", "reviewed_at": "2026-12-30T16:00:00+00:00"},  # 12h local -> hoje
+            {"rating": "again", "reviewed_at": "2026-12-28T14:00:00+00:00"},
+        ] + [
+            {"rating": "good", "reviewed_at": "2026-12-27T14:00:00+00:00"} for _ in range(17)
+        ]
+        above = build_readiness_metrics(events, decks, today, target_pct=90, period_days=30, tz=tz)
+        self.assertEqual(above.accuracy_pct, 95.0)
+        self.assertEqual(above.delta_from_target, 5.0)
+        self.assertEqual(above.status, "above")
+        self.assertEqual(above.done_today, 2)
+        self.assertEqual(above.due_today, 4)
+        self.assertEqual(above.estimated_minutes, 3)  # ceil(4 * 45 / 60) = 3
+
+        # Exatamente na meta (9/10 = 90%)
+        on_events = [{"rating": "good", "reviewed_at": "2026-12-29T15:00:00+00:00"}] * 9 + [
+            {"rating": "again", "reviewed_at": "2026-12-29T15:00:00+00:00"}
+        ]
+        on = build_readiness_metrics(on_events, [], today, target_pct=90, period_days=30, tz=tz)
+        self.assertEqual(on.status, "on")
+        self.assertEqual(on.delta_from_target, 0.0)
+        self.assertEqual(on.estimated_minutes, 0)
+
+        # Abaixo da meta (4/5 = 80%)
+        below_events = [{"rating": "good", "reviewed_at": "2026-12-29T15:00:00+00:00"}] * 4 + [
+            {"rating": "again", "reviewed_at": "2026-12-29T15:00:00+00:00"}
+        ]
+        below = build_readiness_metrics(below_events, decks, today, target_pct=90, period_days=30, tz=tz)
+        self.assertEqual(below.status, "below")
+        self.assertEqual(below.delta_from_target, -10.0)
+
+    def test_weekly_consistency_monday_to_sunday(self) -> None:
+        from mdnotes.study_stats import build_weekly_consistency
+
+        tz = timezone(timedelta(hours=-4))
+        # 2026-12-30 é quarta-feira (weekday=2) -> semana vai de 28/12 (Seg) a 03/01 (Dom)
+        wed = date(2026, 12, 30)
+        pomos = [
+            PomodoroSession(
+                timestamp=datetime(2026, 12, 28, 11, 0, tzinfo=tz).isoformat(),
+                date="2026-12-28",
+                duration_minutes=25,
+                target="Redes",
+                subject="Redes",
+            ),
+        ]
+        reviews = [
+            {"rating": "good", "reviewed_at": "2026-12-30T15:00:00+00:00"},
+        ]
+        activity = [
+            {
+                "start_ts": datetime(2026, 12, 29, 10, 0, tzinfo=tz).isoformat(),
+                "end_ts": datetime(2026, 12, 29, 10, 10, tzinfo=tz).isoformat(),
+                "date": "2026-12-29",
+                "duration_seconds": 600,
+                "subject": "Geral",
+            },
+        ]
+        wk = build_weekly_consistency(wed, pomos, reviews, activity_entries=activity, tz=tz)
+        self.assertEqual(len(wk.days), 7)
+        self.assertEqual(wk.days[0].date, date(2026, 12, 28))
+        self.assertEqual(wk.days[6].date, date(2027, 1, 3))
+        self.assertEqual(wk.active_days, 3)
+        self.assertTrue(wk.days[0].active)
+        self.assertTrue(wk.days[1].active)
+        self.assertTrue(wk.days[2].active)
+        self.assertTrue(wk.days[2].is_today)
+        self.assertFalse(wk.days[3].active)
+
+    def test_forecast_summary_year_rollover_peak_and_empty(self) -> None:
+        from mdnotes.study_stats import ForecastDay, build_forecast_summary
+
+        # Sem cards
+        empty_days = [
+            ForecastDay(day=date(2026, 12, 30) + timedelta(days=i), offset_days=i, due_count=0, overdue_count=0)
+            for i in range(7)
+        ]
+        empty_sum = build_forecast_summary(empty_days)
+        self.assertFalse(empty_sum.has_peak)
+        self.assertIsNone(empty_sum.peak_date)
+        self.assertEqual(empty_sum.total_upcoming, 0)
+
+        # Virada de ano com pico em 12/01
+        counts = [2, 3, 1, 3, 1, 1, 1, 1, 1, 1, 1, 0, 0, 6]
+        days = [
+            ForecastDay(
+                day=date(2026, 12, 30) + timedelta(days=i),
+                offset_days=i,
+                due_count=c,
+                overdue_count=0,
+            )
+            for i, c in enumerate(counts)
+        ]
+        summary = build_forecast_summary(days)
+        self.assertTrue(summary.has_peak)
+        self.assertEqual(summary.today_count, 2)
+        self.assertEqual(summary.tomorrow_count, 3)
+        self.assertEqual(summary.rest_count, 17)
+        self.assertEqual(summary.total_upcoming, 20)
+        self.assertEqual(summary.peak_date, date(2027, 1, 12))
+        self.assertEqual(summary.peak_count, 6)
+        self.assertEqual(summary.horizon_days, 14)
 
 
 if __name__ == "__main__":

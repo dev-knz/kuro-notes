@@ -6,6 +6,7 @@ Agrega dados locais de `PomodoroLogStore` (sessões de foco) e `FlashcardStore`
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone, tzinfo
@@ -105,6 +106,54 @@ class StudyTimeSlice:
 
 
 @dataclass(frozen=True)
+class ReadinessMetrics:
+    """Métricas de prontidão (acerto vs meta, concluídos hoje, pendentes e estimativa)."""
+
+    accuracy_pct: float | None
+    target_pct: int
+    delta_from_target: float | None
+    done_today: int
+    due_today: int
+    estimated_minutes: int
+    status: str  # "above" | "on" | "below" | "empty"
+    period_reviews: int = 0
+
+
+@dataclass(frozen=True)
+class WeeklyDay:
+    """Estado de atividade de um dia da semana local (segunda a domingo)."""
+
+    date: date
+    weekday_index: int  # 0=Mon .. 6=Sun
+    active: bool
+    is_today: bool
+    focus_seconds: int = 0
+    cards_reviewed: int = 0
+
+
+@dataclass(frozen=True)
+class WeeklyConsistency:
+    """Consistência dos 7 dias da semana local atual."""
+
+    days: tuple[WeeklyDay, ...]
+    active_days: int
+
+
+@dataclass(frozen=True)
+class ForecastSummary:
+    """Resumo numérico independente de idioma para a previsão de revisões."""
+
+    today_count: int
+    tomorrow_count: int
+    rest_count: int
+    peak_date: date | None
+    peak_count: int
+    horizon_days: int
+    total_upcoming: int
+    has_peak: bool
+
+
+@dataclass(frozen=True)
 class StudyDashboardData:
     """Snapshot consolidado para renderização do painel de estatísticas."""
 
@@ -123,6 +172,9 @@ class StudyDashboardData:
     forecast: tuple[ForecastDay, ...]
     period_pomodoro_seconds: int = 0
     period_active_seconds: int = 0
+    readiness: ReadinessMetrics | None = None
+    weekly: WeeklyConsistency | None = None
+    forecast_summary: ForecastSummary | None = None
 
 
 def local_timezone(tz: tzinfo | None = None) -> tzinfo:
@@ -794,6 +846,183 @@ def build_due_forecast(
     return forecast
 
 
+DEFAULT_SECONDS_PER_CARD = 45.0
+
+
+def build_readiness_metrics(
+    review_events: Iterable[Any],
+    decks: Iterable[Any],
+    today: date,
+    target_pct: int = 90,
+    period_days: int | None = 30,
+    *,
+    cards: Iterable[Any] | None = None,
+    seconds_per_card: float | None = None,
+    tz: tzinfo | None = None,
+) -> ReadinessMetrics:
+    """Calcula prontidão (taxa de acerto vs meta, feitos hoje, pendentes e tempo estimado)."""
+    start_date = (
+        today - timedelta(days=max(1, int(period_days)) - 1)
+        if period_days is not None
+        else None
+    )
+    period_reviews = 0
+    period_positive = 0
+    done_today = 0
+
+    for event in review_events:
+        day = _review_local_date(event, tz=tz)
+        if day is None or day > today:
+            continue
+        if day == today:
+            done_today += 1
+        if start_date is None or day >= start_date:
+            period_reviews += 1
+            if _is_positive_rating(_field(event, "rating", "")):
+                period_positive += 1
+
+    if period_reviews > 0:
+        accuracy_pct: float | None = round((period_positive / period_reviews) * 100.0, 1)
+        delta: float | None = round(accuracy_pct - float(target_pct), 1)
+        if accuracy_pct > target_pct:
+            status = "above"
+        elif accuracy_pct == target_pct:
+            status = "on"
+        else:
+            status = "below"
+    else:
+        accuracy_pct = None
+        delta = None
+        status = "empty"
+
+    if cards is not None:
+        fc = build_due_forecast(decks, today, horizon_days=1, cards=cards, tz=tz)
+        due_today = fc[0].total_count if fc else 0
+    else:
+        due_today = 0
+        for d in decks:
+            val = _field(d, "due_total", None)
+            if val is not None:
+                due_today += max(0, int(val))
+            else:
+                due_today += (
+                    max(0, int(_field(d, "new_count", 0) or 0))
+                    + max(0, int(_field(d, "learning_count", 0) or 0))
+                    + max(0, int(_field(d, "review_count", 0) or 0))
+                )
+
+    if due_today <= 0:
+        estimated_minutes = 0
+    else:
+        pace_s = (
+            max(10.0, min(300.0, float(seconds_per_card)))
+            if seconds_per_card is not None
+            else DEFAULT_SECONDS_PER_CARD
+        )
+        estimated_minutes = max(1, int(math.ceil((due_today * pace_s) / 60.0)))
+
+    return ReadinessMetrics(
+        accuracy_pct=accuracy_pct,
+        target_pct=int(target_pct),
+        delta_from_target=delta,
+        done_today=done_today,
+        due_today=due_today,
+        estimated_minutes=estimated_minutes,
+        status=status,
+        period_reviews=period_reviews,
+    )
+
+
+def build_weekly_consistency(
+    end_date: date,
+    pomodoro_entries: Iterable[Any],
+    review_events: Iterable[Any],
+    activity_entries: Iterable[Any] | None = None,
+    *,
+    tz: tzinfo | None = None,
+) -> WeeklyConsistency:
+    """Retorna os 7 dias da semana local atual (segunda a domingo) com atividade real."""
+    monday = end_date - timedelta(days=end_date.weekday())
+    sunday = monday + timedelta(days=6)
+
+    slices, _, _ = deduplicate_study_time(
+        pomodoro_entries,
+        activity_entries if activity_entries is not None else (),
+        tz=tz,
+    )
+    focus_by_day: dict[date, int] = {}
+    for sl in slices:
+        if monday <= sl.day <= sunday and sl.duration_seconds > 0:
+            focus_by_day[sl.day] = focus_by_day.get(sl.day, 0) + sl.duration_seconds
+
+    reviews_by_day: dict[date, int] = {}
+    for event in review_events:
+        day = _review_local_date(event, tz=tz)
+        if day is not None and monday <= day <= sunday:
+            reviews_by_day[day] = reviews_by_day.get(day, 0) + 1
+
+    days: list[WeeklyDay] = []
+    active_days = 0
+    for idx in range(7):
+        d = monday + timedelta(days=idx)
+        focus_s = focus_by_day.get(d, 0)
+        rev_count = reviews_by_day.get(d, 0)
+        is_active = (focus_s >= 30) or (rev_count > 0)
+        if is_active:
+            active_days += 1
+        days.append(
+            WeeklyDay(
+                date=d,
+                weekday_index=idx,
+                active=is_active,
+                is_today=(d == end_date),
+                focus_seconds=focus_s,
+                cards_reviewed=rev_count,
+            )
+        )
+
+    return WeeklyConsistency(days=tuple(days), active_days=active_days)
+
+
+def build_forecast_summary(forecast_days: Iterable[ForecastDay]) -> ForecastSummary:
+    """Resume a previsão de revisões de forma neutra para formatação localizada."""
+    days = list(forecast_days)
+    if not days:
+        return ForecastSummary(
+            today_count=0,
+            tomorrow_count=0,
+            rest_count=0,
+            peak_date=None,
+            peak_count=0,
+            horizon_days=0,
+            total_upcoming=0,
+            has_peak=False,
+        )
+
+    today_count = days[0].total_count
+    tomorrow_count = days[1].total_count if len(days) >= 2 else 0
+    rest_count = sum(d.total_count for d in days[2:])
+    total_upcoming = tomorrow_count + rest_count
+
+    peak_day: ForecastDay | None = None
+    for d in days:
+        if d.total_count <= 0:
+            continue
+        if peak_day is None or d.total_count > peak_day.total_count:
+            peak_day = d
+
+    return ForecastSummary(
+        today_count=today_count,
+        tomorrow_count=tomorrow_count,
+        rest_count=rest_count,
+        peak_date=peak_day.day if peak_day is not None else None,
+        peak_count=peak_day.total_count if peak_day is not None else 0,
+        horizon_days=len(days),
+        total_upcoming=total_upcoming,
+        has_peak=peak_day is not None and peak_day.total_count > 0,
+    )
+
+
 def build_study_dashboard(
     pomodoro_entries: Iterable[Any],
     decks: Iterable[Any],
@@ -802,7 +1031,7 @@ def build_study_dashboard(
     *,
     activity_entries: Iterable[Any] = (),
     period_days: int | None = 30,
-    heatmap_days: int = 210,
+    heatmap_days: int = 140,
     forecast_days: int = 14,
     today: date | None = None,
     tz: tzinfo | None = None,
@@ -895,6 +1124,24 @@ def build_study_dashboard(
     due_today_total = forecast[0].total_count if forecast else 0
     overdue_total = forecast[0].overdue_count if forecast else 0
 
+    readiness = build_readiness_metrics(
+        rev_list,
+        deck_list,
+        ref_today,
+        target_pct=90,
+        period_days=period_days,
+        cards=card_list,
+        tz=tz,
+    )
+    weekly = build_weekly_consistency(
+        ref_today,
+        pomo_list,
+        rev_list,
+        activity_entries=act_list,
+        tz=tz,
+    )
+    forecast_summary = build_forecast_summary(forecast)
+
     return StudyDashboardData(
         today=ref_today,
         period_days=period_days,
@@ -911,4 +1158,7 @@ def build_study_dashboard(
         forecast=forecast,
         period_pomodoro_seconds=period_pomodoro_seconds,
         period_active_seconds=period_active_seconds,
+        readiness=readiness,
+        weekly=weekly,
+        forecast_summary=forecast_summary,
     )
