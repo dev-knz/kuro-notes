@@ -236,9 +236,10 @@ class PomodoroCalendarIntegrationTests(unittest.TestCase):
         cal.apply_theme(theme.palette(theme.LIGHT))
 
         self.assertEqual(cal.focus_minutes_for_date(today_iso), 25)
-        self.assertEqual(cal.summary_today_label.text(), "Today: 25m (1 cycle)")
+        self.assertEqual(cal.summary_active_label.text(), "Active today: 0m")
+        self.assertEqual(cal.summary_today_label.text(), "Pomodoro: 25m (1 cycle)")
         self.assertEqual(cal.summary_week_label.text(), "Last 7 days: 1h (2 cycles)")
-        self.assertEqual(cal.summary_flashcards_label.text(), "Flashcards: 1 today · 2 (7d)")
+        self.assertEqual(cal.summary_flashcards_label.text(), "Reviewed: 1 today · 2 (7d)")
         self.assertIn("Matemática (1h)", cal.summary_targets_label.text())
 
         today_cell = next(cell for cell in cal._cells if cell.date == today_qdate)
@@ -248,9 +249,10 @@ class PomodoroCalendarIntegrationTests(unittest.TestCase):
         # Troca para PT-BR atualiza resumo e tooltip
         i18n.set_language(i18n.LANG_PT_BR)
         cal.retranslate_ui()
-        self.assertEqual(cal.summary_today_label.text(), "Hoje: 25m (1 ciclo)")
+        self.assertEqual(cal.summary_active_label.text(), "Ativo hoje: 0m")
+        self.assertEqual(cal.summary_today_label.text(), "Pomodoro: 25m (1 ciclo)")
         self.assertEqual(cal.summary_week_label.text(), "Últimos 7 dias: 1h (2 ciclos)")
-        self.assertEqual(cal.summary_flashcards_label.text(), "Flashcards: 1 hoje · 2 (7d)")
+        self.assertEqual(cal.summary_flashcards_label.text(), "Revisados: 1 hoje · 2 (7d)")
         self.assertIn("Foco: 25m", today_cell.toolTip())
 
         cal.grab()

@@ -265,10 +265,10 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win.sidebar.new_infinite_action.text(), "Infinite canvas")
             self.assertEqual(win.right_sidebar.tasks_title.text(), "Tasks")
             self.assertEqual(win.calendar_view.today_btn.text(), "Today")
-            self.assertEqual(win.calendar_view.month_stats_badge.text(), "No tasks this month")
+            self.assertEqual(win.calendar_view.month_stats_badge.text(), "no tasks")
             self.assertEqual(
                 [lbl.text() for lbl in win.calendar_view._weekday_labels],
-                ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"],
+                ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
             )
             self.assertEqual(
                 win.calendar_view.day_task_input.placeholderText(), "Add task… (Enter)"
@@ -362,10 +362,10 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             self.assertEqual(win.sidebar.new_infinite_action.text(), "Quadro infinito")
             self.assertEqual(win.right_sidebar.tasks_title.text(), "Tarefas")
             self.assertEqual(win.calendar_view.today_btn.text(), "Hoje")
-            self.assertEqual(win.calendar_view.month_stats_badge.text(), "Sem tarefas no mês")
+            self.assertEqual(win.calendar_view.month_stats_badge.text(), "sem tarefas")
             self.assertEqual(
                 [lbl.text() for lbl in win.calendar_view._weekday_labels],
-                ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"],
+                ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"],
             )
             self.assertEqual(
                 win.calendar_view.day_task_input.placeholderText(), "Marcar tarefa… (Enter)"

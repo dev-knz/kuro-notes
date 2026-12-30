@@ -99,6 +99,11 @@ def qdate_weekday_sunday_zero(qdate: QDate) -> int:
     return qdate.dayOfWeek() % 7
 
 
+def qdate_weekday_monday_zero(qdate: QDate) -> int:
+    """Converte QDate.dayOfWeek() (1=Seg..7=Dom) para índice 0=Seg..6=Dom."""
+    return qdate.dayOfWeek() - 1
+
+
 def normalize_iso_date(value: str | QDate | None) -> str | None:
     """Normaliza uma data para string ISO 'YYYY-MM-DD' ou retorna None se inválida/vazia."""
     if value is None:
@@ -131,6 +136,13 @@ def format_month_year(year: int, month: int, language: str | None = None) -> str
     return f"{name} {year}"
 
 
+def format_month_short(month: int, language: str | None = None) -> str:
+    """Ex.: 'Nov' (en) ou 'nov' (pt_BR)."""
+    lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
+    shorts = MONTH_SHORT_PT if lang == i18n.LANG_PT_BR else MONTH_SHORT_EN
+    return shorts[max(1, min(12, month)) - 1]
+
+
 def format_day_heading(qdate: QDate, language: str | None = None) -> str:
     """Ex.: 'Wednesday, December 16' (en) ou 'Quarta, 16 de dezembro' (pt_BR)."""
     lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
@@ -141,6 +153,19 @@ def format_day_heading(qdate: QDate, language: str | None = None) -> str:
         return f"{weekday}, {qdate.day()} de {month}"
     weekday = WEEKDAY_FULL_EN[idx]
     month = MONTH_NAMES_EN[qdate.month() - 1]
+    return f"{weekday}, {month} {qdate.day()}"
+
+
+def format_day_heading_short(qdate: QDate, language: str | None = None) -> str:
+    """Ex.: 'Wednesday, Dec 30' (en) ou 'Quarta, 30 dez' (pt_BR)."""
+    lang = i18n.normalize_language(language) if language is not None else i18n.get_language()
+    idx = qdate_weekday_sunday_zero(qdate)
+    if lang == i18n.LANG_PT_BR:
+        weekday = WEEKDAY_FULL_PT[idx]
+        month = MONTH_SHORT_PT[qdate.month() - 1]
+        return f"{weekday}, {qdate.day()} {month}"
+    weekday = WEEKDAY_FULL_EN[idx]
+    month = MONTH_SHORT_EN[qdate.month() - 1]
     return f"{weekday}, {month} {qdate.day()}"
 
 

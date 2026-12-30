@@ -240,13 +240,14 @@ class CalendarFlashcardsUITests(unittest.TestCase):
 
         # Painel lateral em hoje lista o baralho e dispara studyDeckRequested ao clicar
         cal.select_date(today_qdate)
-        self.assertEqual(cal.day_reviews_badge.text(), "2")
+        self.assertEqual(cal.day_reviews_badge.text(), "(2)")
         self.assertEqual(cal.day_reviews_list.count(), 1)
         self.assertFalse(cal.empty_reviews_label.isVisibleTo(cal))
 
         row = cal.day_reviews_list.itemWidget(cal.day_reviews_list.item(0))
         self.assertIsInstance(row, _ReviewDeckRowWidget)
-        self.assertEqual(row.label.text(), "redes — 2 cards")
+        self.assertEqual(row.label.text(), "redes")
+        self.assertEqual(row.sub_label.text(), "2 cards due")
 
         requested: list[int] = []
         cal.studyDeckRequested.connect(requested.append)
@@ -255,7 +256,7 @@ class CalendarFlashcardsUITests(unittest.TestCase):
 
         # Dia sem revisões mostra estado vazio
         cal.select_date(empty_qdate)
-        self.assertEqual(cal.day_reviews_badge.text(), "0")
+        self.assertEqual(cal.day_reviews_badge.text(), "(0)")
         self.assertEqual(cal.day_reviews_list.count(), 0)
         self.assertTrue(cal.empty_reviews_label.isVisibleTo(cal))
 

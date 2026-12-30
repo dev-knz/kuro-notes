@@ -13,6 +13,11 @@ DARK = "dark"
 BLUE = "blue"
 DARK_THEMES: tuple[str, ...] = (DARK, BLUE)
 
+# Tokens editoriais para o papel natural e linhas hairline do Calendário
+CALENDAR_PAPER_BG = "#FBF9F4"
+CALENDAR_OUT_OF_MONTH_BG = "#F6F3EC"
+CALENDAR_HAIRLINE = "#EDE8DF"
+
 
 @dataclass(frozen=True)
 class Palette:
@@ -94,6 +99,10 @@ MONO_FONT_FAMILIES: tuple[str, ...] = (
 )
 
 UI_FONT = '"Inter", "Noto Sans", "Segoe UI", system-ui, sans-serif'
+SERIF_FONT = (
+    '"Instrument Serif", "Playfair Display", "Cormorant Garamond", "Newsreader", '
+    '"Lora", "EB Garamond", "Georgia", "Liberation Serif", "Noto Serif", "DejaVu Serif", serif'
+)
 MONO_FONT = '"JetBrains Mono", "Consolas", "Fira Code", "Cascadia Mono", "DejaVu Sans Mono", monospace'
 
 
@@ -271,6 +280,29 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(34, 38, 48, 0.94)" if is_dark else "rgba(250, 249, 245, 0.95)")
     )
+    cal_bg = p.editor_bg if is_dark else CALENDAR_PAPER_BG
+    cal_hairline = (
+        "rgba(190, 216, 248, 0.14)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.08)" if is_dark else CALENDAR_HAIRLINE)
+    )
+    cal_text = p.text_strong if is_dark else "#222222"
+    cal_muted = p.muted if is_dark else "#7C7872"
+    cal_muted_soft = p.muted if is_dark else "#8B8782"
+    cal_accent = "#7DB8F2" if is_blue else ("#7FA5CC" if is_dark else "#263E56")
+    cal_hover_soft = (
+        "rgba(190, 216, 248, 0.10)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.06)" if is_dark else "rgba(38, 62, 86, 0.05)")
+    )
+    cal_pressed_soft = (
+        "rgba(190, 216, 248, 0.16)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.10)" if is_dark else "rgba(38, 62, 86, 0.09)")
+    )
+    cal_review_bg = "#89BBE8" if is_blue else ("#8BAFD1" if is_dark else "#556F8A")
+    cal_review_hover = "#9CC9F0" if is_blue else ("#9DBEDC" if is_dark else "#263E56")
+    cal_review_fg = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -1362,98 +1394,166 @@ QPushButton#CalcEqualsBtn:pressed {{
     background: {calc_eq_bg};
 }}
 
-/* ---------- Aba de Calendário ---------- */
+/* ---------- Aba de Calendário (Editorial Minimalista) ---------- */
 QWidget#CalendarView, QWidget#CalendarMainPane {{
-    background: {p.editor_bg};
+    background: {cal_bg};
+}}
+QSplitter#CalendarSplitter::handle {{
+    background: transparent;
 }}
 QLabel#CalendarMonthTitle {{
-    color: {p.text_strong};
-    font-size: 19px;
-    font-weight: 700;
+    font-family: {SERIF_FONT};
+    color: {cal_text};
+    font-size: 26px;
+    font-weight: 400;
     letter-spacing: -0.2px;
     background: transparent;
 }}
+QLabel#CalendarMonthSubtitle {{
+    color: {cal_muted};
+    font-size: 11.5px;
+    font-weight: 400;
+    letter-spacing: 0.25px;
+    background: transparent;
+}}
 QPushButton#CalendarNavBtn {{
-    background: {p.input_bg};
-    color: {p.text};
-    border: 1px solid {p.border};
-    border-radius: 7px;
-    padding: 4px 12px;
+    background: transparent;
+    color: {cal_text};
+    border: none;
+    border-radius: 6px;
+    padding: 4px 10px;
     font-size: 12.5px;
-    font-weight: 500;
+    font-weight: 400;
 }}
 QPushButton#CalendarNavBtn:hover {{
-    background: {p.hover};
-    color: {p.text_strong};
-    border-color: {p.accent};
+    background: {cal_hover_soft};
+    color: {cal_accent};
 }}
 QPushButton#CalendarNavBtn:pressed {{
-    background: {p.selected};
+    background: {cal_pressed_soft};
 }}
 QToolButton#CalendarIconBtn {{
-    background: {p.input_bg};
-    border: 1px solid {p.border};
-    border-radius: 7px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
     padding: 4px;
 }}
 QToolButton#CalendarIconBtn:hover {{
-    background: {p.hover};
-    border-color: {p.accent};
+    background: {cal_hover_soft};
 }}
 QToolButton#CalendarIconBtn:pressed {{
-    background: {p.selected};
+    background: {cal_pressed_soft};
 }}
 QFrame#CalendarGridCard {{
-    background: {p.input_bg};
-    border: 1px solid {p.border};
-    border-radius: 12px;
+    background: transparent;
+    border: none;
+    border-radius: 0px;
 }}
 QFrame#CalendarWeekdayBar {{
-    background: {p.sidebar_bg};
+    background: transparent;
     border: none;
-    border-bottom: 1px solid {p.border};
-    border-top-left-radius: 11px;
-    border-top-right-radius: 11px;
+    border-bottom: 1px solid {cal_hairline};
+    border-radius: 0px;
 }}
 QLabel#CalendarWeekday {{
-    color: {p.muted};
+    color: {cal_muted_soft};
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 400;
     letter-spacing: 0.5px;
     background: transparent;
 }}
 QFrame#CalendarDayPanel {{
-    background: {p.sidebar_bg};
-    border: 1px solid {p.border};
-    border-radius: 12px;
+    background: {cal_bg};
+    border: none;
+    border-left: 1px solid {cal_hairline};
+    border-radius: 0px;
 }}
 QLabel#CalendarDayTitle {{
-    color: {p.text_strong};
-    font-size: 14px;
-    font-weight: 600;
+    font-family: {SERIF_FONT};
+    color: {cal_text};
+    font-size: 19px;
+    font-weight: 400;
     background: transparent;
 }}
 QLabel#CalendarDaySubtitle {{
-    color: {p.muted};
+    color: {cal_muted};
     font-size: 11.5px;
-    font-weight: 500;
+    font-weight: 400;
     background: transparent;
+}}
+QPushButton#CalendarOpenNoteBtn {{
+    background: transparent;
+    color: {cal_text};
+    border: none;
+    border-radius: 5px;
+    padding: 4px 6px 4px 0px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#CalendarOpenNoteBtn:hover {{
+    color: {cal_accent};
+    background: {cal_hover_soft};
+}}
+QPushButton#CalendarOpenNoteBtn:pressed {{
+    background: {cal_pressed_soft};
+}}
+QFrame#CalendarTaskInputRow {{
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid {cal_hairline};
+}}
+QLineEdit#CalendarTaskInput {{
+    background: transparent;
+    color: {cal_text};
+    border: none;
+    padding: 6px 2px 6px 0px;
+    font-size: 12px;
+}}
+QToolButton#CalendarTaskAddBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 3px;
+}}
+QToolButton#CalendarTaskAddBtn:hover {{
+    background: {cal_hover_soft};
+}}
+QLabel#CalendarEmptyDay {{
+    color: {cal_muted_soft};
+    font-size: 11.5px;
+    font-style: italic;
+    padding: 6px 0px 4px 0px;
+    background: transparent;
+}}
+QFrame#CalendarHairline {{
+    background: {cal_hairline};
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
 }}
 QFrame#CalendarReviewsSection {{
     background: transparent;
     border: none;
 }}
 QLabel#CalendarReviewsTitle {{
-    color: {p.muted};
-    font-size: 11px;
+    color: {cal_muted_soft};
+    font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.9px;
+    background: transparent;
+}}
+QLabel#CalendarReviewsCount {{
+    color: {cal_muted_soft};
+    font-size: 10.5px;
+    font-weight: 500;
     background: transparent;
 }}
 QLabel#CalendarReviewsEmpty {{
-    color: {p.muted};
+    color: {cal_muted_soft};
     font-size: 11.5px;
-    padding: 2px 2px 4px 2px;
+    font-style: italic;
+    padding: 4px 0px;
     background: transparent;
 }}
 QListWidget#CalendarReviewsList {{
@@ -1463,55 +1563,67 @@ QListWidget#CalendarReviewsList {{
 }}
 QListWidget#CalendarReviewsList::item {{
     background: transparent;
-    border-radius: 6px;
+    border-radius: 0px;
     padding: 0px;
 }}
 QListWidget#CalendarReviewsList::item:hover {{
-    background: {p.hover};
-}}
-QLabel#CalendarReviewDeckLabel {{
-    color: {p.text};
-    font-size: 12px;
-    font-weight: 500;
     background: transparent;
 }}
-QPushButton#CalendarReviewBtn {{
-    background: {p.input_bg};
-    color: {p.text};
-    border: 1px solid {p.border};
-    border-radius: 6px;
-    padding: 2px 8px;
-    font-size: 11px;
-    font-weight: 500;
-}}
-QPushButton#CalendarReviewBtn:hover {{
-    background: {p.hover};
-    color: {p.text_strong};
-    border-color: {p.accent};
-}}
-QPushButton#CalendarReviewBtn:pressed {{
-    background: {p.selected};
-}}
-QFrame#CalendarSummaryBar {{
-    background: {p.sidebar_bg};
-    border: 1px solid {p.border};
-    border-radius: 10px;
-}}
-QLabel#CalendarSummaryMetric {{
-    color: {p.text_strong};
-    font-size: 11.5px;
+QLabel#CalendarReviewDeckLabel {{
+    color: {cal_text};
+    font-size: 12.5px;
     font-weight: 600;
     background: transparent;
 }}
+QLabel#CalendarReviewDeckSub {{
+    color: {cal_muted};
+    font-size: 11px;
+    font-weight: 400;
+    background: transparent;
+}}
+QPushButton#CalendarReviewBtn {{
+    background: {cal_review_bg};
+    color: {cal_review_fg};
+    border: none;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}}
+QPushButton#CalendarReviewBtn:hover {{
+    background: {cal_review_hover};
+    color: {cal_review_fg};
+}}
+QPushButton#CalendarReviewBtn:pressed {{
+    background: {cal_accent};
+}}
+QFrame#CalendarSummaryBar {{
+    background: transparent;
+    border: none;
+    border-top: 1px solid {cal_hairline};
+    border-radius: 0px;
+}}
+QLabel#CalendarSummaryMetric {{
+    color: {cal_muted_soft};
+    font-size: 10.5px;
+    font-weight: 400;
+    background: transparent;
+}}
 QLabel#CalendarSummaryMeta {{
-    color: {p.muted};
-    font-size: 11.5px;
-    font-weight: 500;
+    color: {cal_muted_soft};
+    font-size: 10.5px;
+    font-weight: 400;
     background: transparent;
 }}
 QLabel#CalendarSummaryTargets {{
-    color: {p.muted};
-    font-size: 11px;
+    color: {cal_muted_soft};
+    font-size: 10.5px;
+    background: transparent;
+}}
+QLabel#CalendarLegendText {{
+    color: {cal_muted_soft};
+    font-size: 10.5px;
+    font-weight: 400;
     background: transparent;
 }}
 
@@ -3230,7 +3342,7 @@ QPushButton#BacklinksCountBtn:hover {{
 }}
 QFrame#CalendarModeBar {{
     background: transparent;
-    border-bottom: 1px solid {'rgba(190, 216, 248, 0.14)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.09)')};
+    border-bottom: 1px solid {cal_hairline};
 }}
 QPushButton#CalendarModeBtn {{
     background: transparent;

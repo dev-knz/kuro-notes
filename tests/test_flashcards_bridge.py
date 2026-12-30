@@ -399,7 +399,7 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         self.assertIsNone(cards[0].source_page)
         self.assertTrue(cards[0].back_image)
         self.assertEqual(win.flashcards_view.study_due_btn.text(), "Study due (1)")
-        self.assertEqual(win.calendar_view.day_reviews_badge.text(), "1")
+        self.assertEqual(win.calendar_view.day_reviews_badge.text(), "(1)")
 
         # Testa criação de baralho inline + desmarcar vínculo com a origem
         win.open_quick_flashcard_modal(selected_text="Camada de Transporte")
