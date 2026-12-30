@@ -5,11 +5,9 @@ from __future__ import annotations
 import html
 from datetime import date, datetime
 
-from PySide6.QtCore import QPointF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
-    QFont,
-    QFontDatabase,
     QIcon,
     QPainter,
     QPixmap,
@@ -33,55 +31,30 @@ from .activity_tracker import ActiveStudyTracker
 from .flashcards.store import FlashcardStore
 from .pomodoro_log import PomodoroLogStore, format_focus_duration
 from .stats_widgets import (
+    EDITORIAL_SERIF_FAMILIES,
     METRIC_COMBINED,
     METRIC_FOCUS,
     METRIC_REVIEWS,
     DeckMasteryWidget,
     ForecastChartWidget,
+    HeroReadinessTitleWidget,
     ReadinessGaugeWidget,
     StudyHeatmapWidget,
     SubjectBarsWidget,
     WeeklyConsistencyWidget,
+    create_editorial_serif_font,
+    resolve_editorial_serif_family,
     stats_colors,
 )
 from .study_stats import HeatmapDay, StudyDashboardData, build_study_dashboard
 from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 
-EDITORIAL_SERIF_FAMILIES: tuple[str, ...] = (
-    "Instrument Serif",
-    "Cormorant Garamond",
-    "Newsreader",
-    "Lora",
-    "Playfair Display",
-    "EB Garamond",
-    "Georgia",
-    "Liberation Serif",
-    "Noto Serif",
-    "DejaVu Serif",
-    "Times New Roman",
-)
-
-
-def resolve_editorial_serif_family() -> str:
-    """Resolve a primeira família serifada real disponível via QFontDatabase."""
-    try:
-        available = set(QFontDatabase.families())
-    except Exception:
-        available = set()
-    for fam in EDITORIAL_SERIF_FAMILIES:
-        if fam in available:
-            return fam
-    return "Georgia"
-
-
-def create_editorial_serif_font(point_size: float = 23.0) -> QFont:
-    """Cria fonte serifada itálica real com fallback multiplataforma (Linux/Windows)."""
-    font = QFont(resolve_editorial_serif_family())
-    font.setStyleHint(QFont.StyleHint.Serif)
-    font.setWeight(QFont.Weight.Normal)
-    font.setItalic(True)
-    font.setPointSizeF(point_size)
-    return font
+__all__ = [
+    "EDITORIAL_SERIF_FAMILIES",
+    "StudyStatsPanel",
+    "create_editorial_serif_font",
+    "resolve_editorial_serif_family",
+]
 
 
 def _make_solid_play_icon(color_hex: str) -> QIcon:
@@ -157,10 +130,42 @@ class _KpiRow(QFrame):
         lay.addWidget(self.value_label)
 
 
+class _HeroPartProxy:
+    """Adaptador leve para compatibilidade com acessos `hero_value_label` / `hero_word_label`."""
+
+    def __init__(self, widget: HeroReadinessTitleWidget, part: str) -> None:
+        self._widget = widget
+        self._part = part
+
+    def text(self) -> str:
+        return self._widget.value_text() if self._part == "value" else self._widget.word_text()
+
+    def setText(self, text: str) -> None:
+        if self._part == "value":
+            self._widget.set_value_text(text)
+        else:
+            self._widget.set_word_text(text)
+
+    def font(self):
+        return self._widget.value_font() if self._part == "value" else self._widget.word_font()
+
+    def height(self) -> int:
+        return self._widget.height()
+
+    def sizeHint(self) -> QSize:
+        return self._widget.sizeHint()
+
+    def geometry(self) -> QRect:
+        val_x, val_adv, word_x, word_adv, _base_y, total_h = self._widget.layout_metrics()
+        if self._part == "value":
+            return QRect(int(round(val_x)), 0, int(round(val_adv)), int(round(total_h)))
+        return QRect(int(round(word_x)), 0, int(round(word_adv)), int(round(total_h)))
+
+
 class _HeroAccuracyProxy:
     """Mantém compatibilidade de atributo `panel.kpi_accuracy.value_label` com testes existentes."""
 
-    def __init__(self, value_label: QLabel, sub_label: QLabel, title_label: QLabel) -> None:
+    def __init__(self, value_label: _HeroPartProxy, sub_label: QLabel, title_label: QLabel) -> None:
         self.value_label = value_label
         self.sub_label = sub_label
         self.title_label = title_label
@@ -273,33 +278,10 @@ class StudyStatsPanel(QWidget):
         self.readiness_kicker.setObjectName("StudyStatsKicker")
         hl_lay.addWidget(self.readiness_kicker)
 
-        hero_num_row = QHBoxLayout()
-        hero_num_row.setContentsMargins(0, 0, 0, 0)
-        hero_num_row.setSpacing(12)
-
-        self.hero_value_label = QLabel("—", self._hero_left)
-        self.hero_value_label.setObjectName("StudyStatsHeroValue")
-        self.hero_value_label.setSizePolicy(
-            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
-        )
-        hero_val_font = create_mono_font(40.0)
-        hero_val_font.setPixelSize(68)
-        hero_val_font.setWeight(QFont.Weight.Normal)
-        self.hero_value_label.setFont(hero_val_font)
-
-        self.hero_word_label = QLabel("", self._hero_left)
-        self.hero_word_label.setObjectName("StudyStatsHeroWord")
-        self.hero_word_label.setSizePolicy(
-            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
-        )
-        hero_word_font = create_editorial_serif_font(23.0)
-        hero_word_font.setPixelSize(32)
-        self.hero_word_label.setFont(hero_word_font)
-
-        hero_num_row.addWidget(self.hero_value_label, 0, Qt.AlignmentFlag.AlignBottom)
-        hero_num_row.addWidget(self.hero_word_label, 0, Qt.AlignmentFlag.AlignBottom)
-        hero_num_row.addStretch(1)
-        hl_lay.addLayout(hero_num_row)
+        self.hero_title_widget = HeroReadinessTitleWidget(self._hero_left)
+        self.hero_value_label = _HeroPartProxy(self.hero_title_widget, "value")
+        self.hero_word_label = _HeroPartProxy(self.hero_title_widget, "word")
+        hl_lay.addWidget(self.hero_title_widget)
 
         self.readiness_sub_label = QLabel("", self._hero_left)
         self.readiness_sub_label.setObjectName("StudyStatsHeroSub")
@@ -625,6 +607,7 @@ class StudyStatsPanel(QWidget):
 
     def apply_theme(self, palette: Palette) -> None:
         self._palette = palette
+        self.hero_title_widget.apply_theme(palette)
         self.readiness_gauge.apply_theme(palette)
         self.weekly_widget.apply_theme(palette)
         self.heatmap_widget.apply_theme(palette)

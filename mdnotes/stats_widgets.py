@@ -6,6 +6,7 @@ e harmonia nos 3 temas do Kuro Notes (`light`, `dark` e `blue`).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -14,7 +15,9 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontDatabase,
     QFontMetrics,
+    QFontMetricsF,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -175,6 +178,168 @@ def _rounded_rect_path(rect: QRectF, radius: float) -> QPainterPath:
     r = min(radius, rect.width() * 0.5, rect.height() * 0.5)
     path.addRoundedRect(rect, r, r)
     return path
+
+
+EDITORIAL_SERIF_FAMILIES: tuple[str, ...] = (
+    "Instrument Serif",
+    "Cormorant Garamond",
+    "Newsreader",
+    "Lora",
+    "Playfair Display",
+    "EB Garamond",
+    "Georgia",
+    "Liberation Serif",
+    "Noto Serif",
+    "DejaVu Serif",
+    "Times New Roman",
+)
+
+
+def resolve_editorial_serif_family() -> str:
+    """Resolve a primeira família serifada real disponível via QFontDatabase."""
+    try:
+        available = set(QFontDatabase.families())
+    except Exception:
+        available = set()
+    for fam in EDITORIAL_SERIF_FAMILIES:
+        if fam in available:
+            return fam
+    return "Georgia"
+
+
+def create_editorial_serif_font(point_size: float = 23.0) -> QFont:
+    """Cria fonte serifada itálica real com fallback multiplataforma (Linux/Windows)."""
+    font = QFont(resolve_editorial_serif_family())
+    font.setStyleHint(QFont.StyleHint.Serif)
+    font.setWeight(QFont.Weight.Normal)
+    font.setItalic(True)
+    font.setPointSizeF(point_size)
+    return font
+
+
+class HeroReadinessTitleWidget(QWidget):
+    """Pinta o numeral herói (`Inter` Medium) e a palavra editorial em serifa itálica na mesma baseline exata."""
+
+    _GAP_PX = 13.0
+    _TOP_PAD = 2.0
+    _BOTTOM_PAD = 3.0
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("HeroReadinessTitleWidget")
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+        self._palette: Palette = PALETTES[LIGHT]
+        self._value_text: str = "—"
+        self._word_text: str = ""
+
+        # Numeral herói: Inter Medium (500), 68px, tracking levemente fechado
+        self._value_font: QFont = create_ui_font(10.0)
+        self._value_font.setStyleHint(QFont.StyleHint.SansSerif)
+        self._value_font.setPixelSize(68)
+        self._value_font.setWeight(QFont.Weight.Medium)
+        self._value_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -1.6)
+
+        # Palavra editorial: serifa real itálica, 32px, Normal (400)
+        self._word_font: QFont = create_editorial_serif_font(23.0)
+        self._word_font.setPixelSize(32)
+        self._word_font.setWeight(QFont.Weight.Normal)
+        self._word_font.setItalic(True)
+
+    def set_readiness(self, value_text: str, word_text: str) -> None:
+        changed = (value_text != self._value_text) or (word_text != self._word_text)
+        self._value_text = value_text
+        self._word_text = word_text
+        if changed:
+            self.updateGeometry()
+            self.update()
+
+    def set_value_text(self, text: str) -> None:
+        if text != self._value_text:
+            self._value_text = text
+            self.updateGeometry()
+            self.update()
+
+    def set_word_text(self, text: str) -> None:
+        if text != self._word_text:
+            self._word_text = text
+            self.updateGeometry()
+            self.update()
+
+    def value_text(self) -> str:
+        return self._value_text
+
+    def word_text(self) -> str:
+        return self._word_text
+
+    def value_font(self) -> QFont:
+        return QFont(self._value_font)
+
+    def word_font(self) -> QFont:
+        return QFont(self._word_font)
+
+    def apply_theme(self, palette: Palette) -> None:
+        self._palette = palette
+        self.update()
+
+    def _word_color(self) -> QColor:
+        p = self._palette
+        if p.name == BLUE:
+            return QColor("#7DB8F2")
+        if is_dark_theme(p):
+            return QColor("#88ACD0")
+        return QColor("#3E6E96")
+
+    def layout_metrics(self) -> tuple[float, float, float, float, float, float]:
+        """Retorna `(val_x, val_adv, word_x, word_adv, baseline_y, total_h)` em coordenadas lógicas."""
+        fm_val = QFontMetricsF(self._value_font)
+        fm_word = QFontMetricsF(self._word_font)
+        ascent = max(fm_val.ascent(), fm_word.ascent())
+        descent = max(fm_val.descent(), fm_word.descent())
+        baseline_y = self._TOP_PAD + ascent
+        val_x = 0.0
+        val_adv = fm_val.horizontalAdvance(self._value_text)
+        word_x = val_x + val_adv + self._GAP_PX
+        word_adv = fm_word.horizontalAdvance(self._word_text)
+        total_h = baseline_y + descent + self._BOTTOM_PAD
+        return val_x, val_adv, word_x, word_adv, baseline_y, total_h
+
+    def baseline_positions(self) -> tuple[float, float]:
+        """Retorna `(val_baseline_y, word_baseline_y)` — ambos exatamente iguais."""
+        _, _, _, _, baseline_y, _ = self.layout_metrics()
+        return baseline_y, baseline_y
+
+    def value_word_gap(self) -> float:
+        val_x, val_adv, word_x, *_ = self.layout_metrics()
+        return word_x - (val_x + val_adv)
+
+    def sizeHint(self) -> QSize:
+        _val_x, _val_adv, word_x, word_adv, _base_y, total_h = self.layout_metrics()
+        fm_word = QFontMetricsF(self._word_font)
+        italic_overhang = max(8.0, fm_word.height() * 0.24)
+        total_w = max(120, int(math.ceil(word_x + word_adv + italic_overhang)))
+        return QSize(total_w, max(68, int(math.ceil(total_h))))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, self.sizeHint().height())
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        val_x, _val_adv, word_x, _word_adv, baseline_y, _total_h = self.layout_metrics()
+
+        painter.setFont(self._value_font)
+        painter.setPen(QColor(self._palette.text_strong))
+        painter.drawText(QPointF(val_x, baseline_y), self._value_text)
+
+        if self._word_text:
+            painter.setFont(self._word_font)
+            painter.setPen(self._word_color())
+            painter.drawText(QPointF(word_x, baseline_y), self._word_text)
 
 
 class ReadinessGaugeWidget(QWidget):

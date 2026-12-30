@@ -656,19 +656,25 @@ class StatsWidgetsTests(unittest.TestCase):
 
         from mdnotes import i18n
         from mdnotes.study_stats_panel import StudyStatsPanel
-        from mdnotes.theme import stylesheet
+        from mdnotes.theme import load_bundled_fonts, stylesheet
 
+        load_bundled_fonts()
         prev_lang = i18n.get_language()
         app = QApplication.instance()
         prev_qss = app.styleSheet() if isinstance(app, QApplication) else ""
         panel = StudyStatsPanel()
         try:
-            self.assertGreaterEqual(panel.hero_value_label.font().pixelSize(), 64)
-            self.assertLessEqual(panel.hero_value_label.font().pixelSize(), 76)
-            self.assertLessEqual(panel.hero_value_label.font().weight(), QFont.Weight.Medium)
-            self.assertGreaterEqual(panel.hero_word_label.font().pixelSize(), 28)
-            self.assertLessEqual(panel.hero_word_label.font().pixelSize(), 36)
-            self.assertTrue(panel.hero_word_label.font().italic())
+            hw = panel.hero_title_widget
+            vfont = hw.value_font()
+            wfont = hw.word_font()
+            self.assertGreaterEqual(vfont.pixelSize(), 64)
+            self.assertLessEqual(vfont.pixelSize(), 72)
+            self.assertEqual(vfont.weight(), QFont.Weight.Medium)
+            self.assertLess(vfont.letterSpacing(), 0.0)
+            self.assertGreaterEqual(wfont.pixelSize(), 30)
+            self.assertLessEqual(wfont.pixelSize(), 34)
+            self.assertEqual(wfont.weight(), QFont.Weight.Normal)
+            self.assertTrue(wfont.italic())
 
             for theme_key in (LIGHT, DARK, BLUE):
                 pal = PALETTES[theme_key]
@@ -678,35 +684,37 @@ class StatsWidgetsTests(unittest.TestCase):
                 for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
                     i18n.set_language(lang)
                     panel.retranslate_ui()
-                    panel.hero_value_label.setText("95%")
-                    for rw, rh in ((1280, 720), (1440, 900)):
-                        panel.resize(rw, rh)
-                        panel.show()
-                        QApplication.processEvents()
-                        # Família serifada real resolvida (não caiu em sans-serif/Inter)
-                        word_info = QFontInfo(panel.hero_word_label.font())
-                        self.assertTrue(word_info.italic())
-                        self.assertNotIn("inter", word_info.family().lower())
-                        self.assertNotIn("sans", word_info.family().lower())
-                        # Peso elegante (<= Medium) no número herói
-                        val_info = QFontInfo(panel.hero_value_label.font())
-                        self.assertLessEqual(val_info.weight(), QFont.Weight.Medium)
-                        # Gap curto entre "95%" e "Recall"/"Acerto"
-                        gap = panel.hero_word_label.geometry().left() - panel.hero_value_label.geometry().right()
-                        self.assertLessEqual(gap, 24)
-                        # Títulos CONSISTENCY e UPCOMING REVIEWS na mesma linha horizontal
-                        cons_y = panel.heatmap_title.mapTo(panel, panel.heatmap_title.rect().topLeft()).y()
-                        up_y = panel.forecast_title.mapTo(panel, panel.forecast_title.rect().topLeft()).y()
-                        self.assertLessEqual(abs(cons_y - up_y), 1)
-                        self.assertGreaterEqual(
-                            panel.hero_value_label.height(),
-                            panel.hero_value_label.sizeHint().height(),
-                        )
-                        self.assertGreaterEqual(
-                            panel.hero_word_label.height(),
-                            panel.hero_word_label.sizeHint().height(),
-                        )
-                        self.assertFalse(panel.grab().isNull())
+                    for sample_val in ("95%", "—"):
+                        panel.hero_value_label.setText(sample_val)
+                        for rw, rh in ((1280, 720), (1440, 900)):
+                            panel.resize(rw, rh)
+                            panel.show()
+                            QApplication.processEvents()
+                            # Numeral em Inter Medium (não-monoespaçada)
+                            val_info = QFontInfo(hw.value_font())
+                            self.assertFalse(val_info.fixedPitch())
+                            self.assertNotIn("mono", val_info.family().lower())
+                            self.assertEqual(hw.value_font().weight(), QFont.Weight.Medium)
+                            # Palavra editorial em serifa itálica real
+                            word_info = QFontInfo(hw.word_font())
+                            self.assertTrue(word_info.italic())
+                            self.assertNotIn("inter", word_info.family().lower())
+                            self.assertNotIn("sans", word_info.family().lower())
+                            # Baseline idêntica entre numeral e palavra editorial
+                            val_by, word_by = hw.baseline_positions()
+                            self.assertAlmostEqual(val_by, word_by, places=4)
+                            # Gap limpo (12–16px) entre fim do numeral e início do itálico
+                            gap = hw.value_word_gap()
+                            self.assertGreaterEqual(gap, 12.0)
+                            self.assertLessEqual(gap, 16.0)
+                            # Sem clipping vertical ou horizontal
+                            self.assertGreaterEqual(hw.height(), hw.sizeHint().height())
+                            self.assertGreaterEqual(hw.width(), hw.sizeHint().width())
+                            # Títulos CONSISTENCY e UPCOMING REVIEWS na mesma linha horizontal
+                            cons_y = panel.heatmap_title.mapTo(panel, panel.heatmap_title.rect().topLeft()).y()
+                            up_y = panel.forecast_title.mapTo(panel, panel.forecast_title.rect().topLeft()).y()
+                            self.assertLessEqual(abs(cons_y - up_y), 1)
+                            self.assertFalse(panel.grab().isNull())
         finally:
             i18n.set_language(prev_lang)
             if isinstance(app, QApplication):
