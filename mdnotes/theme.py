@@ -3301,16 +3301,19 @@ QLabel#StudyStatsSectionTitle {{
     background: transparent;
 }}
 QLabel#StudyStatsHeroValue {{
+    font-family: {MONO_FONT};
     color: {p.text_strong};
     font-size: 68px;
-    font-weight: 700;
+    font-weight: 400;
     padding: 0px;
     margin: 0px;
     background: transparent;
 }}
 QLabel#StudyStatsHeroWord {{
+    font-family: "Instrument Serif", "Cormorant Garamond", "Newsreader", "Lora", "Playfair Display", "EB Garamond", "Georgia", "Liberation Serif", "Noto Serif", "DejaVu Serif", "Times New Roman", serif;
     color: {'#7DB8F2' if is_blue else ('#88ACD0' if is_dark else '#3E6E96')};
-    font-size: 31px;
+    font-size: 32px;
+    font-weight: 400;
     font-style: italic;
     padding: 0px 0px 8px 0px;
     margin: 0px;

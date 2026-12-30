@@ -6,7 +6,16 @@ import html
 from datetime import date, datetime
 
 from PySide6.QtCore import QPointF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap, QPolygonF, QResizeEvent
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QIcon,
+    QPainter,
+    QPixmap,
+    QPolygonF,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -38,11 +47,38 @@ from .stats_widgets import (
 from .study_stats import HeatmapDay, StudyDashboardData, build_study_dashboard
 from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 
+EDITORIAL_SERIF_FAMILIES: tuple[str, ...] = (
+    "Instrument Serif",
+    "Cormorant Garamond",
+    "Newsreader",
+    "Lora",
+    "Playfair Display",
+    "EB Garamond",
+    "Georgia",
+    "Liberation Serif",
+    "Noto Serif",
+    "DejaVu Serif",
+    "Times New Roman",
+)
 
-def create_editorial_serif_font(point_size: float = 22.0) -> QFont:
-    """Cria fonte serifada itálica com fallback nativo multiplataforma (Linux/Windows)."""
-    font = QFont("Georgia")
+
+def resolve_editorial_serif_family() -> str:
+    """Resolve a primeira família serifada real disponível via QFontDatabase."""
+    try:
+        available = set(QFontDatabase.families())
+    except Exception:
+        available = set()
+    for fam in EDITORIAL_SERIF_FAMILIES:
+        if fam in available:
+            return fam
+    return "Georgia"
+
+
+def create_editorial_serif_font(point_size: float = 23.0) -> QFont:
+    """Cria fonte serifada itálica real com fallback multiplataforma (Linux/Windows)."""
+    font = QFont(resolve_editorial_serif_family())
     font.setStyleHint(QFont.StyleHint.Serif)
+    font.setWeight(QFont.Weight.Normal)
     font.setItalic(True)
     font.setPointSizeF(point_size)
     return font
@@ -248,7 +284,7 @@ class StudyStatsPanel(QWidget):
         )
         hero_val_font = create_mono_font(40.0)
         hero_val_font.setPixelSize(68)
-        hero_val_font.setWeight(QFont.Weight.Bold)
+        hero_val_font.setWeight(QFont.Weight.Normal)
         self.hero_value_label.setFont(hero_val_font)
 
         self.hero_word_label = QLabel("", self._hero_left)
@@ -257,7 +293,7 @@ class StudyStatsPanel(QWidget):
             QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred
         )
         hero_word_font = create_editorial_serif_font(23.0)
-        hero_word_font.setPixelSize(31)
+        hero_word_font.setPixelSize(32)
         self.hero_word_label.setFont(hero_word_font)
 
         hero_num_row.addWidget(self.hero_value_label, 0, Qt.AlignmentFlag.AlignBottom)

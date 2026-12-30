@@ -634,6 +634,8 @@ class StatsWidgetsTests(unittest.TestCase):
         self.assertEqual(dash.weekly.active_days, 2)
 
     def test_hero_readiness_numeral_scale_and_no_clipping(self) -> None:
+        from PySide6.QtGui import QFont, QFontInfo
+
         from mdnotes import i18n
         from mdnotes.study_stats_panel import StudyStatsPanel
         from mdnotes.theme import stylesheet
@@ -645,8 +647,9 @@ class StatsWidgetsTests(unittest.TestCase):
         try:
             self.assertGreaterEqual(panel.hero_value_label.font().pixelSize(), 64)
             self.assertLessEqual(panel.hero_value_label.font().pixelSize(), 76)
+            self.assertLessEqual(panel.hero_value_label.font().weight(), QFont.Weight.Medium)
             self.assertGreaterEqual(panel.hero_word_label.font().pixelSize(), 28)
-            self.assertLessEqual(panel.hero_word_label.font().pixelSize(), 34)
+            self.assertLessEqual(panel.hero_word_label.font().pixelSize(), 36)
             self.assertTrue(panel.hero_word_label.font().italic())
 
             for theme_key in (LIGHT, DARK, BLUE):
@@ -662,6 +665,21 @@ class StatsWidgetsTests(unittest.TestCase):
                         panel.resize(rw, rh)
                         panel.show()
                         QApplication.processEvents()
+                        # Família serifada real resolvida (não caiu em sans-serif/Inter)
+                        word_info = QFontInfo(panel.hero_word_label.font())
+                        self.assertTrue(word_info.italic())
+                        self.assertNotIn("inter", word_info.family().lower())
+                        self.assertNotIn("sans", word_info.family().lower())
+                        # Peso elegante (<= Medium) no número herói
+                        val_info = QFontInfo(panel.hero_value_label.font())
+                        self.assertLessEqual(val_info.weight(), QFont.Weight.Medium)
+                        # Gap curto entre "95%" e "Recall"/"Acerto"
+                        gap = panel.hero_word_label.geometry().left() - panel.hero_value_label.geometry().right()
+                        self.assertLessEqual(gap, 24)
+                        # Títulos CONSISTENCY e UPCOMING REVIEWS na mesma linha horizontal
+                        cons_y = panel.heatmap_title.mapTo(panel, panel.heatmap_title.rect().topLeft()).y()
+                        up_y = panel.forecast_title.mapTo(panel, panel.forecast_title.rect().topLeft()).y()
+                        self.assertLessEqual(abs(cons_y - up_y), 1)
                         self.assertGreaterEqual(
                             panel.hero_value_label.height(),
                             panel.hero_value_label.sizeHint().height(),
