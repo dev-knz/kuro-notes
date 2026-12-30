@@ -44,10 +44,7 @@ from .browser import DECK_META_ROLE, CardBrowserWidget, DeckRowMeta, DeckTableIt
 from .formatting import has_card_formatting, render_card_html
 from .overlay import FlashcardModalOverlay
 from .scheduler import (
-    RATING_LABELS,
-    STATE_LEARNING,
-    STATE_NEW,
-    STATE_RELEARNING,
+    RATING_KEYS,
     Rating,
     preview_intervals,
     shuffle_study_queue,
@@ -87,25 +84,88 @@ def _create_editorial_heading_font(pixel_size: int = 34) -> QFont:
     font.setWeight(QFont.Weight.Normal)
     font.setItalic(False)
     font.setPixelSize(pixel_size)
-    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.45)
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.35)
     font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     return font
 
 
-def _make_solid_play_icon(color_hex: str) -> QIcon:
+def _make_solid_play_pixmap(color_hex: str, size: int = 10) -> QPixmap:
     """Desenha um triângulo de play preenchido nítido em HiDPI via QPainter."""
-    px = QPixmap(20, 20)
+    px = QPixmap(size * 2, size * 2)
     px.setDevicePixelRatio(2.0)
     px.fill(Qt.GlobalColor.transparent)
     painter = QPainter(px)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(color_hex))
-    tri = QPolygonF([QPointF(2.5, 1.8), QPointF(8.5, 5.0), QPointF(2.5, 8.2)])
+    s = float(size)
+    tri = QPolygonF([QPointF(s * 0.25, s * 0.18), QPointF(s * 0.85, s * 0.5), QPointF(s * 0.25, s * 0.82)])
     painter.drawPolygon(tri)
     painter.end()
-    return QIcon(px)
+    return px
+
+
+def _make_solid_play_icon(color_hex: str) -> QIcon:
+    """Retorna QIcon de play preenchido nítido em HiDPI."""
+    return QIcon(_make_solid_play_pixmap(color_hex, size=10))
+
+
+class _SessionProgressBar(QWidget):
+    """Microbarra horizontal fina (3px) em azul-ardósia indicando o progresso da sessão de estudo."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("FlashcardsSessionProgressBar")
+        self._completed: int = 0
+        self._total: int = 0
+        self._palette: Palette = PALETTES[LIGHT]
+        self.setFixedHeight(3)
+        self.setMinimumWidth(92)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    @property
+    def progress_ratio(self) -> float:
+        if self._total <= 0:
+            return 0.0
+        return max(0.0, min(1.0, self._completed / self._total))
+
+    def set_progress(self, completed: int, total: int) -> None:
+        self._completed = max(0, int(completed))
+        self._total = max(0, int(total))
+        self.update()
+
+    def set_theme(self, palette: Palette) -> None:
+        self._palette = palette
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = float(self.width())
+        h = float(self.height())
+        r = h / 2.0
+
+        is_blue = self._palette.name == BLUE
+        is_dark = is_dark_theme(self._palette)
+        track = (
+            QColor(190, 216, 248, 42)
+            if is_blue
+            else (QColor(255, 255, 255, 26) if is_dark else QColor(28, 28, 26, 26))
+        )
+        fill = QColor("#89BBE8" if is_blue else ("#7FA5CC" if is_dark else "#4A6580"))
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(track)
+        painter.drawRoundedRect(0.0, 0.0, w, h, r, r)
+
+        if self._total > 0:
+            ratio = self.progress_ratio
+            fill_w = w * ratio if ratio > 0.0 else min(10.0, w * 0.12)
+            if fill_w > 0.0:
+                painter.setBrush(fill)
+                painter.drawRoundedRect(0.0, 0.0, min(w, fill_w), h, r, r)
+        painter.end()
 
 
 class _CardImageLabel(QLabel):
@@ -128,17 +188,18 @@ class _CardImageLabel(QLabel):
         super().setPixmap(QPixmap())
         self.setText("")
 
-    def set_image_path(self, path: Path | None, *, missing_text: str = "Imagem não encontrada") -> bool:
+    def set_image_path(self, path: Path | None, *, missing_text: str | None = None) -> bool:
+        fallback = missing_text if missing_text is not None else i18n.tr("flashcards.study.image_missing")
         if path is None or not path.is_file():
             self._source_pixmap = QPixmap()
             super().setPixmap(QPixmap())
-            self.setText(missing_text)
+            self.setText(fallback)
             return False
         pix = QPixmap(str(path))
         if pix.isNull():
             self._source_pixmap = QPixmap()
             super().setPixmap(QPixmap())
-            self.setText(missing_text)
+            self.setText(fallback)
             return False
         self._source_pixmap = pix
         self.setText("")
@@ -195,6 +256,8 @@ class FlashcardsWidget(QWidget):
         self._cram_scope_label: str = ""
         self._cram_total: int = 0
         self._cram_completed: int = 0
+        self._session_initial_total: int = 0
+        self._session_completed: int = 0
         self._study_queue: list[int] = []
         self._session_preserve_priority: bool = True
         self._current_card: Card | None = None
@@ -463,77 +526,94 @@ class FlashcardsWidget(QWidget):
         page.setObjectName("FlashcardsStudyPage")
         layout = QVBoxLayout(page)
         self._study_page_layout = layout
-        layout.setContentsMargins(28, 20, 28, 24)
-        layout.setSpacing(16)
+        layout.setContentsMargins(28, 18, 28, 22)
+        layout.setSpacing(14)
 
-        # Barra superior do estudo (ocultável no modo expandido do rascunho)
+        # Barra superior editorial do estudo (ocultável no modo expandido do rascunho)
         self.study_header_bar = QWidget(page)
         self.study_header_bar.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
         top = QHBoxLayout(self.study_header_bar)
         top.setContentsMargins(0, 0, 0, 0)
-        top.setSpacing(12)
+        top.setSpacing(14)
 
-        self.back_btn = QPushButton("Baralhos", self.study_header_bar)
-        self.back_btn.setObjectName("FlashcardsSecondaryBtn")
-        self.back_btn.setIconSize(QSize(14, 14))
+        self.back_btn = QPushButton(i18n.tr("flashcards.decks"), self.study_header_bar)
+        self.back_btn.setObjectName("FlashcardsStudyBackBtn")
+        self.back_btn.setIconSize(QSize(13, 13))
         self.back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.back_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.back_btn.setToolTip(i18n.tr("flashcards.decks_tooltip"))
         self.back_btn.clicked.connect(self.show_decks)
 
         self.study_deck_label = QLabel("", self.study_header_bar)
-        self.study_deck_label.setObjectName("FlashcardsTitle")
+        self.study_deck_label.setObjectName("FlashcardsStudyDeckTitle")
+        self.study_deck_label.setFont(_create_editorial_heading_font(24))
         self.study_deck_label.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
         )
 
-        self.cram_mode_badge = QLabel(i18n.tr("flashcards.free_review.badge"), self.study_header_bar)
+        # Direita: restante + microbarra fina azul-ardósia + pílula Free review + menu "···"
+        remaining_col = QVBoxLayout()
+        remaining_col.setContentsMargins(0, 0, 0, 0)
+        remaining_col.setSpacing(4)
+
+        self.study_remaining_label = QLabel(
+            i18n.tr("flashcards.study.remaining_other", count=0), self.study_header_bar
+        )
+        self.study_remaining_label.setObjectName("FlashcardsStudyRemaining")
+        self.study_remaining_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.study_remaining_label.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+
+        self.study_progress_bar = _SessionProgressBar(self.study_header_bar)
+        remaining_col.addWidget(self.study_remaining_label, 0, Qt.AlignmentFlag.AlignRight)
+        remaining_col.addWidget(self.study_progress_bar)
+
+        self.cram_mode_badge = QLabel(
+            i18n.tr("flashcards.free_review.badge"), self.study_header_bar
+        )
         self.cram_mode_badge.setObjectName("FlashcardsCramBadge")
         self.cram_mode_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.cram_mode_badge.hide()
 
-        self.study_new_label = QLabel("Novos: 0", self.study_header_bar)
-        self.study_new_label.setObjectName("FlashcardsCountNew")
-        self.study_new_label.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
-        self.study_learn_label = QLabel("Aprender: 0", self.study_header_bar)
-        self.study_learn_label.setObjectName("FlashcardsCountLearn")
-        self.study_learn_label.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
-        self.study_review_label = QLabel("Revisar: 0", self.study_header_bar)
-        self.study_review_label.setObjectName("FlashcardsCountReview")
-        self.study_review_label.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
+        self.study_more_btn = QToolButton(self.study_header_bar)
+        self.study_more_btn.setObjectName("FlashcardsStudyMoreBtn")
+        self.study_more_btn.setText("···")
+        self.study_more_btn.setFixedSize(28, 28)
+        self.study_more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.study_more_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.study_more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.study_more_btn.setToolTip(i18n.tr("flashcards.study.more_tooltip"))
 
-        self.delete_card_btn = QToolButton(self.study_header_bar)
-        self.delete_card_btn.setIconSize(QSize(15, 15))
-        self.delete_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.delete_card_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.delete_card_btn.setToolTip("Excluir card atual")
-        self.delete_card_btn.clicked.connect(self.delete_current_card)
+        self.study_more_menu = QMenu(self.study_more_btn)
+        self.study_more_menu.setObjectName("FlashcardsOverflowMenu")
+        self.delete_card_action = QAction(
+            i18n.tr("flashcards.study.delete_card"), self.study_more_menu
+        )
+        self.delete_card_action.setToolTip(i18n.tr("flashcards.study.delete_card_tooltip"))
+        self.delete_card_action.triggered.connect(self.delete_current_card)
+        self.study_more_menu.addAction(self.delete_card_action)
+        self.study_more_btn.setMenu(self.study_more_menu)
 
-        top.addWidget(self.back_btn)
-        top.addWidget(self.study_deck_label, 1)
-        top.addWidget(self.cram_mode_badge)
-        top.addWidget(self.study_new_label)
-        top.addWidget(self.study_learn_label)
-        top.addWidget(self.study_review_label)
-        top.addWidget(self.delete_card_btn)
+        top.addWidget(self.back_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.study_deck_label, 1, Qt.AlignmentFlag.AlignVCenter)
+        top.addLayout(remaining_col)
+        top.addWidget(self.cram_mode_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.study_more_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.study_header_bar)
 
-        # Área central do cartão
+        # Área central do cartão (papel editorial)
         self._study_center_row = QHBoxLayout()
         self._study_center_row.addStretch(1)
 
         self.study_card_frame = QFrame(page)
         self.study_card_frame.setObjectName("FlashcardsStudyCard")
         self.study_card_frame.setMinimumWidth(420)
-        self.study_card_frame.setMaximumWidth(720)
+        self.study_card_frame.setMaximumWidth(760)
         self.study_card_frame.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
         )
@@ -549,10 +629,10 @@ class FlashcardsWidget(QWidget):
         card_inner.setObjectName("FlashcardsCardInner")
         inner_layout = QVBoxLayout(card_inner)
         self._card_inner_layout = inner_layout
-        inner_layout.setContentsMargins(28, 22, 28, 24)
-        inner_layout.setSpacing(12)
+        inner_layout.setContentsMargins(32, 24, 32, 20)
+        inner_layout.setSpacing(10)
 
-        # Cabeçalho discreto do cartão (Voltar no modo expandido + Baralho + Tags à esquerda; Sketch + Editar à direita)
+        # Topo interno do cartão: FRONT (+ Voltar expandido / badge / tags) à esquerda; Sketch + Edit à direita
         card_hdr = QHBoxLayout()
         card_hdr.setContentsMargins(0, 0, 0, 0)
         card_hdr.setSpacing(8)
@@ -567,6 +647,9 @@ class FlashcardsWidget(QWidget):
         self.expanded_back_btn.clicked.connect(self.show_decks)
         self.expanded_back_btn.hide()
 
+        self.front_face_label = QLabel(i18n.tr("flashcards.front"), card_inner)
+        self.front_face_label.setObjectName("FlashcardsCardFaceLabel")
+
         self.card_deck_badge = QLabel("", card_inner)
         self.card_deck_badge.setObjectName("FlashcardsDeckBadge")
         self.card_deck_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -579,7 +662,9 @@ class FlashcardsWidget(QWidget):
 
         self._scratchpad_enabled: bool = True
 
-        self.scratchpad_toggle_btn = QPushButton("Sketch", card_inner)
+        self.scratchpad_toggle_btn = QPushButton(
+            i18n.tr("flashcards.scratchpad.toggle"), card_inner
+        )
         self.scratchpad_toggle_btn.setObjectName("FlashcardsScratchToggleBtn")
         self.scratchpad_toggle_btn.setCheckable(True)
         self.scratchpad_toggle_btn.setChecked(True)
@@ -589,27 +674,26 @@ class FlashcardsWidget(QWidget):
         self.scratchpad_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.scratchpad_toggle_btn.toggled.connect(self.set_scratchpad_enabled)
 
-        self.edit_card_btn = QPushButton("Editar", card_inner)
-        self.edit_card_btn.setObjectName("FlashcardsSecondaryBtn")
+        self.edit_card_btn = QPushButton(i18n.tr("flashcards.edit"), card_inner)
+        self.edit_card_btn.setObjectName("FlashcardsCardGhostBtn")
         self.edit_card_btn.setIconSize(QSize(13, 13))
         self.edit_card_btn.setFixedHeight(26)
         self.edit_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit_card_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.edit_card_btn.setToolTip("Editar card atual  (E)")
+        self.edit_card_btn.setToolTip(i18n.tr("flashcards.study.edit_tooltip"))
         self.edit_card_btn.clicked.connect(self.prompt_edit_current_card)
 
-        card_hdr.addWidget(self.expanded_back_btn, 0, Qt.AlignmentFlag.AlignLeft)
-        card_hdr.addWidget(self.card_deck_badge, 0, Qt.AlignmentFlag.AlignLeft)
-        card_hdr.addWidget(self.card_tags_label, 0, Qt.AlignmentFlag.AlignLeft)
+        card_hdr.addWidget(self.expanded_back_btn, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        card_hdr.addWidget(self.front_face_label, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        card_hdr.addWidget(self.card_deck_badge, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        card_hdr.addWidget(self.card_tags_label, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         card_hdr.addStretch(1)
-        card_hdr.addWidget(self.scratchpad_toggle_btn, 0, Qt.AlignmentFlag.AlignRight)
-        card_hdr.addWidget(self.edit_card_btn, 0, Qt.AlignmentFlag.AlignRight)
-
-        self.front_face_label = QLabel("FRENTE", card_inner)
-        self.front_face_label.setObjectName("FlashcardsCardFaceLabel")
+        card_hdr.addWidget(self.scratchpad_toggle_btn, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        card_hdr.addWidget(self.edit_card_btn, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         self.front_label = QLabel("", card_inner)
         self.front_label.setObjectName("FlashcardsCardPrompt")
+        self.front_label.setFont(_create_editorial_heading_font(22))
         self.front_label.setWordWrap(True)
         self.front_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.front_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -626,10 +710,11 @@ class FlashcardsWidget(QWidget):
         back_sec_lay.setSpacing(6)
 
         self.answer_divider = QFrame(self.back_section)
-        self.answer_divider.setObjectName("SidebarDivider")
+        self.answer_divider.setObjectName("FlashcardsScratchDivider")
+        self.answer_divider.setFixedHeight(1)
         back_sec_lay.addWidget(self.answer_divider)
 
-        self.back_face_label = QLabel("VERSO", self.back_section)
+        self.back_face_label = QLabel(i18n.tr("flashcards.back"), self.back_section)
         self.back_face_label.setObjectName("FlashcardsCardFaceLabel")
         back_sec_lay.addWidget(self.back_face_label)
 
@@ -838,10 +923,9 @@ class FlashcardsWidget(QWidget):
         self._card_filler.hide()
 
         inner_layout.addLayout(card_hdr)
-        inner_layout.addWidget(self.front_face_label)
         inner_layout.addWidget(self.front_label)
         inner_layout.addWidget(self.front_image_label)
-        inner_layout.addSpacing(6)
+        inner_layout.addSpacing(4)
         inner_layout.addWidget(self.back_section)
         inner_layout.addWidget(self.scratchpad_container, 1)
         inner_layout.addWidget(self._card_filler, 1)
@@ -861,22 +945,54 @@ class FlashcardsWidget(QWidget):
         self._study_center_row.addStretch(1)
         layout.addLayout(self._study_center_row, 1)
 
-        # Área inferior de ações (Mostrar resposta / 4 botões de avaliação / Concluído)
+        # Área inferior de ações (Show answer pill / 4 botões de avaliação / Concluído)
         self.action_stack = QStackedWidget(page)
         self.action_stack.setFixedHeight(64)
 
-        # Estado 0: Mostrar resposta
+        # Estado 0: Pílula azul-ardósia "▶ Show answer [Space]"
         show_page = QWidget()
         show_layout = QHBoxLayout(show_page)
         show_layout.setContentsMargins(0, 6, 0, 0)
         show_layout.addStretch(1)
-        self.show_answer_btn = QPushButton("Mostrar resposta  (Espaço)", show_page)
-        self.show_answer_btn.setObjectName("FlashcardsPrimaryBtn")
-        self.show_answer_btn.setMinimumWidth(220)
-        self.show_answer_btn.setMinimumHeight(42)
+
+        self.show_answer_btn = QPushButton("", show_page)
+        self.show_answer_btn.setObjectName("FlashcardsPrimaryPillBtn")
+        self.show_answer_btn.setMinimumWidth(214)
+        self.show_answer_btn.setFixedHeight(42)
         self.show_answer_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.show_answer_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.show_answer_btn.setAccessibleName(i18n.tr("flashcards.show_answer"))
         self.show_answer_btn.clicked.connect(self.reveal_answer)
+
+        pill_lay = QHBoxLayout(self.show_answer_btn)
+        pill_lay.setContentsMargins(20, 0, 14, 0)
+        pill_lay.setSpacing(8)
+        pill_lay.addStretch(1)
+
+        self._show_answer_play_icon = QLabel(self.show_answer_btn)
+        self._show_answer_play_icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._show_answer_play_icon.setPixmap(_make_solid_play_pixmap("#FFFFFF", size=10))
+        self._show_answer_play_icon.setFixedSize(10, 10)
+        self._show_answer_play_icon.setStyleSheet("background: transparent;")
+
+        self.show_answer_text_label = QLabel(
+            i18n.tr("flashcards.study.show_answer_label"), self.show_answer_btn
+        )
+        self.show_answer_text_label.setObjectName("FlashcardsPillText")
+        self.show_answer_text_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        self.show_answer_keycap_label = QLabel(
+            i18n.tr("flashcards.study.key_space"), self.show_answer_btn
+        )
+        self.show_answer_keycap_label.setObjectName("FlashcardsKeycap")
+        self.show_answer_keycap_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        pill_lay.addWidget(self._show_answer_play_icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        pill_lay.addWidget(self.show_answer_text_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        pill_lay.addSpacing(2)
+        pill_lay.addWidget(self.show_answer_keycap_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        pill_lay.addStretch(1)
+
         show_layout.addWidget(self.show_answer_btn)
         show_layout.addStretch(1)
         self.action_stack.addWidget(show_page)
@@ -890,12 +1006,15 @@ class FlashcardsWidget(QWidget):
 
         self.rate_buttons: dict[Rating, QPushButton] = {}
         for rating in Rating:
-            btn = QPushButton(f"{int(rating)} · {RATING_LABELS[rating]}", rate_page)
+            r_label = i18n.tr(f"flashcards.rate.{RATING_KEYS[rating]}")
+            btn = QPushButton(f"{int(rating)} · {r_label}", rate_page)
             btn.setObjectName(_RATE_BTN_OBJECT_NAMES[rating])
             btn.setMinimumHeight(52)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setToolTip(f"{RATING_LABELS[rating]}  (atalho {int(rating)})")
+            btn.setToolTip(
+                i18n.tr("flashcards.rate.tooltip", label=r_label, key=int(rating))
+            )
             btn.clicked.connect(lambda _=False, r=rating: self.rate_current_card(r))
             self.rate_buttons[rating] = btn
             rate_layout.addWidget(btn)
@@ -910,13 +1029,13 @@ class FlashcardsWidget(QWidget):
         done_layout.setSpacing(10)
         done_layout.addStretch(1)
 
-        self.done_back_btn = QPushButton("Voltar aos baralhos", done_page)
+        self.done_back_btn = QPushButton(i18n.tr("flashcards.back_to_decks"), done_page)
         self.done_back_btn.setObjectName("FlashcardsSecondaryBtn")
         self.done_back_btn.setMinimumHeight(38)
         self.done_back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.done_back_btn.clicked.connect(self.show_decks)
 
-        self.done_add_card_btn = QPushButton("Novo card neste baralho", done_page)
+        self.done_add_card_btn = QPushButton(i18n.tr("flashcards.new_card_in_deck"), done_page)
         self.done_add_card_btn.setObjectName("FlashcardsPrimaryBtn")
         self.done_add_card_btn.setMinimumHeight(38)
         self.done_add_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1054,14 +1173,14 @@ class FlashcardsWidget(QWidget):
         elif has_active_card and self._scratchpad_enabled:
             self.study_header_bar.setVisible(True)
             self.expanded_back_btn.setVisible(False)
-            self._study_page_layout.setContentsMargins(28, 20, 28, 24)
-            self._study_page_layout.setSpacing(16)
-            self._card_inner_layout.setContentsMargins(28, 22, 28, 24)
-            self._card_inner_layout.setSpacing(12)
+            self._study_page_layout.setContentsMargins(28, 18, 28, 22)
+            self._study_page_layout.setSpacing(14)
+            self._card_inner_layout.setContentsMargins(32, 24, 32, 20)
+            self._card_inner_layout.setSpacing(10)
             self.action_stack.setFixedHeight(64)
             self.scratchpad_container.setMinimumHeight(180)
             avail = self.width()
-            target_max = int(max(780, min(1140, avail * 0.84))) if avail > 600 else 1140
+            target_max = int(max(780, min(1080, avail * 0.80))) if avail > 600 else 1080
             self.study_card_frame.setMaximumWidth(target_max)
             self._study_center_row.setStretch(0, 1)
             self._study_center_row.setStretch(1, 14)
@@ -1069,12 +1188,12 @@ class FlashcardsWidget(QWidget):
         else:
             self.study_header_bar.setVisible(True)
             self.expanded_back_btn.setVisible(False)
-            self._study_page_layout.setContentsMargins(28, 20, 28, 24)
-            self._study_page_layout.setSpacing(16)
-            self._card_inner_layout.setContentsMargins(28, 22, 28, 24)
-            self._card_inner_layout.setSpacing(12)
+            self._study_page_layout.setContentsMargins(28, 18, 28, 22)
+            self._study_page_layout.setSpacing(14)
+            self._card_inner_layout.setContentsMargins(32, 24, 32, 20)
+            self._card_inner_layout.setSpacing(10)
             self.action_stack.setFixedHeight(64)
-            self.study_card_frame.setMaximumWidth(720)
+            self.study_card_frame.setMaximumWidth(760)
             self._study_center_row.setStretch(0, 1)
             self._study_center_row.setStretch(1, 4)
             self._study_center_row.setStretch(2, 1)
@@ -1189,6 +1308,8 @@ class FlashcardsWidget(QWidget):
         self._active_deck_id = None
         self._is_unified_study = False
         self._is_difficult_study = False
+        self._session_initial_total = 0
+        self._session_completed = 0
         self._study_queue = []
         self._current_card = None
         self._answer_revealed = False
@@ -1206,16 +1327,21 @@ class FlashcardsWidget(QWidget):
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
         self._deck_table_delegate.set_theme(p)
+        self.study_progress_bar.set_theme(p)
+        is_blue = p.name == BLUE
+        is_dark = is_dark_theme(p)
+        pill_fg = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
+        self._show_answer_play_icon.setPixmap(_make_solid_play_pixmap(pill_fg, size=10))
         self.new_card_btn.setIcon(icons.icon("plus", p.muted))
         self.new_deck_action.setIcon(icons.icon("plus", p.muted))
         self.free_review_action.setIcon(icons.icon("rotate_ccw", p.muted))
         self.import_action.setIcon(icons.icon("upload", p.muted))
         self.export_action.setIcon(icons.icon("download", p.muted))
         self.stats_action.setIcon(icons.icon("bar_chart", p.muted))
-        self.back_btn.setIcon(icons.icon("chevron_left", p.muted))
+        self.back_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
         self.expanded_back_btn.setIcon(icons.icon("chevron_left", p.muted, size=13))
-        self.edit_card_btn.setIcon(icons.icon("pencil", p.muted))
-        self.delete_card_btn.setIcon(icons.icon("trash", p.muted))
+        self.edit_card_btn.setIcon(icons.icon("pencil", p.muted, size=13))
+        self.delete_card_action.setIcon(icons.icon("trash", p.danger, size=13))
         self.source_link_btn.setIcon(icons.icon("file", p.muted, size=13))
         self.scratchpad_toggle_btn.setIcon(icons.icon("pen", p.muted, size=13))
         self.scratchpad_pen_btn.setIcon(icons.icon("pen", p.text, size=13))
@@ -1276,9 +1402,9 @@ class FlashcardsWidget(QWidget):
         self._cram_scope_label = ""
         self._cram_total = 0
         self._cram_completed = 0
+        self._session_initial_total = 0
+        self._session_completed = 0
         self.cram_mode_badge.hide()
-        self.study_new_label.show()
-        self.study_learn_label.show()
         self._study_queue = []
         self._current_card = None
         self._scratchpad_card_id = None
@@ -1299,9 +1425,9 @@ class FlashcardsWidget(QWidget):
         self._cram_scope_label = ""
         self._cram_total = 0
         self._cram_completed = 0
+        self._session_initial_total = 0
+        self._session_completed = 0
         self.cram_mode_badge.hide()
-        self.study_new_label.show()
-        self.study_learn_label.show()
         self._study_queue = []
         self._current_card = None
         self._scratchpad_card_id = None
@@ -1315,42 +1441,41 @@ class FlashcardsWidget(QWidget):
         self._decks = self.store.list_decks(now=self._study_now)
         self._populate_deck_table()
 
+    def _update_session_progress(self, remaining: int) -> None:
+        rem = max(0, int(remaining))
+        key = "flashcards.study.remaining_one" if rem == 1 else "flashcards.study.remaining_other"
+        self.study_remaining_label.setText(i18n.tr(key, count=rem))
+        total = max(self._session_initial_total, rem + self._session_completed)
+        if rem == 0 and total > 0:
+            self.study_progress_bar.set_progress(total, total)
+        else:
+            self.study_progress_bar.set_progress(self._session_completed, total)
+
     def _update_study_counters(self, *, now: datetime | None = None) -> None:
         ref = now if now is not None else self._study_now
+        if self._is_cram_study:
+            remaining = len(self._study_queue) + (1 if self._current_card is not None else 0)
+            self.study_deck_label.setText(
+                self._cram_scope_label or i18n.tr("flashcards.free_review.badge")
+            )
+            self._update_session_progress(remaining)
+            return
         if self._is_difficult_study:
             remaining = len(self._study_queue) + (1 if self._current_card is not None else 0)
-            self.study_deck_label.setText("Revisar cartões difíceis")
-            self.study_new_label.setText(f"Fila: {remaining}")
-            self.study_learn_label.setText("")
-            self.study_review_label.setText("")
+            self.study_deck_label.setText(i18n.tr("flashcards.study.difficult_title"))
+            self._update_session_progress(remaining)
             return
         if self._is_unified_study:
             decks = self._decks
-            total_new = sum(d.new_count for d in decks)
-            total_learn = sum(d.learning_count for d in decks)
-            total_review = sum(d.review_count for d in decks)
+            remaining = sum(d.due_total for d in decks)
             self.study_deck_label.setText(i18n.tr("flashcards.study_due_title"))
-            self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=total_new))
-            self.study_learn_label.setText(
-                i18n.tr("flashcards.study_counter.learning", count=total_learn)
-            )
-            self.study_review_label.setText(
-                i18n.tr("flashcards.study_counter.review", count=total_review)
-            )
+            self._update_session_progress(remaining)
             return
         if self._active_deck_id is not None:
             deck = self.store.get_deck(self._active_deck_id, now=ref)
             if deck is not None:
                 self.study_deck_label.setText(deck.name)
-                self.study_new_label.setText(
-                    i18n.tr("flashcards.study_counter.new", count=deck.new_count)
-                )
-                self.study_learn_label.setText(
-                    i18n.tr("flashcards.study_counter.learning", count=deck.learning_count)
-                )
-                self.study_review_label.setText(
-                    i18n.tr("flashcards.study_counter.review", count=deck.review_count)
-                )
+                self._update_session_progress(deck.due_total)
 
     def refresh(self, *, now: datetime | None = None) -> None:
         """Atualiza a tabela de baralhos, o gerenciador ou a sessão de estudo ativa sem perder o card em curso."""
@@ -1665,7 +1790,9 @@ class FlashcardsWidget(QWidget):
             return
         decks = self.store.list_decks(now=self._study_now)
         if not decks:
-            self.overlay.open_notice("Exportar", "Nenhum baralho disponível para exportar.")
+            self.overlay.open_notice(
+                i18n.tr("flashcards.export"), i18n.tr("flashcards.export.no_decks")
+            )
             return
         if deck_id is not None:
             self._choose_and_export(deck_id)
@@ -2005,10 +2132,10 @@ class FlashcardsWidget(QWidget):
             return None
 
         self.overlay.open_text_prompt(
-            "Novo baralho",
-            "Nome do baralho:",
-            placeholder="ex.: Biologia, Algoritmos…",
-            confirm_label="Criar baralho",
+            i18n.tr("flashcards.deck.new_title"),
+            i18n.tr("flashcards.deck.new_label"),
+            placeholder=i18n.tr("flashcards.deck.new_placeholder"),
+            confirm_label=i18n.tr("flashcards.deck.create_btn"),
             on_submit=_on_submit,
         )
 
@@ -2028,20 +2155,20 @@ class FlashcardsWidget(QWidget):
             return None
 
         self.overlay.open_text_prompt(
-            "Renomear baralho",
-            "Novo nome do baralho:",
+            i18n.tr("flashcards.deck.rename_title"),
+            i18n.tr("flashcards.deck.rename_label"),
             text=deck.name,
-            confirm_label="Renomear",
+            confirm_label=i18n.tr("flashcards.deck.rename_btn"),
             on_submit=_on_submit,
         )
 
     @staticmethod
     def _format_delete_deck_message(deck_name: str, total_count: int) -> str:
         if total_count <= 0:
-            return f'Excluir o baralho "{deck_name}" (sem cards)?'
+            return i18n.tr("flashcards.deck.delete_empty", name=deck_name)
         if total_count == 1:
-            return f'Excluir o baralho "{deck_name}" e o seu 1 card?'
-        return f'Excluir o baralho "{deck_name}" e todos os seus {total_count} cards?'
+            return i18n.tr("flashcards.deck.delete_one", name=deck_name)
+        return i18n.tr("flashcards.deck.delete_many", name=deck_name, count=total_count)
 
     def confirm_delete_deck(self, deck_id: int) -> None:
         deck = self.store.get_deck(deck_id)
@@ -2056,9 +2183,9 @@ class FlashcardsWidget(QWidget):
                 self.refresh()
 
         self.overlay.open_confirm(
-            "Excluir baralho",
+            i18n.tr("flashcards.deck.delete_title"),
             self._format_delete_deck_message(deck.name, deck.total_count),
-            confirm_label="Excluir",
+            confirm_label=i18n.tr("flashcards.study.delete_confirm_btn"),
             danger=True,
             on_confirm=_do_delete,
         )
@@ -2069,7 +2196,8 @@ class FlashcardsWidget(QWidget):
         decks = self.store.list_decks()
         if not decks:
             self.overlay.open_notice(
-                "Flashcards", "Crie um baralho antes de adicionar um novo card."
+                i18n.tr("flashcards.title"),
+                i18n.tr("flashcards.deck.create_first_notice"),
             )
             return
 
@@ -2147,9 +2275,9 @@ class FlashcardsWidget(QWidget):
             self._load_next_card()
 
         self.overlay.open_confirm(
-            "Excluir card",
-            "Deseja excluir permanentemente este flashcard?",
-            confirm_label="Excluir",
+            i18n.tr("flashcards.study.delete_card_title"),
+            i18n.tr("flashcards.study.delete_card_confirm"),
+            confirm_label=i18n.tr("flashcards.study.delete_confirm_btn"),
             danger=True,
             on_confirm=_do_delete,
         )
@@ -2173,20 +2301,21 @@ class FlashcardsWidget(QWidget):
     # ------------------------------------------------------------------ #
 
     def start_study(self, deck_id: int, *, now: datetime | None = None) -> None:
-        deck = self.store.get_deck(deck_id, now=now or self._study_now)
+        ref = now or self._study_now
+        deck = self.store.get_deck(deck_id, now=ref)
         if deck is None:
             return
         self._is_unified_study = False
         self._is_difficult_study = False
         self._is_cram_study = False
         self.cram_mode_badge.hide()
-        self.study_new_label.show()
-        self.study_learn_label.show()
         self._study_queue = []
         self._active_deck_id = deck_id
+        self._session_initial_total = deck.due_total
+        self._session_completed = 0
         self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
-        self._load_next_card(now=now or self._study_now)
+        self._load_next_card(now=ref)
         self.setFocus()
 
     def start_unified_study(
@@ -2224,11 +2353,11 @@ class FlashcardsWidget(QWidget):
         self._is_difficult_study = False
         self._is_cram_study = False
         self.cram_mode_badge.hide()
-        self.study_new_label.show()
-        self.study_learn_label.show()
         self._active_deck_id = None
         self._session_preserve_priority = preserve_priority
         self._study_queue = [card.id for card in due]
+        self._session_initial_total = len(due)
+        self._session_completed = 0
         self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=ref, rng=use_rng)
@@ -2252,10 +2381,10 @@ class FlashcardsWidget(QWidget):
         self._is_difficult_study = True
         self._is_cram_study = False
         self.cram_mode_badge.hide()
-        self.study_new_label.show()
-        self.study_learn_label.show()
         self._active_deck_id = None
         self._study_queue = [card.id for card in selected]
+        self._session_initial_total = len(selected)
+        self._session_completed = 0
         self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
         self._load_next_card(now=ref)
@@ -2364,6 +2493,8 @@ class FlashcardsWidget(QWidget):
         self._cram_scope_label = " · ".join(scope_parts)
         self._cram_total = len(card_ids)
         self._cram_completed = 0
+        self._session_initial_total = len(card_ids)
+        self._session_completed = 0
         self._study_queue = card_ids
         self.scratchpad.clear()
         self.stack.setCurrentWidget(self.study_page)
@@ -2387,11 +2518,7 @@ class FlashcardsWidget(QWidget):
         self.study_deck_label.setText(self._cram_scope_label or i18n.tr("flashcards.free_review.badge"))
         self.cram_mode_badge.setText(i18n.tr("flashcards.free_review.badge"))
         self.cram_mode_badge.show()
-        self.study_new_label.hide()
-        self.study_learn_label.hide()
-        self.study_review_label.setText(
-            i18n.tr("flashcards.free_review.progress", count=remaining_count)
-        )
+        self._update_session_progress(remaining_count)
 
         self._answer_revealed = False
         if next_card is None:
@@ -2415,22 +2542,11 @@ class FlashcardsWidget(QWidget):
                 next_card = candidate
                 break
 
-        remaining: list[Card] = []
-        if next_card is not None:
-            remaining.append(next_card)
-        for cid in self._study_queue:
-            c = self.store.get_card(cid)
-            if c is not None:
-                remaining.append(c)
-
-        rem_new = sum(1 for c in remaining if c.state == STATE_NEW)
-        rem_learn = sum(1 for c in remaining if c.state in (STATE_LEARNING, STATE_RELEARNING))
-        rem_review = len(remaining) - rem_new - rem_learn
-
-        self.study_deck_label.setText("Treinar difíceis")
-        self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=rem_new))
-        self.study_learn_label.setText(i18n.tr("flashcards.study_counter.learning", count=rem_learn))
-        self.study_review_label.setText(i18n.tr("flashcards.study_counter.review", count=rem_review))
+        remaining_count = (1 if next_card is not None else 0) + sum(
+            1 for cid in self._study_queue if self.store.get_card(cid) is not None
+        )
+        self.study_deck_label.setText(i18n.tr("flashcards.study.difficult_title"))
+        self._update_session_progress(remaining_count)
 
         self._answer_revealed = False
         if next_card is None:
@@ -2453,14 +2569,10 @@ class FlashcardsWidget(QWidget):
         use_rng = rng if rng is not None else self._study_rng
         decks = self.store.list_decks(now=ref)
         self._decks = decks
-        total_new = sum(d.new_count for d in decks)
-        total_learn = sum(d.learning_count for d in decks)
-        total_review = sum(d.review_count for d in decks)
+        total_due = sum(d.due_total for d in decks)
 
         self.study_deck_label.setText(i18n.tr("flashcards.study_due_title"))
-        self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=total_new))
-        self.study_learn_label.setText(i18n.tr("flashcards.study_counter.learning", count=total_learn))
-        self.study_review_label.setText(i18n.tr("flashcards.study_counter.review", count=total_review))
+        self._update_session_progress(total_due)
 
         # Prioriza cartões vencidos agora; se não houver, usa a janela learn-ahead
         due_pool = self.store.get_all_due_cards(now=ref, learn_ahead_minutes=0)
@@ -2523,13 +2635,7 @@ class FlashcardsWidget(QWidget):
             return
 
         self.study_deck_label.setText(deck.name)
-        self.study_new_label.setText(i18n.tr("flashcards.study_counter.new", count=deck.new_count))
-        self.study_learn_label.setText(
-            i18n.tr("flashcards.study_counter.learning", count=deck.learning_count)
-        )
-        self.study_review_label.setText(
-            i18n.tr("flashcards.study_counter.review", count=deck.review_count)
-        )
+        self._update_session_progress(deck.due_total)
 
         # Busca cartões vencidos agora; se não houver, inclui aprendendo dentro da janela learn-ahead
         due = self.store.get_due_cards(self._active_deck_id, now=ref, learn_ahead_minutes=0)
@@ -2570,8 +2676,8 @@ class FlashcardsWidget(QWidget):
         p = Path(rel)
         display = str(p.with_suffix("")).replace("\\", "/") if p.suffix else rel
         if source_page is not None and source_page > 0:
-            return f"Abrir origem: {display} · p. {source_page}"
-        return f"Abrir origem: {display}"
+            return i18n.tr("flashcards.study.source_open_page", source=display, page=source_page)
+        return i18n.tr("flashcards.study.source_open", source=display)
 
     def _on_open_source_clicked(self) -> None:
         if self._current_source_target is None:
@@ -2645,8 +2751,15 @@ class FlashcardsWidget(QWidget):
             self.source_link_btn.setText(
                 self._format_source_link_label(card.source_path, card.source_page)
             )
-            tip = card.source_path + (f" (página {page_num})" if page_num > 0 else "")
-            self.source_link_btn.setToolTip(f"Abrir documento de origem: {tip}")
+            if page_num > 0:
+                tip = i18n.tr(
+                    "flashcards.study.source_tooltip_page",
+                    source=card.source_path,
+                    page=page_num,
+                )
+            else:
+                tip = i18n.tr("flashcards.study.source_tooltip", source=card.source_path)
+            self.source_link_btn.setToolTip(tip)
             self.source_link_btn.show()
         else:
             self._current_source_target = None
@@ -2659,7 +2772,8 @@ class FlashcardsWidget(QWidget):
         self._update_study_card_width()
         self.edit_card_btn.setVisible(True)
         self.edit_card_btn.setEnabled(True)
-        self.delete_card_btn.setEnabled(True)
+        self.delete_card_action.setEnabled(True)
+        self.study_more_btn.setEnabled(True)
 
         if self._is_cram_study:
             cram_sublabels = {
@@ -2669,11 +2783,19 @@ class FlashcardsWidget(QWidget):
                 Rating.EASY: i18n.tr("flashcards.free_review.rate.easy"),
             }
             for rating, btn in self.rate_buttons.items():
-                btn.setText(f"{int(rating)} · {RATING_LABELS[rating]}\n{cram_sublabels[rating]}")
+                r_label = i18n.tr(f"flashcards.rate.{RATING_KEYS[rating]}")
+                btn.setText(f"{int(rating)} · {r_label}\n{cram_sublabels[rating]}")
+                btn.setToolTip(
+                    i18n.tr("flashcards.rate.tooltip", label=r_label, key=int(rating))
+                )
         else:
             previews = preview_intervals(card.to_schedule_state(), now=ref)
             for rating, btn in self.rate_buttons.items():
-                btn.setText(f"{int(rating)} · {RATING_LABELS[rating]}\n{previews[rating]}")
+                r_label = i18n.tr(f"flashcards.rate.{RATING_KEYS[rating]}")
+                btn.setText(f"{int(rating)} · {r_label}\n{previews[rating]}")
+                btn.setToolTip(
+                    i18n.tr("flashcards.rate.tooltip", label=r_label, key=int(rating))
+                )
 
         self.action_stack.setCurrentIndex(1 if self._answer_revealed else 0)
 
@@ -2701,38 +2823,31 @@ class FlashcardsWidget(QWidget):
         self._update_study_card_width()
         self.edit_card_btn.setVisible(False)
         self.edit_card_btn.setEnabled(False)
-        self.delete_card_btn.setEnabled(False)
+        self.delete_card_action.setEnabled(False)
+        self.study_more_btn.setEnabled(False)
 
         if deck is None and self._is_cram_study:
             self.done_label.setText(i18n.tr("flashcards.free_review.done"))
             self.done_add_card_btn.setVisible(False)
         elif deck is None and self._is_difficult_study:
-            self.done_label.setText(
-                "Sessão concluída!\n"
-                "Todos os cartões difíceis selecionados foram revisados."
-            )
-            self.done_add_card_btn.setText("Novo card")
+            self.done_label.setText(i18n.tr("flashcards.study.done_difficult"))
+            self.done_add_card_btn.setText(i18n.tr("flashcards.new_card"))
             self.done_add_card_btn.setVisible(bool(self._decks))
         elif deck is None:
-            self.done_label.setText(
-                "Sessão concluída!\n"
-                "Todos os cartões pendentes de hoje foram revisados."
-            )
-            self.done_add_card_btn.setText("Novo card")
+            self.done_label.setText(i18n.tr("flashcards.study.done_unified"))
+            self.done_add_card_btn.setText(i18n.tr("flashcards.new_card"))
             self.done_add_card_btn.setVisible(bool(self._decks))
         elif deck.total_count == 0:
             self.done_label.setText(
-                f'O baralho "{deck.name}" ainda não tem cartões.\n'
-                "Adicione um novo card para iniciar o estudo."
+                i18n.tr("flashcards.study.done_empty_deck", deck=deck.name)
             )
-            self.done_add_card_btn.setText("Novo card neste baralho")
+            self.done_add_card_btn.setText(i18n.tr("flashcards.new_card_in_deck"))
             self.done_add_card_btn.setVisible(True)
         else:
             self.done_label.setText(
-                f'Sessão concluída em "{deck.name}"!\n'
-                "Nenhum cartão pendente para revisar agora."
+                i18n.tr("flashcards.study.done_deck", deck=deck.name)
             )
-            self.done_add_card_btn.setText("Novo card neste baralho")
+            self.done_add_card_btn.setText(i18n.tr("flashcards.new_card_in_deck"))
             self.done_add_card_btn.setVisible(True)
         self.done_label.show()
         self.action_stack.setCurrentIndex(2)
@@ -2851,6 +2966,7 @@ class FlashcardsWidget(QWidget):
                 self._study_queue.insert(insert_pos, card_id)
             else:
                 self._cram_completed += 1
+                self._session_completed += 1
         else:
             self.store.review_card(card_id, rate, now=ref)
             self.cardReviewed.emit(card_id)
@@ -2860,6 +2976,8 @@ class FlashcardsWidget(QWidget):
                 and card_id not in self._study_queue
             ):
                 self._study_queue.append(card_id)
+            elif rate != Rating.AGAIN:
+                self._session_completed += 1
         self._scratchpad_card_id = None
         self.scratchpad.clear()
         self._load_next_card(now=ref)
@@ -3009,6 +3127,9 @@ class FlashcardsWidget(QWidget):
         self.free_review_action.setToolTip(i18n.tr("flashcards.free_review.tooltip"))
         self.header_more_btn.setToolTip(i18n.tr("flashcards.more_tooltip"))
         self.cram_mode_badge.setText(i18n.tr("flashcards.free_review.badge"))
+        self.study_more_btn.setToolTip(i18n.tr("flashcards.study.more_tooltip"))
+        self.delete_card_action.setText(i18n.tr("flashcards.study.delete_card"))
+        self.delete_card_action.setToolTip(i18n.tr("flashcards.study.delete_card_tooltip"))
         self.deck_table.setHorizontalHeaderLabels(
             [
                 i18n.tr("flashcards.col.deck"),
@@ -3024,11 +3145,20 @@ class FlashcardsWidget(QWidget):
         self.expanded_back_btn.setText(i18n.tr("flashcards.decks"))
         self.expanded_back_btn.setToolTip(i18n.tr("flashcards.decks_tooltip"))
         self.edit_card_btn.setText(i18n.tr("flashcards.edit"))
+        self.edit_card_btn.setToolTip(i18n.tr("flashcards.study.edit_tooltip"))
         self.front_face_label.setText(i18n.tr("flashcards.front"))
         self.back_face_label.setText(i18n.tr("flashcards.back"))
-        self.show_answer_btn.setText(i18n.tr("flashcards.show_answer"))
+        self.show_answer_btn.setAccessibleName(i18n.tr("flashcards.show_answer"))
+        self.show_answer_text_label.setText(i18n.tr("flashcards.study.show_answer_label"))
+        self.show_answer_keycap_label.setText(i18n.tr("flashcards.study.key_space"))
         self.done_back_btn.setText(i18n.tr("flashcards.back_to_decks"))
         self.done_add_card_btn.setText(i18n.tr("flashcards.new_card_in_deck"))
         self._retranslate_scratchpad_ui()
         self._update_study_due_button()
         self._populate_deck_table()
+        if self.is_studying:
+            self._update_study_counters()
+            if self._current_card is not None:
+                self._render_study_card()
+        if hasattr(self.overlay, "retranslate_ui"):
+            self.overlay.retranslate_ui()
