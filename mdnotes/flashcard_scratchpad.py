@@ -429,6 +429,7 @@ class FlashcardScratchpad(QWidget):
         self.minimap_toggle_btn.setIcon(icons.icon("map", self._palette.muted, size=14))
         self.retranslate_ui()
         self._position_minimap()
+        self._sync_minimap_toggle_visibility()
 
     # ------------------------------------------------------------------ #
     # Propriedades e API pública                                         #
@@ -570,6 +571,7 @@ class FlashcardScratchpad(QWidget):
         self._offset_x = float(anchor.x()) - logical_before.x() * self._zoom
         self._offset_y = float(anchor.y()) - logical_before.y() * self._zoom
         self._clamp_offset()
+        self._sync_minimap_toggle_visibility()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()
@@ -623,6 +625,7 @@ class FlashcardScratchpad(QWidget):
         self._offset_x += float(dx)
         self._offset_y += float(dy)
         self._clamp_offset()
+        self._sync_minimap_toggle_visibility()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()
@@ -634,6 +637,7 @@ class FlashcardScratchpad(QWidget):
         self._offset_x = float(self.width()) * 0.5 - float(lx) * self._zoom
         self._offset_y = float(self.height()) * 0.5 - float(ly) * self._zoom
         self._clamp_offset()
+        self._sync_minimap_toggle_visibility()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()
@@ -641,6 +645,16 @@ class FlashcardScratchpad(QWidget):
     @property
     def is_minimap_visible(self) -> bool:
         return self._minimap_visible
+
+    def _is_view_transformed(self) -> bool:
+        return (
+            abs(self._zoom - 1.0) >= 1e-4
+            or abs(self._offset_x) >= 1.0
+            or abs(self._offset_y) >= 1.0
+        )
+
+    def _sync_minimap_toggle_visibility(self) -> None:
+        self.minimap_toggle_btn.setVisible(self._minimap_visible or self._is_view_transformed())
 
     def set_minimap_visible(self, visible: bool) -> None:
         flag = bool(visible)
@@ -650,6 +664,7 @@ class FlashcardScratchpad(QWidget):
             self.minimap_toggle_btn.setChecked(flag)
             self.minimap_toggle_btn.blockSignals(False)
         self.minimap_panel.setVisible(flag)
+        self._sync_minimap_toggle_visibility()
         self.retranslate_ui()
         self._position_minimap()
         if flag:
@@ -702,6 +717,7 @@ class FlashcardScratchpad(QWidget):
         self._zoom = 1.0
         self._offset_x = 0.0
         self._offset_y = 0.0
+        self._sync_minimap_toggle_visibility()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()
@@ -740,6 +756,7 @@ class FlashcardScratchpad(QWidget):
         self._offset_x = vw * 0.5 - cx * self._zoom
         self._offset_y = vh * 0.5 - cy * self._zoom
         self._clamp_offset()
+        self._sync_minimap_toggle_visibility()
         self.update()
         if self.minimap_panel.isVisible():
             self.minimap_panel.update()
@@ -822,6 +839,7 @@ class FlashcardScratchpad(QWidget):
                 self.setMinimumHeight(DEFAULT_MIN_HEIGHT)
                 self.updateGeometry()
                 view_changed = True
+            self._sync_minimap_toggle_visibility()
 
         if had_strokes or view_changed:
             self.update()
