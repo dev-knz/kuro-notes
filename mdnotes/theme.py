@@ -1699,17 +1699,17 @@ QLabel#FlashcardsEditorialFooter {{
     background: transparent;
 }}
 QPushButton#FlashcardsPrimaryBtn {{
-    background-color: {fc_primary_bg};
-    color: {fc_primary_fg};
-    border: 1px solid {fc_primary_bg};
+    background-color: {'#365785' if is_blue else fc_primary_bg};
+    color: {'#F7FAFF' if is_blue else fc_primary_fg};
+    border: 1px solid {'#527BB3' if is_blue else fc_primary_bg};
     border-radius: 7px;
     padding: 5px 14px;
     font-size: 12.5px;
     font-weight: 600;
 }}
 QPushButton#FlashcardsPrimaryBtn:hover {{
-    background-color: {fc_primary_hover};
-    border-color: {fc_primary_hover};
+    background-color: {'#41679B' if is_blue else fc_primary_hover};
+    border-color: {'#6B97D1' if is_blue else fc_primary_hover};
 }}
 QPushButton#FlashcardsPrimaryBtn:disabled {{
     background-color: {'#213552' if is_blue else ('#262a33' if is_dark else '#eae8e1')};

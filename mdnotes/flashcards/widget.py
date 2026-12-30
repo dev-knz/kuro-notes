@@ -1193,7 +1193,7 @@ class FlashcardsWidget(QWidget):
             self._card_inner_layout.setContentsMargins(32, 24, 32, 20)
             self._card_inner_layout.setSpacing(10)
             self.action_stack.setFixedHeight(64)
-            self.study_card_frame.setMaximumWidth(760)
+            self.study_card_frame.setMaximumWidth(720)
             self._study_center_row.setStretch(0, 1)
             self._study_center_row.setStretch(1, 4)
             self._study_center_row.setStretch(2, 1)

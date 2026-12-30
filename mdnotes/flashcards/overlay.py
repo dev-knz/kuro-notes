@@ -831,12 +831,12 @@ class FlashcardModalOverlay(QWidget):
         btn_row.setSpacing(8)
         btn_row.addStretch(1)
 
-        self.text_cancel_btn = QPushButton("Cancelar", page)
+        self.text_cancel_btn = QPushButton(i18n.tr("dialog.cancel"), page)
         self.text_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
         self.text_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.text_cancel_btn.clicked.connect(self.dismiss)
 
-        self.text_save_btn = QPushButton("Salvar", page)
+        self.text_save_btn = QPushButton(i18n.tr("dialog.confirm"), page)
         self.text_save_btn.setObjectName("FlashcardsPrimaryBtn")
         self.text_save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.text_save_btn.clicked.connect(self.submit_text)
@@ -870,12 +870,12 @@ class FlashcardModalOverlay(QWidget):
         btn_row.setSpacing(8)
         btn_row.addStretch(1)
 
-        self.confirm_cancel_btn = QPushButton("Cancelar", page)
+        self.confirm_cancel_btn = QPushButton(i18n.tr("dialog.cancel"), page)
         self.confirm_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
         self.confirm_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.confirm_cancel_btn.clicked.connect(self.dismiss)
 
-        self.confirm_ok_btn = QPushButton("Confirmar", page)
+        self.confirm_ok_btn = QPushButton(i18n.tr("dialog.confirm"), page)
         self.confirm_ok_btn.setObjectName("FlashcardsPrimaryBtn")
         self.confirm_ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.confirm_ok_btn.clicked.connect(self.submit_confirm)
@@ -915,7 +915,7 @@ class FlashcardModalOverlay(QWidget):
         btn_row.setSpacing(8)
         btn_row.addStretch(1)
 
-        self.export_cancel_btn = QPushButton("Cancelar", page)
+        self.export_cancel_btn = QPushButton(i18n.tr("dialog.cancel"), page)
         self.export_cancel_btn.setObjectName("FlashcardsSecondaryBtn")
         self.export_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_cancel_btn.clicked.connect(self.dismiss)
