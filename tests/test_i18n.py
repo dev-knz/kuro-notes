@@ -100,8 +100,43 @@ class I18nModuleTests(unittest.TestCase):
             "stats.overdue",
             "stats.today",
             "stats.general",
+            "stats.readiness.kicker",
+            "stats.readiness.word",
+            "stats.readiness.above",
+            "stats.readiness.on",
+            "stats.readiness.below",
+            "stats.readiness.empty",
+            "stats.cta.review",
+            "stats.cta.caught_up",
+            "stats.cta.pace",
+            "stats.kpi.done_today",
+            "stats.kpi.best_short",
+            "stats.kpi.active_time",
+            "stats.section.consistency",
+            "stats.consistency.week_progress",
+            "stats.section.upcoming",
+            "stats.forecast.summary_with_peak",
+            "stats.forecast.summary_no_peak",
+            "stats.forecast.summary_empty",
+            "stats.section.decks_upper",
+            "stats.section.subjects_upper",
+            "stats.due_suffix_short",
+            "stats.footer.saved_locally",
         )
-        pt_markers = ("estatísticas", "calendário", "sequência", "atrasados", "revisões", "matéria", "baralho", "hoje")
+        pt_markers = (
+            "estatísticas",
+            "calendário",
+            "sequência",
+            "atrasados",
+            "revisões",
+            "matéria",
+            "baralho",
+            "hoje",
+            "prontidão",
+            "acerto",
+            "constância",
+            "salvo localmente",
+        )
         for key in required_keys:
             en_val = i18n.tr(key, language=i18n.LANG_EN)
             pt_val = i18n.tr(key, language=i18n.LANG_PT_BR)
@@ -110,6 +145,13 @@ class I18nModuleTests(unittest.TestCase):
             en_low = en_val.casefold()
             for marker in pt_markers:
                 self.assertNotIn(marker, en_low, msg=f"PT-BR leak '{marker}' in EN key '{key}': {en_val!r}")
+            self.assertNotIn("due", pt_val.casefold(), msg=f"EN leak 'due' in PT-BR key '{key}': {pt_val!r}")
+
+        from datetime import date
+
+        sample_day = date(2027, 1, 12)
+        self.assertEqual(i18n.format_short_date(sample_day, language=i18n.LANG_EN), "Jan 12")
+        self.assertEqual(i18n.format_short_date(sample_day, language=i18n.LANG_PT_BR), "12/01")
 
     def test_editor_placeholder_i18n_and_retranslate(self) -> None:
         from mdnotes.editor import WEB_DIR, EditorView

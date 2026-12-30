@@ -799,6 +799,38 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "stats.month.10": "Oct",
         "stats.month.11": "Nov",
         "stats.month.12": "Dec",
+        "stats.readiness.kicker": "READINESS",
+        "stats.readiness.word": "Recall",
+        "stats.readiness.above": "Above your {target}% target.",
+        "stats.readiness.on": "Right on your {target}% target.",
+        "stats.readiness.below": "Below your {target}% target.",
+        "stats.readiness.empty": "Review a few cards to calculate readiness.",
+        "stats.readiness.gauge_tooltip": "Accuracy: {acc} · Target: {target}%",
+        "stats.cta.review": "Review {count}",
+        "stats.cta.caught_up": "All caught up",
+        "stats.cta.pace": "~{min} min at current pace",
+        "stats.kpi.done_today": "{count} done today",
+        "stats.kpi.best_short": "best {count}d",
+        "stats.kpi.active_time": "Active time",
+        "stats.kpi.pomodoros_one": "1 pomodoro",
+        "stats.kpi.pomodoros_many": "{count} pomodoros",
+        "stats.section.consistency": "CONSISTENCY",
+        "stats.consistency.week_progress": "{count} / 7 this week",
+        "stats.weekday.init.0": "M",
+        "stats.weekday.init.1": "T",
+        "stats.weekday.init.2": "W",
+        "stats.weekday.init.3": "T",
+        "stats.weekday.init.4": "F",
+        "stats.weekday.init.5": "S",
+        "stats.weekday.init.6": "S",
+        "stats.section.upcoming": "UPCOMING REVIEWS",
+        "stats.forecast.summary_with_peak": "{tomorrow} tomorrow and {rest} more in the next days. {peak_date} is the peak.",
+        "stats.forecast.summary_no_peak": "{tomorrow} tomorrow and {rest} more in the next days.",
+        "stats.forecast.summary_empty": "No upcoming reviews in this window.",
+        "stats.section.decks_upper": "DECK MASTERY",
+        "stats.section.subjects_upper": "TIME BY SUBJECT",
+        "stats.due_suffix_short": "due",
+        "stats.footer.saved_locally": "Saved locally",
     },
     LANG_PT_BR: {
         # Navegação principal
@@ -1580,6 +1612,38 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "stats.month.10": "Out",
         "stats.month.11": "Nov",
         "stats.month.12": "Dez",
+        "stats.readiness.kicker": "PRONTIDÃO",
+        "stats.readiness.word": "Acerto",
+        "stats.readiness.above": "Acima da sua meta de {target}%.",
+        "stats.readiness.on": "Na sua meta de {target}%.",
+        "stats.readiness.below": "Abaixo da sua meta de {target}%.",
+        "stats.readiness.empty": "Revise alguns cards para calcular sua prontidão.",
+        "stats.readiness.gauge_tooltip": "Acerto: {acc} · Meta: {target}%",
+        "stats.cta.review": "Revisar {count}",
+        "stats.cta.caught_up": "Tudo em dia",
+        "stats.cta.pace": "~{min} min no ritmo atual",
+        "stats.kpi.done_today": "{count} feitos hoje",
+        "stats.kpi.best_short": "melhor {count}d",
+        "stats.kpi.active_time": "Tempo ativo",
+        "stats.kpi.pomodoros_one": "1 pomodoro",
+        "stats.kpi.pomodoros_many": "{count} pomodoros",
+        "stats.section.consistency": "CONSTÂNCIA",
+        "stats.consistency.week_progress": "{count} / 7 esta semana",
+        "stats.weekday.init.0": "S",
+        "stats.weekday.init.1": "T",
+        "stats.weekday.init.2": "Q",
+        "stats.weekday.init.3": "Q",
+        "stats.weekday.init.4": "S",
+        "stats.weekday.init.5": "S",
+        "stats.weekday.init.6": "D",
+        "stats.section.upcoming": "PRÓXIMAS REVISÕES",
+        "stats.forecast.summary_with_peak": "{tomorrow} amanhã e {rest} nos próximos dias. {peak_date} é o pico.",
+        "stats.forecast.summary_no_peak": "{tomorrow} amanhã e {rest} nos próximos dias.",
+        "stats.forecast.summary_empty": "Nenhuma revisão prevista nesta janela.",
+        "stats.section.decks_upper": "DOMÍNIO DOS BARALHOS",
+        "stats.section.subjects_upper": "TEMPO POR MATÉRIA",
+        "stats.due_suffix_short": "pend.",
+        "stats.footer.saved_locally": "Salvo localmente",
     },
 }
 
@@ -1616,3 +1680,12 @@ def tr(key: str, language: str | None = None, **kwargs) -> str:
     if kwargs:
         return text.format(**kwargs)
     return text
+
+
+def format_short_date(day, language: str | None = None) -> str:
+    """Formata data curta localizada (`Jan 12` em `en`, `12/01` em `pt_BR`)."""
+    lang = normalize_language(language) if language is not None else _current_language
+    if lang == LANG_PT_BR:
+        return f"{day.day:02d}/{day.month:02d}"
+    month_lbl = tr(f"stats.month.{day.month}", language=LANG_EN)
+    return f"{month_lbl} {day.day}"
