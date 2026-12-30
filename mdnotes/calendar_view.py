@@ -104,13 +104,13 @@ def _calendar_colors(palette: Palette | None) -> _CalendarColors:
             selected_bg=QColor("#263E5F"),
             hairline=QColor(190, 216, 248, 36),
             day_text=QColor("#EAF1FA"),
-            day_out_text=QColor("#7B95B8"),
+            day_out_text=QColor("#8FA9CC"),
             today_circle=QColor("#7DB8F2"),
             today_text=QColor("#0F1D30"),
             selected_ring=QColor("#7DB8F2"),
             daily_note_dot=QColor("#7EA886"),
             flashcard_today=QColor("#9AC8F7"),
-            flashcard_text=QColor("#99BCE0"),
+            flashcard_text=QColor("#91B7DF"),
             task_pending=QColor("#7DB8F2"),
             task_done=QColor("#7EA886"),
             task_text=QColor("#E3ECF8"),
@@ -126,13 +126,13 @@ def _calendar_colors(palette: Palette | None) -> _CalendarColors:
             selected_bg=QColor("#262C37"),
             hairline=QColor(255, 255, 255, 20),
             day_text=QColor("#E6E9EF"),
-            day_out_text=QColor("#6E7787"),
+            day_out_text=QColor("#848E9F"),
             today_circle=QColor("#7FA5CC"),
             today_text=QColor("#11151C"),
             selected_ring=QColor("#7FA5CC"),
             daily_note_dot=QColor("#7FA380"),
             flashcard_today=QColor("#9EC0E2"),
-            flashcard_text=QColor("#8FA9C4"),
+            flashcard_text=QColor("#87A5C4"),
             task_pending=QColor("#7FA5CC"),
             task_done=QColor("#7FA380"),
             task_text=QColor("#DCE0E8"),
@@ -148,13 +148,13 @@ def _calendar_colors(palette: Palette | None) -> _CalendarColors:
         selected_bg=QColor("#F2EEE4"),
         hairline=QColor(CALENDAR_HAIRLINE),
         day_text=QColor("#222222"),
-        day_out_text=QColor("#A19D97"),
+        day_out_text=QColor("#87827B"),
         today_circle=QColor("#263E56"),
         today_text=QColor("#FFFFFF"),
         selected_ring=QColor("#263E56"),
         daily_note_dot=QColor("#718B72"),
         flashcard_today=QColor("#3E5975"),
-        flashcard_text=QColor("#6E7681"),
+        flashcard_text=QColor("#566E87"),
         task_pending=QColor("#4A6580"),
         task_done=QColor("#718B72"),
         task_text=QColor("#2B2B2B"),
@@ -448,11 +448,14 @@ class _CalendarDayCell(QWidget):
         )
         painter.setFont(day_font)
 
+        day_row_h = 18.0
+        numeral_center_y = top + day_row_h * 0.5
+
         if self._is_today:
-            # Círculo pequeno e perfeito em azul-ardósia escuro com numeral branco centralizado
+            # Círculo pequeno em azul-ardósia com centro óptico alinhado aos dígitos vizinhos
             diameter = 26.0
             circle_x = max(4.0, left - 4.0)
-            circle_y = max(4.0, top - 3.0)
+            circle_y = max(3.0, numeral_center_y - diameter * 0.5)
             circle_rect = QRectF(circle_x, circle_y, diameter, diameter)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(colors.today_circle)
@@ -464,7 +467,8 @@ class _CalendarDayCell(QWidget):
             day_color = colors.day_text if self._in_month else colors.day_out_text
             if self._is_selected and not show_month_tag:
                 diameter = 24.0
-                ring_rect = QRectF(max(4.0, left - 4.0), max(4.0, top - 2.0), diameter, diameter)
+                ring_y = max(3.0, numeral_center_y - diameter * 0.5)
+                ring_rect = QRectF(max(4.0, left - 4.0), ring_y, diameter, diameter)
                 ring_color = QColor(colors.selected_ring)
                 ring_color.setAlpha(155)
                 painter.setPen(QPen(ring_color, 1.1))
@@ -474,7 +478,7 @@ class _CalendarDayCell(QWidget):
                 painter.drawText(ring_rect, Qt.AlignmentFlag.AlignCenter, day_str)
                 content_y = ring_rect.bottom() + 4.0
             else:
-                day_rect = QRectF(left, top, max(12.0, w - left - 6.0), 18.0)
+                day_rect = QRectF(left, top, max(12.0, w - left - 6.0), day_row_h)
                 painter.setPen(day_color)
                 painter.drawText(
                     day_rect,
@@ -489,7 +493,7 @@ class _CalendarDayCell(QWidget):
         if self._has_daily_note and y + 6.0 <= h - 3.0:
             note_dot = QColor(colors.daily_note_dot)
             if not self._in_month:
-                note_dot.setAlpha(165)
+                note_dot.setAlpha(190)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(note_dot)
             painter.drawEllipse(QPointF(left + 3.0, y + 3.0), 2.3, 2.3)
@@ -511,7 +515,7 @@ class _CalendarDayCell(QWidget):
                     colors.flashcard_today if self._is_today else colors.flashcard_text
                 )
                 if not self._in_month:
-                    fc_color.setAlpha(190)
+                    fc_color.setAlpha(220)
 
                 fc_rect = QRectF(left, y, max(8.0, w - left - 6.0), 14.0)
                 avail_w = int(fc_rect.width())
