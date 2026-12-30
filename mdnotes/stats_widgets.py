@@ -591,15 +591,14 @@ class StudyHeatmapWidget(QWidget):
         total_slots = first_row + len(days)
         num_weeks = max(1, (total_slots + 6) // 7)
 
-        left_pad = 18.0
+        left_pad = 14.0
         right_pad = 2.0
         top_pad = 18.0
         avail_w = max(80.0, float(self.width()) - left_pad - right_pad)
 
         gap = 3.5 if avail_w >= num_weeks * 16 else (3.0 if avail_w >= num_weeks * 12 else 2.0)
         cell = min(16.0, max(8.0, (avail_w - gap * (num_weeks - 1)) / num_weeks))
-        grid_w = num_weeks * cell + max(0, num_weeks - 1) * gap
-        origin_x = left_pad + max(0.0, (avail_w - grid_w) * 0.5)
+        origin_x = left_pad
 
         rects: list[tuple[QRectF, HeatmapDay]] = []
         month_marks: list[tuple[float, str]] = []
@@ -615,8 +614,8 @@ class StudyHeatmapWidget(QWidget):
             rects.append((QRectF(x, y, cell, cell), item))
 
             ym = (item.day.year, item.day.month)
-            if ym != seen_month and (item.day.day <= 7 or i == 0):
-                if x - last_label_x >= 34.0:
+            if ym != seen_month and (item.day.day <= 7 or (i == 0 and item.day.day <= 18)):
+                if x - last_label_x >= 26.0:
                     month_marks.append((x, self._month_labels[item.day.month - 1]))
                     last_label_x = x
                 seen_month = ym
@@ -1164,6 +1163,33 @@ class ForecastChartWidget(QWidget):
         months_en = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
         return f"{months_en[day.month - 1]} {day.day}"
 
+    def _peak_index(self) -> int:
+        if not self._days:
+            return -1
+        max_total = max((d.total_count for d in self._days), default=0)
+        if max_total <= 0:
+            return -1
+        for i, d in enumerate(self._days):
+            if d.total_count == max_total:
+                return i
+        return -1
+
+    def _visible_axis_indices(self, slot_w: float) -> set[int]:
+        n = len(self._days)
+        if n == 0:
+            return set()
+        label_step = 2 if (n > 8 and slot_w < 46.0) else 1
+        visible = {idx for idx in range(n) if idx == 0 or idx % label_step == 0}
+        peak_idx = self._peak_index()
+        if peak_idx > 0:
+            visible.add(peak_idx)
+            if label_step > 1:
+                if peak_idx - 1 > 0:
+                    visible.discard(peak_idx - 1)
+                if peak_idx + 1 < n:
+                    visible.discard(peak_idx + 1)
+        return visible
+
     def axis_labels_rendered(self) -> list[str]:
         """Retorna os rótulos do eixo X que serão desenhados na largura atual."""
         n = len(self._days)
@@ -1172,10 +1198,10 @@ class ForecastChartWidget(QWidget):
         side_pad = 4.0
         chart_w = max(60.0, float(self.width()) - 2.0 * side_pad)
         slot_w = chart_w / n
-        label_step = 2 if (n > 8 and slot_w < 46.0) else 1
+        visible = self._visible_axis_indices(slot_w)
         out: list[str] = []
         for idx, item in enumerate(self._days):
-            if idx == 0 or idx % label_step == 0:
+            if idx in visible:
                 if item.offset_days == 0:
                     out.append(self._today_label)
                 elif n <= 7:
@@ -1292,7 +1318,7 @@ class ForecastChartWidget(QWidget):
         bar_w = max(9.0, min(26.0, slot_w * 0.54))
         num_font = create_mono_font(7.8)
         axis_font = create_ui_font(7.8)
-        label_step = 2 if (n > 8 and slot_w < 46.0) else 1
+        visible_axis = self._visible_axis_indices(slot_w)
         soft_num_color = QColor(c.muted)
         soft_num_color.setAlpha(205)
         max_bar_h = max(16.0, chart_h - 16.0)
@@ -1378,8 +1404,8 @@ class ForecastChartWidget(QWidget):
                         "0",
                     )
 
-            # Rótulo do eixo X
-            if idx == 0 or idx % label_step == 0:
+            # Rótulo do eixo X (sempre preserva Hoje e o dia de pico sem colisão)
+            if idx in visible_axis:
                 if item.offset_days == 0:
                     axis_text = self._today_label
                 elif n <= 7:

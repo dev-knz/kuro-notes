@@ -704,7 +704,7 @@ class StudyStatsPanel(QWidget):
             reviews,
             activity_entries=activity_entries,
             period_days=self._period_days,
-            heatmap_days=161,
+            heatmap_days=168,
             forecast_days=self._forecast_days,
             today=today,
         )

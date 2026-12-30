@@ -570,6 +570,69 @@ class StatsWidgetsTests(unittest.TestCase):
             cal.close()
             cal.deleteLater()
 
+    def test_forecast_peak_label_heatmap_aug_and_weekly_invariant(self) -> None:
+        from mdnotes import i18n
+        from mdnotes.activity_tracker import ActivitySegment
+        from mdnotes.study_stats import build_study_dashboard
+        from mdnotes.study_stats_panel import StudyStatsPanel
+
+        # 1) Pico em índice ímpar (idx=13 -> Jan 12): deve aparecer no eixo X e omitir vizinho Jan 11
+        today = date(2026, 12, 30)
+        days_14 = [
+            ForecastDay(today + timedelta(days=i), i, 6 if i == 13 else (1 if i in (0, 2) else 0), 0, ())
+            for i in range(14)
+        ]
+        fc = ForecastChartWidget()
+        try:
+            fc.resize(460, 172)
+            fc.set_data(days_14)
+            labels = fc.axis_labels_rendered()
+            self.assertEqual(labels[0], "Today")
+            self.assertIn("Jan 12", labels)
+            self.assertNotIn("Jan 11", labels)
+        finally:
+            fc.close()
+            fc.deleteLater()
+
+        # 2) Heatmap Jul-Dec (168 dias) exibe Aug/Ago sem overlap
+        prev_lang = i18n.get_language()
+        panel = StudyStatsPanel()
+        try:
+            panel.resize(1440, 900)
+            panel.show()
+            for lang, expected_aug in ((i18n.LANG_EN, "Aug"), (i18n.LANG_PT_BR, "Ago")):
+                i18n.set_language(lang)
+                panel.retranslate_ui()
+                panel.refresh(today=date(2026, 12, 30))
+                QApplication.processEvents()
+                hm = panel.heatmap_widget
+                _rects, month_marks, *_ = hm._compute_layout()
+                rendered = [lbl for _x, lbl in month_marks]
+                self.assertIn(expected_aug, rendered)
+                # Sem sobreposição entre rótulos consecutivos
+                for (x1, _), (x2, _) in zip(month_marks, month_marks[1:], strict=False):
+                    self.assertGreaterEqual(x2 - x1, 24.0)
+        finally:
+            i18n.set_language(prev_lang)
+            panel.close()
+            panel.deleteLater()
+
+        # 3) Invariante 1-para-1 entre WeeklyConsistency e Heatmap (modo All) na semana atual
+        segs = [
+            ActivitySegment("2026-12-28", "2026-12-28T09:00:00-04:00", "2026-12-28T09:15:00-04:00", 900, "Notas"),
+            ActivitySegment("2026-12-29", "2026-12-29T09:00:00-04:00", "2026-12-29T09:10:00-04:00", 600, "Notas"),
+            # Quarta-feira abaixo do limiar (< 30s): inativa em AMBOS
+            ActivitySegment("2026-12-30", "2026-12-30T09:00:00-04:00", "2026-12-30T09:00:10-04:00", 10, "Notas"),
+        ]
+        dash = build_study_dashboard([], [], [], [], activity_entries=segs, today=date(2026, 12, 30))
+        assert dash.weekly is not None
+        hm_by_day = {d.day: d for d in dash.heatmap.days}
+        for wday in dash.weekly.days:
+            if wday.date <= date(2026, 12, 30):
+                hm_day = hm_by_day[wday.date]
+                self.assertEqual(wday.active, hm_day.level_combined > 0, wday.date)
+        self.assertEqual(dash.weekly.active_days, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
