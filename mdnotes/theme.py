@@ -3832,8 +3832,8 @@ QPushButton#StudyStatsCtaBtn {{
     color: {'#0F1D30' if is_blue else ('#11151C' if is_dark else '#FFFFFF')};
     border: 1px solid transparent;
     border-radius: 18px;
-    min-height: 36px;
-    max-height: 36px;
+    min-height: 34px;
+    max-height: 34px;
     padding: 0px 20px;
     font-size: 13px;
     font-weight: 600;

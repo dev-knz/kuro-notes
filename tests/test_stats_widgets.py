@@ -748,6 +748,88 @@ class StatsWidgetsTests(unittest.TestCase):
             panel.close()
             panel.deleteLater()
 
+    def test_lower_section_row_alignment_thin_bars_and_zero_history_track(self) -> None:
+        from mdnotes import i18n
+        from mdnotes.study_stats_panel import StudyStatsPanel
+
+        prev_lang = i18n.get_language()
+        panel = StudyStatsPanel()
+        try:
+            i18n.set_language(i18n.LANG_EN)
+            panel.retranslate_ui()
+
+            reviewed_deck = DeckMasteryStat(
+                deck_id=1,
+                deck_name="Lei 8112",
+                total_cards=10,
+                new_count=1,
+                learning_count=2,
+                review_count=3,
+                mastered_count=4,
+                due_today=2,
+                overdue_count=0,
+                total_reviews=12,
+                positive_reviews=12,
+                accuracy=100.0,
+            )
+            # Baralho sem histórico no período ("—"), mesmo com cards mastered antigos
+            zero_history_deck = DeckMasteryStat(
+                deck_id=2,
+                deck_name="Padrão",
+                total_cards=5,
+                new_count=0,
+                learning_count=0,
+                review_count=0,
+                mastered_count=5,
+                due_today=0,
+                overdue_count=0,
+                total_reviews=0,
+                positive_reviews=0,
+                accuracy=None,
+            )
+            panel.decks_widget.set_data([reviewed_deck, zero_history_deck])
+            panel.subjects_widget.set_data(
+                [
+                    SubjectStat("General", True, 1800, 30, 1, 70.0),
+                    SubjectStat("lei8112", False, 780, 13, 0, 30.0),
+                ]
+            )
+
+            # Microbarras 3px em ambos os lados
+            self.assertEqual(panel.decks_widget.bar_height(), 3.0)
+            self.assertEqual(panel.subjects_widget.bar_height(), 3.0)
+
+            # Clareza dos rótulos + estado "—" sem pintar barra verde cheia
+            self.assertEqual(panel.decks_widget.formatted_meta(reviewed_deck), "100% recall · 2 due")
+            self.assertEqual(panel.decks_widget.formatted_meta(zero_history_deck), "— · 0 due")
+            self.assertTrue(len(panel.decks_widget.bar_segments_for(reviewed_deck)) > 0)
+            self.assertEqual(panel.decks_widget.bar_segments_for(zero_history_deck), [])
+
+            # Alinhamento horizontal exato entre a 1ª linha de DECK MASTERY e TIME BY SUBJECT
+            for rw, rh in ((1280, 720), (1440, 900)):
+                panel.resize(rw, rh)
+                panel.show()
+                QApplication.processEvents()
+                deck_row0_y = (
+                    panel.decks_widget.mapTo(panel, panel.decks_widget.rect().topLeft()).y()
+                    + panel.decks_widget.first_row_y()
+                )
+                subj_row0_y = (
+                    panel.subjects_widget.mapTo(panel, panel.subjects_widget.rect().topLeft()).y()
+                    + panel.subjects_widget.first_row_y()
+                )
+                self.assertLessEqual(abs(deck_row0_y - subj_row0_y), 1.0)
+                self.assertFalse(panel.grab().isNull())
+
+            # Em pt_BR o rótulo usa 'acerto' e 'pend.'
+            i18n.set_language(i18n.LANG_PT_BR)
+            panel.retranslate_ui()
+            self.assertEqual(panel.decks_widget.formatted_meta(reviewed_deck), "100% acerto · 2 pend.")
+        finally:
+            i18n.set_language(prev_lang)
+            panel.close()
+            panel.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

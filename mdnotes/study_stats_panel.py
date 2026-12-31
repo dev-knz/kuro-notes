@@ -101,6 +101,27 @@ def _make_segment_group(parent: QWidget | None = None) -> tuple[QFrame, QHBoxLay
     return frame, lay
 
 
+class _StageLegendDot(QWidget):
+    """Ponto circular compacto (6px) para a legenda inline de DECK MASTERY."""
+
+    def __init__(self, color: QColor, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._color = QColor(color)
+        self.setFixedSize(7, 7)
+
+    def set_color(self, color: QColor) -> None:
+        self._color = QColor(color)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._color)
+        painter.drawEllipse(0.5, 0.5, 6.0, 6.0)
+        painter.end()
+
+
 class _KpiRow(QFrame):
     """Linha limpa de KPI (rótulo à esquerda, sub-rótulo + valor em Inter regular à direita)."""
 
@@ -465,10 +486,39 @@ class StudyStatsPanel(QWidget):
         left_lay.setContentsMargins(0, 0, 0, 0)
         left_lay.setSpacing(6)
 
-        self.decks_title = QLabel("", self._left_col)
+        decks_hdr_box = QWidget(self._left_col)
+        decks_hdr_box.setFixedHeight(24)
+        decks_hdr = QHBoxLayout(decks_hdr_box)
+        decks_hdr.setContentsMargins(0, 0, 0, 0)
+        decks_hdr.setSpacing(8)
+        self.decks_title = QLabel("", decks_hdr_box)
         self.decks_title.setObjectName("StudyStatsSectionTitle")
+        self.decks_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        decks_hdr.addWidget(self.decks_title, 0, Qt.AlignmentFlag.AlignVCenter)
+        decks_hdr.addStretch(1)
+
+        sc_init = stats_colors(self._palette)
+        self._deck_legend_dots: list[_StageLegendDot] = []
+        self._deck_legend_labels: list[QLabel] = []
+        legend_wrap = QHBoxLayout()
+        legend_wrap.setContentsMargins(0, 0, 0, 0)
+        legend_wrap.setSpacing(9)
+        for col in (sc_init.mastered_fill, sc_init.review_fill, sc_init.learning_fill, sc_init.new_fill):
+            item_lay = QHBoxLayout()
+            item_lay.setContentsMargins(0, 0, 0, 0)
+            item_lay.setSpacing(4)
+            dot = _StageLegendDot(col, decks_hdr_box)
+            lbl = QLabel("", decks_hdr_box)
+            lbl.setObjectName("StudyStatsLegendText")
+            item_lay.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
+            item_lay.addWidget(lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+            self._deck_legend_dots.append(dot)
+            self._deck_legend_labels.append(lbl)
+            legend_wrap.addLayout(item_lay)
+        decks_hdr.addLayout(legend_wrap)
+
         self.decks_widget = DeckMasteryWidget(self._left_col)
-        left_lay.addWidget(self.decks_title)
+        left_lay.addWidget(decks_hdr_box)
         left_lay.addWidget(self.decks_widget)
 
         self.reviews_hint_label = QLabel("", self._left_col)
@@ -484,10 +534,19 @@ class StudyStatsPanel(QWidget):
         right_lay.setContentsMargins(0, 0, 0, 0)
         right_lay.setSpacing(6)
 
-        self.subjects_title = QLabel("", self._right_col)
+        subjects_hdr_box = QWidget(self._right_col)
+        subjects_hdr_box.setFixedHeight(24)
+        subjects_hdr = QHBoxLayout(subjects_hdr_box)
+        subjects_hdr.setContentsMargins(0, 0, 0, 0)
+        subjects_hdr.setSpacing(8)
+        self.subjects_title = QLabel("", subjects_hdr_box)
         self.subjects_title.setObjectName("StudyStatsSectionTitle")
+        self.subjects_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        subjects_hdr.addWidget(self.subjects_title, 0, Qt.AlignmentFlag.AlignVCenter)
+        subjects_hdr.addStretch(1)
+
         self.subjects_widget = SubjectBarsWidget(self._right_col)
-        right_lay.addWidget(self.subjects_title)
+        right_lay.addWidget(subjects_hdr_box)
         right_lay.addWidget(self.subjects_widget)
         right_lay.addStretch(1)
 
@@ -630,6 +689,13 @@ class StudyStatsPanel(QWidget):
         self.subjects_widget.apply_theme(palette)
         self.decks_widget.apply_theme(palette)
         self.forecast_widget.apply_theme(palette)
+        sc = stats_colors(palette)
+        for dot, col in zip(
+            self._deck_legend_dots,
+            (sc.mastered_fill, sc.review_fill, sc.learning_fill, sc.new_fill),
+            strict=True,
+        ):
+            dot.set_color(col)
         self._update_cta_icon()
         if self._last_data is not None:
             self._render_data(self._last_data)
@@ -692,14 +758,18 @@ class StudyStatsPanel(QWidget):
             empty_text=i18n.tr("stats.empty.subjects"),
             general_label=i18n.tr("stats.general"),
         )
+        stage_labels = (
+            i18n.tr("stats.stage.mastered"),
+            i18n.tr("stats.stage.review"),
+            i18n.tr("stats.stage.learning"),
+            i18n.tr("stats.stage.new"),
+        )
+        for lbl, text in zip(self._deck_legend_labels, stage_labels, strict=True):
+            lbl.setText(text)
         self.decks_widget.set_labels(
-            stage_labels=(
-                i18n.tr("stats.stage.mastered"),
-                i18n.tr("stats.stage.review"),
-                i18n.tr("stats.stage.learning"),
-                i18n.tr("stats.stage.new"),
-            ),
+            stage_labels=stage_labels,
             due_suffix=i18n.tr("stats.due_suffix_short"),
+            recall_suffix=i18n.tr("stats.deck.recall_suffix"),
             empty_text=i18n.tr("stats.empty.decks"),
         )
         self.forecast_widget.set_labels(

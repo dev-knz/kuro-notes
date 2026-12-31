@@ -331,7 +331,7 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         self.assertEqual(win.active_tab, TAB_FLASHCARDS)
         self.assertEqual(
             win.flashcards_view.source_link_btn.text(),
-            "Abrir origem: redes/Diagrama_TCP · p. 2",
+            "Open source: redes/Diagrama_TCP · p. 2",
         )
         win.flashcards_view.source_link_btn.click()
         self._app.processEvents()
