@@ -284,10 +284,10 @@ class TodayView(QWidget):
         outer = QWidget(self.scroll_area)
         outer.setObjectName("TodayCanvas")
         outer_layout = QHBoxLayout(outer)
-        outer_layout.setContentsMargins(36, 28, 36, 24)
+        outer_layout.setContentsMargins(36, 32, 36, 28)
         outer_layout.setSpacing(0)
 
-        outer_layout.addStretch(1)
+        outer_layout.addStretch(0)
 
         self.content_column = QWidget(outer)
         self.content_column.setObjectName("TodayCanvas")
@@ -317,25 +317,38 @@ class TodayView(QWidget):
         self.subtitle_label.setObjectName("TodaySubtitle")
         self.subtitle_label.setWordWrap(True)
         col_layout.addWidget(self.subtitle_label)
-        col_layout.addSpacing(30)
+        col_layout.addSpacing(32)
 
-        # ---- 2. Corpo em 2 colunas (~58% / ~42%) + 1 divisor vertical hairline ----
-        body_row = QHBoxLayout()
+        # ---- 2. Corpo em 2 colunas (58% / 42%) + 1 divisor vertical hairline ----
+        self.body_container = QWidget(self.content_column)
+        self.body_container.setObjectName("TodayCanvas")
+        self.body_container.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        body_row = QHBoxLayout(self.body_container)
         body_row.setContentsMargins(0, 0, 0, 0)
-        body_row.setSpacing(34)
+        body_row.setSpacing(26)
 
-        left_col = QVBoxLayout()
+        self.left_column = QWidget(self.body_container)
+        self.left_column.setObjectName("TodayCanvas")
+        self.left_column.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        left_col = QVBoxLayout(self.left_column)
         left_col.setContentsMargins(0, 0, 0, 0)
         left_col.setSpacing(0)
 
         # 2a. TODAY'S STUDY & PRACTICE
-        self.study_section_lbl = QLabel(self.content_column)
+        self.study_section_lbl = QLabel(self.left_column)
         self.study_section_lbl.setObjectName("TodaySectionLabel")
         left_col.addWidget(self.study_section_lbl)
         left_col.addSpacing(12)
 
-        self.study_card = QFrame(self.content_column)
+        self.study_card = QFrame(self.left_column)
         self.study_card.setObjectName("TodayStudyCard")
+        self.study_card.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
         study_card_layout = QVBoxLayout(self.study_card)
         study_card_layout.setContentsMargins(24, 20, 24, 20)
         study_card_layout.setSpacing(0)
@@ -353,7 +366,7 @@ class TodayView(QWidget):
         study_card_layout.addWidget(self.study_pending_lbl)
         study_card_layout.addSpacing(16)
 
-        # Pílula azul-ardósia com ícone play + texto + micro-chip interno `{n} cards`
+        # Pílula azul-ardósia compacta com triângulo preenchido + texto + micro-chip `{n} cards`
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(0, 0, 0, 0)
         btn_row.setSpacing(8)
@@ -361,17 +374,20 @@ class TodayView(QWidget):
         self.start_review_btn = QPushButton(self.study_card)
         self.start_review_btn.setObjectName("TodayReviewBtn")
         self.start_review_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.start_review_btn.setSizePolicy(
+            QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed
+        )
         self.start_review_btn.clicked.connect(self._on_start_review_clicked)
 
         review_btn_layout = QHBoxLayout(self.start_review_btn)
         review_btn_layout.setContentsMargins(14, 0, 10, 0)
-        review_btn_layout.setSpacing(8)
+        review_btn_layout.setSpacing(7)
 
         self._review_play_icon_lbl = QLabel(self.start_review_btn)
         self._review_play_icon_lbl.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
         )
-        self._review_play_icon_lbl.setFixedSize(12, 12)
+        self._review_play_icon_lbl.setFixedSize(10, 10)
         review_btn_layout.addWidget(self._review_play_icon_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.review_btn_text_lbl = QLabel(self.start_review_btn)
@@ -414,11 +430,11 @@ class TodayView(QWidget):
         daily_header.setContentsMargins(0, 0, 0, 0)
         daily_header.setSpacing(8)
 
-        self.daily_section_lbl = QLabel(self.content_column)
+        self.daily_section_lbl = QLabel(self.left_column)
         self.daily_section_lbl.setObjectName("TodaySectionLabel")
         daily_header.addWidget(self.daily_section_lbl, 1, Qt.AlignmentFlag.AlignVCenter)
 
-        self.daily_edit_icon_btn = QToolButton(self.content_column)
+        self.daily_edit_icon_btn = QToolButton(self.left_column)
         self.daily_edit_icon_btn.setObjectName("TodayIconBtn")
         self.daily_edit_icon_btn.setFixedSize(24, 24)
         self.daily_edit_icon_btn.setIconSize(QSize(13, 13))
@@ -429,19 +445,19 @@ class TodayView(QWidget):
         left_col.addLayout(daily_header)
         left_col.addSpacing(10)
 
-        self.tasks_container = QWidget(self.content_column)
+        self.tasks_container = QWidget(self.left_column)
         self.tasks_container.setObjectName("TodayCanvas")
         self._tasks_layout = QVBoxLayout(self.tasks_container)
         self._tasks_layout.setContentsMargins(0, 0, 0, 0)
         self._tasks_layout.setSpacing(6)
         left_col.addWidget(self.tasks_container)
 
-        self.daily_empty_lbl = QLabel(self.content_column)
+        self.daily_empty_lbl = QLabel(self.left_column)
         self.daily_empty_lbl.setObjectName("TodayMutedText")
         self.daily_empty_lbl.setWordWrap(True)
         left_col.addWidget(self.daily_empty_lbl)
 
-        self.daily_more_lbl = QLabel(self.content_column)
+        self.daily_more_lbl = QLabel(self.left_column)
         self.daily_more_lbl.setObjectName("TodayMutedText")
         self.daily_more_lbl.hide()
         left_col.addWidget(self.daily_more_lbl)
@@ -450,7 +466,7 @@ class TodayView(QWidget):
 
         daily_btn_row = QHBoxLayout()
         daily_btn_row.setContentsMargins(0, 0, 0, 0)
-        self.open_daily_note_btn = QPushButton(self.content_column)
+        self.open_daily_note_btn = QPushButton(self.left_column)
         self.open_daily_note_btn.setObjectName("TodayGhostBtn")
         self.open_daily_note_btn.setIconSize(QSize(13, 13))
         self.open_daily_note_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -460,35 +476,43 @@ class TodayView(QWidget):
         left_col.addLayout(daily_btn_row)
         left_col.addStretch(1)
 
-        # Divisor vertical hairline 1px
-        self.vertical_divider = QFrame(self.content_column)
+        # Divisor vertical hairline 1px alinhado à altura real do bloco das 2 colunas
+        self.vertical_divider = QFrame(self.body_container)
         self.vertical_divider.setObjectName("TodayVerticalDivider")
         self.vertical_divider.setFixedWidth(1)
+        self.vertical_divider.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding
+        )
 
         # ---- Coluna direita ----
-        right_col = QVBoxLayout()
+        self.right_column = QWidget(self.body_container)
+        self.right_column.setObjectName("TodayCanvas")
+        self.right_column.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        right_col = QVBoxLayout(self.right_column)
         right_col.setContentsMargins(0, 0, 0, 0)
         right_col.setSpacing(0)
 
-        self.focus_section_lbl = QLabel(self.content_column)
+        self.focus_section_lbl = QLabel(self.right_column)
         self.focus_section_lbl.setObjectName("TodaySectionLabel")
         right_col.addWidget(self.focus_section_lbl)
         right_col.addSpacing(14)
 
         # Milestone block
-        self.milestone_title_lbl = QLabel(self.content_column)
+        self.milestone_title_lbl = QLabel(self.right_column)
         self.milestone_title_lbl.setObjectName("TodayMilestoneTitle")
         self.milestone_title_lbl.setFont(create_editorial_straight_serif_font(20))
         self.milestone_title_lbl.setWordWrap(True)
         right_col.addWidget(self.milestone_title_lbl)
         right_col.addSpacing(4)
 
-        self.milestone_detail_lbl = QLabel(self.content_column)
+        self.milestone_detail_lbl = QLabel(self.right_column)
         self.milestone_detail_lbl.setObjectName("TodayMutedText")
         self.milestone_detail_lbl.setWordWrap(True)
         right_col.addWidget(self.milestone_detail_lbl)
 
-        self.milestone_setup_btn = QPushButton(self.content_column)
+        self.milestone_setup_btn = QPushButton(self.right_column)
         self.milestone_setup_btn.setObjectName("TodayLinkBtn")
         self.milestone_setup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.milestone_setup_btn.clicked.connect(self.openProfileSettingsRequested.emit)
@@ -496,12 +520,12 @@ class TodayView(QWidget):
         right_col.addWidget(self.milestone_setup_btn, 0, Qt.AlignmentFlag.AlignLeft)
 
         right_col.addSpacing(16)
-        self.milestone_divider = _MilestoneDividerWidget(self.content_column)
+        self.milestone_divider = _MilestoneDividerWidget(self.right_column)
         right_col.addWidget(self.milestone_divider)
         right_col.addSpacing(16)
 
         # Pomodoro Focus block
-        self.pomodoro_block = _ClickableFrame(self.content_column)
+        self.pomodoro_block = _ClickableFrame(self.right_column)
         self.pomodoro_block.setObjectName("TodayCanvas")
         self.pomodoro_block.clicked.connect(self.openPomodoroRequested.emit)
         pomo_layout = QVBoxLayout(self.pomodoro_block)
@@ -531,9 +555,13 @@ class TodayView(QWidget):
         right_col.addSpacing(24)
 
         # SCRATCHPAD soft card
-        self.scratchpad_card = QFrame(self.content_column)
+        self.scratchpad_card = QFrame(self.right_column)
         self.scratchpad_card.setObjectName("TodayScratchpadCard")
         self.scratchpad_card.setProperty("focused", False)
+        self.scratchpad_card.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        )
+        self.scratchpad_card.setMinimumHeight(156)
         sp_layout = QVBoxLayout(self.scratchpad_card)
         sp_layout.setContentsMargins(18, 14, 18, 14)
         sp_layout.setSpacing(8)
@@ -545,7 +573,10 @@ class TodayView(QWidget):
         self.scratchpad_edit = QPlainTextEdit(self.scratchpad_card)
         self.scratchpad_edit.setObjectName("TodayScratchpadEdit")
         self.scratchpad_edit.setFrameShape(QFrame.Shape.NoFrame)
-        self.scratchpad_edit.setMinimumHeight(96)
+        self.scratchpad_edit.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
+        )
+        self.scratchpad_edit.setMinimumHeight(104)
         self.scratchpad_edit.setMaximumHeight(160)
         self.scratchpad_edit.setTabChangesFocus(True)
         self.scratchpad_edit.textChanged.connect(self._on_scratchpad_text_changed)
@@ -555,14 +586,14 @@ class TodayView(QWidget):
         right_col.addWidget(self.scratchpad_card)
         right_col.addStretch(1)
 
-        body_row.addLayout(left_col, 58)
-        body_row.addWidget(self.vertical_divider)
-        body_row.addLayout(right_col, 42)
-        col_layout.addLayout(body_row, 1)
+        body_row.addWidget(self.left_column, 58)
+        body_row.addWidget(self.vertical_divider, 0)
+        body_row.addWidget(self.right_column, 42)
+        col_layout.addWidget(self.body_container, 0)
 
-        col_layout.addSpacing(28)
+        col_layout.addSpacing(40)
 
-        # ---- 3. Rodapé fixo no fim da página acima de hairline 1px ----
+        # ---- 3. Rodapé alinhado à mesma largura editorial acima de hairline 1px ----
         self.footer_divider = QFrame(self.content_column)
         self.footer_divider.setObjectName("TodayFooterDivider")
         self.footer_divider.setFixedHeight(1)
@@ -582,9 +613,10 @@ class TodayView(QWidget):
         footer_row.addWidget(self.footer_right_lbl, 0, Qt.AlignmentFlag.AlignRight)
 
         col_layout.addLayout(footer_row)
+        col_layout.addStretch(1)
 
         outer_layout.addWidget(self.content_column, 1)
-        outer_layout.addStretch(1)
+        outer_layout.addStretch(0)
 
         self.scroll_area.setWidget(outer)
         root_layout.addWidget(self.scroll_area, 1)
@@ -636,7 +668,9 @@ class TodayView(QWidget):
         is_blue = p.name == theme.BLUE
         is_dark = theme.is_dark_theme(p)
         play_fg = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
-        self._review_play_icon_lbl.setPixmap(icons.icon("play", play_fg, size=11).pixmap(11, 11))
+        self._review_play_icon_lbl.setPixmap(
+            icons.icon("play_filled", play_fg, size=10).pixmap(10, 10)
+        )
         self.daily_edit_icon_btn.setIcon(icons.icon("pencil", p.muted, size=13))
         self.open_daily_note_btn.setIcon(icons.icon("pencil", p.muted, size=13))
         self.milestone_divider.apply_theme(p)
@@ -970,7 +1004,7 @@ class TodayView(QWidget):
         if layout is not None:
             layout.activate()
             hint = layout.sizeHint().width()
-            self.start_review_btn.setFixedWidth(max(180, hint + 12))
+            self.start_review_btn.setFixedWidth(max(120, hint + 4))
 
     # ------------------------------------------------------------------ #
     # Interações                                                         #

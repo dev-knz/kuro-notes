@@ -84,6 +84,7 @@ _PATHS: dict[str, str] = {
         '<circle cx="12" cy="14" r="8"/>'
     ),
     "play": '<polygon points="6 3 20 12 6 21 6 3"/>',
+    "play_filled": '<polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none"/>',
     "pause": (
         '<rect x="6" y="4" width="4" height="16" rx="1"/>'
         '<rect x="14" y="4" width="4" height="16" rx="1"/>'

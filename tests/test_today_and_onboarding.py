@@ -11,7 +11,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QDate, QEvent, QSettings, Qt
-from PySide6.QtGui import QFont, QKeyEvent
+from PySide6.QtGui import QFont, QFontMetrics, QKeyEvent
 from PySide6.QtWidgets import QApplication, QDialog
 
 from mdnotes import i18n, storage, theme
@@ -319,6 +319,65 @@ class TodayAndOnboardingIntegrationTests(unittest.TestCase):
         finally:
             win.cleanup()
             win.close()
+            self.app.processEvents()
+
+    def test_today_editorial_layout_geometry_across_resolutions(self) -> None:
+        win = self._make_window()
+        try:
+            deck = win.flashcards_view.store.create_deck("Constitutional")
+            win.flashcards_view.store.create_card(deck.id, "Q1", "A1")
+            win.set_active_tab(TAB_TODAY)
+            self.app.processEvents()
+
+            tv = win.today_view
+            tv.study_footer_lbl.setText("Last review: yesterday · Current recall: 96%")
+
+            # 1920x1080 com sidebars abertas: container editorial próximo de 980-1040px
+            win.resize(1920, 1080)
+            self.app.processEvents()
+            col_w_1080 = tv.content_column.width()
+            self.assertGreaterEqual(col_w_1080, 900)
+            self.assertLessEqual(col_w_1080, 1060)
+            self.assertEqual(tv.footer_divider.width(), col_w_1080)
+
+            # Proporção ~58% / 42% entre colunas esquerda e direita
+            total_cols = tv.left_column.width() + tv.right_column.width()
+            left_ratio = tv.left_column.width() / total_cols
+            self.assertGreaterEqual(left_ratio, 0.55)
+            self.assertLessEqual(left_ratio, 0.61)
+
+            # Scratchpad preenche a coluna direita e fica largo e equilibrado
+            self.assertEqual(tv.scratchpad_card.width(), tv.right_column.width())
+            self.assertGreater(tv.scratchpad_card.width(), tv.scratchpad_card.height())
+
+            # Botão Start review session compacto (não ocupa 90%+ do card)
+            self.assertLess(tv.start_review_btn.width(), int(tv.study_card.width() * 0.65))
+            self.assertGreaterEqual(tv.start_review_btn.width(), 120)
+
+            # Divisor vertical alinhado à altura real do bloco das 2 colunas (sem descer até o rodapé)
+            self.assertEqual(tv.vertical_divider.height(), tv.body_container.height())
+            self.assertLess(tv.vertical_divider.height(), tv.content_column.height() - 150)
+
+            # 1280x720 e 1440x900: sem clipping nem overflow horizontal; recall em 1 linha em 1440/1920
+            for width, height in ((1280, 720), (1440, 900), (1920, 1080)):
+                win.resize(width, height)
+                self.app.processEvents()
+                vp_w = tv.scroll_area.viewport().width()
+                self.assertLessEqual(tv.content_column.width(), vp_w)
+                self.assertLessEqual(tv.content_column.width(), 1040)
+                self.assertEqual(tv.scroll_area.horizontalScrollBar().maximum(), 0)
+                self.assertEqual(tv.scratchpad_card.width(), tv.right_column.width())
+                self.assertLess(tv.start_review_btn.width(), int(tv.study_card.width() * 0.80))
+
+                if width >= 1440:
+                    fm = QFontMetrics(tv.study_footer_lbl.font())
+                    text_w = fm.horizontalAdvance(tv.study_footer_lbl.text())
+                    self.assertLessEqual(text_w, tv.study_footer_lbl.width())
+                    self.assertLessEqual(tv.study_footer_lbl.height(), fm.height() + 4)
+        finally:
+            win.cleanup()
+            win.close()
+            win.deleteLater()
             self.app.processEvents()
 
 
