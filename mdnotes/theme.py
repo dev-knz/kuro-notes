@@ -392,6 +392,44 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(255, 255, 255, 0.06)" if is_dark else "#F1EFEA")
     )
+    today_paper_bg = "#1F3452" if is_blue else ("#1E2128" if is_dark else "#FCFBF8")
+    today_card_bg = "#243B5C" if is_blue else ("#242933" if is_dark else "#F6F2EA")
+    today_card_border = (
+        "rgba(190, 216, 248, 0.16)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.08)" if is_dark else "rgba(28, 28, 26, 0.09)")
+    )
+    today_hairline = (
+        "rgba(190, 216, 248, 0.14)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.08)" if is_dark else "rgba(28, 28, 26, 0.09)")
+    )
+    today_primary_bg = "#7DB8F2" if is_blue else ("#7B98BA" if is_dark else "#364B63")
+    today_primary_hover = "#94C6F5" if is_blue else ("#8FAAC9" if is_dark else "#2B3E53")
+    today_primary_fg = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
+    today_badge_bg = (
+        "rgba(15, 29, 48, 0.16)"
+        if is_blue
+        else ("rgba(17, 21, 28, 0.18)" if is_dark else "rgba(255, 255, 255, 0.16)")
+    )
+    today_badge_fg = (
+        "rgba(15, 29, 48, 0.90)"
+        if is_blue
+        else ("rgba(17, 21, 28, 0.90)" if is_dark else "rgba(255, 255, 255, 0.92)")
+    )
+    today_ghost_bg = (
+        "rgba(190, 216, 248, 0.06)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.04)" if is_dark else "rgba(255, 255, 255, 0.55)")
+    )
+    today_ghost_hover = (
+        "rgba(190, 216, 248, 0.12)"
+        if is_blue
+        else ("rgba(255, 255, 255, 0.08)" if is_dark else "#EFECE4")
+    )
+    today_focus_border = "#7DB8F2" if is_blue else ("#7B98BA" if is_dark else "#4B637A")
+    today_link_fg = "#8CC2F5" if is_blue else ("#8BAAC9" if is_dark else "#4B637A")
+    today_input_bg = "#1A2C46" if is_blue else ("#1A1E26" if is_dark else "#FFFFFF")
     return f"""
 * {{
     font-family: {UI_FONT};
@@ -3983,6 +4021,292 @@ QFrame#StudyStatsDivider {{
     background: {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.11)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
     border: none;
     max-height: 1px;
+}}
+
+/* ---------- Tela editorial Today ---------- */
+QWidget#TodayView,
+QScrollArea#TodayScroll,
+QWidget#TodayScrollViewport,
+QWidget#TodayCanvas {{
+    background: {today_paper_bg};
+    border: none;
+}}
+QScrollArea#TodayScroll QScrollBar:vertical {{
+    background: transparent;
+    width: 6px;
+    margin: 4px 2px;
+}}
+QScrollArea#TodayScroll QScrollBar::handle:vertical {{
+    background: {today_hairline};
+    border-radius: 3px;
+    min-height: 28px;
+}}
+QScrollArea#TodayScroll QScrollBar::add-line:vertical,
+QScrollArea#TodayScroll QScrollBar::sub-line:vertical {{
+    height: 0px;
+}}
+QLabel#TodayEyebrow {{
+    color: {p.muted};
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.9px;
+    background: transparent;
+}}
+QLabel#TodayGreeting {{
+    color: {p.text_strong};
+    background: transparent;
+}}
+QLabel#TodaySubtitle {{
+    color: {p.muted};
+    font-size: 13.5px;
+    font-weight: 400;
+    background: transparent;
+}}
+QLabel#TodaySectionLabel {{
+    color: {p.muted};
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.85px;
+    background: transparent;
+}}
+QFrame#TodayStudyCard,
+QFrame#TodayScratchpadCard {{
+    background: {today_card_bg};
+    border: 1px solid {today_card_border};
+    border-radius: 10px;
+}}
+QFrame#TodayScratchpadCard[focused="true"] {{
+    border: 1px solid {today_focus_border};
+}}
+QFrame#TodayVerticalDivider {{
+    background: {today_hairline};
+    border: none;
+    max-width: 1px;
+    min-width: 1px;
+}}
+QFrame#TodayFooterDivider {{
+    background: {today_hairline};
+    border: none;
+    max-height: 1px;
+    min-height: 1px;
+}}
+QLabel#TodayDeckTitle,
+QLabel#TodayMilestoneTitle,
+QLabel#TodayPomodoroTitle {{
+    color: {p.text_strong};
+    background: transparent;
+}}
+QLabel#TodayMetaText {{
+    color: {p.text};
+    font-size: 13px;
+    background: transparent;
+}}
+QLabel#TodayMutedText {{
+    color: {p.muted};
+    font-size: 12px;
+    background: transparent;
+}}
+QPushButton#TodayReviewBtn {{
+    background: {today_primary_bg};
+    color: {today_primary_fg};
+    border: none;
+    border-radius: 18px;
+    padding: 0px 14px 0px 16px;
+    min-height: 36px;
+    max-height: 36px;
+    font-size: 13px;
+    font-weight: 500;
+}}
+QPushButton#TodayReviewBtn:hover {{
+    background: {today_primary_hover};
+}}
+QLabel#TodayReviewBtnText {{
+    color: {today_primary_fg};
+    font-size: 13px;
+    font-weight: 500;
+    background: transparent;
+}}
+QLabel#TodayReviewBadge {{
+    background: {today_badge_bg};
+    color: {today_badge_fg};
+    border: none;
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 500;
+}}
+QPushButton#TodayGhostBtn {{
+    background: {today_ghost_bg};
+    color: {p.text};
+    border: 1px solid {today_card_border};
+    border-radius: 15px;
+    padding: 5px 14px;
+    min-height: 30px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#TodayGhostBtn:hover {{
+    background: {today_ghost_hover};
+    color: {p.text_strong};
+    border-color: {today_focus_border};
+}}
+QToolButton#TodayIconBtn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 3px;
+}}
+QToolButton#TodayIconBtn:hover {{
+    background: {p.hover};
+}}
+QPushButton#TodayLinkBtn {{
+    background: transparent;
+    color: {today_link_fg};
+    border: none;
+    padding: 2px 0px;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-align: left;
+}}
+QPushButton#TodayLinkBtn:hover {{
+    text-decoration: underline;
+}}
+QCheckBox#TodayTaskCheck {{
+    color: {p.text_strong};
+    font-size: 13px;
+    spacing: 10px;
+    background: transparent;
+    padding: 3px 0px;
+}}
+QCheckBox#TodayTaskCheck[done="true"] {{
+    color: {p.muted};
+    text-decoration: line-through;
+}}
+QCheckBox#TodayTaskCheck::indicator {{
+    width: 15px;
+    height: 15px;
+    border-radius: 3px;
+    border: 1px solid {today_card_border};
+    background: {today_paper_bg};
+}}
+QCheckBox#TodayTaskCheck::indicator:hover {{
+    border-color: {today_focus_border};
+}}
+QCheckBox#TodayTaskCheck::indicator:checked {{
+    background: {today_primary_bg};
+    border-color: {today_primary_bg};
+}}
+QPlainTextEdit#TodayScratchpadEdit {{
+    background: transparent;
+    color: {p.text};
+    border: none;
+    padding: 0px;
+    font-size: 12.5px;
+    selection-background-color: {today_primary_bg};
+    selection-color: {today_primary_fg};
+}}
+QLabel#TodayFooterLeft,
+QLabel#TodayFooterRight {{
+    color: {p.muted};
+    font-size: 11.5px;
+    background: transparent;
+}}
+
+/* ---------- Settings: Profile & Goals inputs ---------- */
+QLineEdit#SettingsLineEdit,
+QSpinBox#SettingsSpinBox,
+QDateEdit#SettingsDateEdit {{
+    background: {today_input_bg};
+    color: {p.text_strong};
+    border: 1px solid {today_card_border};
+    border-radius: 7px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+    min-height: 20px;
+}}
+QLineEdit#SettingsLineEdit:focus,
+QSpinBox#SettingsSpinBox:focus,
+QDateEdit#SettingsDateEdit:focus {{
+    border: 1px solid {today_focus_border};
+}}
+QDateEdit#SettingsDateEdit:disabled {{
+    color: {p.muted};
+    background: transparent;
+}}
+
+/* ---------- Overlay editorial de Onboarding ---------- */
+QFrame#OnboardingCard {{
+    background: {settings_modal_bg};
+    border: 1px solid {today_card_border};
+    border-radius: 12px;
+}}
+QLabel#OnboardingEyebrow {{
+    color: {p.muted};
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.9px;
+    background: transparent;
+}}
+QLabel#OnboardingTitle {{
+    color: {p.text_strong};
+    background: transparent;
+}}
+QLabel#OnboardingSubtitle {{
+    color: {p.muted};
+    font-size: 12.5px;
+    background: transparent;
+}}
+QLabel#OnboardingFieldLabel {{
+    color: {p.text_strong};
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}}
+QLineEdit#OnboardingInput,
+QSpinBox#OnboardingSpinBox,
+QDateEdit#OnboardingDateEdit {{
+    background: {today_input_bg};
+    color: {p.text_strong};
+    border: 1px solid {today_card_border};
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 13px;
+    min-height: 22px;
+}}
+QLineEdit#OnboardingInput:focus,
+QSpinBox#OnboardingSpinBox:focus,
+QDateEdit#OnboardingDateEdit:focus {{
+    border: 1px solid {today_focus_border};
+}}
+QDateEdit#OnboardingDateEdit:disabled {{
+    color: {p.muted};
+    background: transparent;
+}}
+QPushButton#OnboardingSkipBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 14px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+}}
+QPushButton#OnboardingSkipBtn:hover {{
+    color: {p.text_strong};
+    background: {p.hover};
+}}
+QPushButton#OnboardingPrimaryBtn {{
+    background: {today_primary_bg};
+    color: {today_primary_fg};
+    border: none;
+    border-radius: 16px;
+    padding: 7px 18px;
+    min-height: 32px;
+    font-size: 13px;
+    font-weight: 500;
+}}
+QPushButton#OnboardingPrimaryBtn:hover {{
+    background: {today_primary_hover};
 }}
 QStatusBar {{
     background: {p.editor_bg};
