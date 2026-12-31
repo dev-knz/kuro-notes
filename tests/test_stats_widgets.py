@@ -667,18 +667,39 @@ class StatsWidgetsTests(unittest.TestCase):
         prev_qss = app.styleSheet() if isinstance(app, QApplication) else ""
         panel = StudyStatsPanel()
         try:
+            # Título Statistics em serifa reta segura
+            self.assertEqual(panel.page_title_label.text(), "Statistics")
+            self.assertIn(panel.page_title_label.font().family(), EDITORIAL_SERIF_FAMILIES)
+            self.assertFalse(panel.page_title_label.font().italic())
+
+            # Régua com escala real 50%–100%
+            self.assertEqual(
+                panel.readiness_gauge.scale_labels(),
+                ["50%", "60%", "70%", "80%", "90%", "100%"],
+            )
+
+            # Numeral herói e palavra editorial em serifa reta (sem itálico)
             hw = panel.hero_title_widget
             vfont = hw.value_font()
             wfont = hw.word_font()
-            self.assertGreaterEqual(vfont.pixelSize(), 78)
-            self.assertLessEqual(vfont.pixelSize(), 86)
-            self.assertEqual(vfont.weight(), QFont.Weight.Medium)
+            self.assertGreaterEqual(vfont.pixelSize(), 68)
+            self.assertLessEqual(vfont.pixelSize(), 80)
+            self.assertEqual(vfont.weight(), QFont.Weight.Normal)
+            self.assertFalse(vfont.italic())
+            self.assertEqual(vfont.styleHint(), QFont.StyleHint.Serif)
             self.assertLess(vfont.letterSpacing(), 0.0)
-            self.assertGreaterEqual(wfont.pixelSize(), 36)
-            self.assertLessEqual(wfont.pixelSize(), 42)
+
+            self.assertGreaterEqual(wfont.pixelSize(), 24)
+            self.assertLessEqual(wfont.pixelSize(), 34)
             self.assertEqual(wfont.weight(), QFont.Weight.Normal)
-            self.assertTrue(wfont.italic())
+            self.assertFalse(wfont.italic())
             self.assertEqual(wfont.styleHint(), QFont.StyleHint.Serif)
+
+            # KPIs da direita sem fonte monoespaçada forçada
+            for kpi_row in (panel.kpi_due, panel.kpi_streak, panel.kpi_focus, panel.kpi_reviews):
+                kpi_info = QFontInfo(kpi_row.value_label.font())
+                self.assertFalse(kpi_info.fixedPitch())
+                self.assertNotIn("mono", kpi_info.family().lower())
 
             for theme_key in (LIGHT, DARK, BLUE):
                 pal = PALETTES[theme_key]
@@ -688,31 +709,29 @@ class StatsWidgetsTests(unittest.TestCase):
                 for lang in (i18n.LANG_EN, i18n.LANG_PT_BR):
                     i18n.set_language(lang)
                     panel.retranslate_ui()
-                    for sample_val in ("95%", "—"):
+                    for sample_val in ("96%", "—"):
                         panel.hero_value_label.setText(sample_val)
                         for rw, rh in ((1280, 720), (1440, 900)):
                             panel.resize(rw, rh)
                             panel.show()
                             QApplication.processEvents()
-                            # Numeral em Inter Medium (não-monoespaçada)
                             val_info = QFontInfo(hw.value_font())
                             self.assertFalse(val_info.fixedPitch())
                             self.assertNotIn("mono", val_info.family().lower())
-                            self.assertEqual(hw.value_font().weight(), QFont.Weight.Medium)
-                            # Palavra editorial em serifa itálica real (quando o ambiente expõe serifas)
-                            self.assertTrue(hw.word_font().italic())
+                            self.assertFalse(hw.value_font().italic())
+                            self.assertFalse(hw.word_font().italic())
                             self.assertEqual(hw.word_font().styleHint(), QFont.StyleHint.Serif)
                             if has_serif_family:
                                 word_info = QFontInfo(hw.word_font())
-                                self.assertTrue(word_info.italic())
+                                self.assertFalse(word_info.italic())
                                 self.assertNotIn("inter", word_info.family().lower())
                                 self.assertNotIn("sans", word_info.family().lower())
                             # Baseline idêntica entre numeral e palavra editorial
                             val_by, word_by = hw.baseline_positions()
                             self.assertAlmostEqual(val_by, word_by, places=4)
-                            # Gap limpo proporcional (13–18px) entre fim do numeral e início do itálico
+                            # Gap limpo proporcional (12–18px) entre fim do numeral e palavra
                             gap = hw.value_word_gap()
-                            self.assertGreaterEqual(gap, 13.0)
+                            self.assertGreaterEqual(gap, 12.0)
                             self.assertLessEqual(gap, 18.0)
                             # Sem clipping vertical ou horizontal
                             self.assertGreaterEqual(hw.height(), hw.sizeHint().height())

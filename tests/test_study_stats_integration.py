@@ -296,7 +296,7 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 self.assertFalse(panel.review_cta_btn.isEnabled())
                 self.assertEqual(panel.review_cta_btn.text(), "All caught up")
                 self.assertEqual(panel.readiness_kicker.text(), "READINESS")
-                self.assertEqual(panel.hero_word_label.text(), "Recall")
+                self.assertEqual(panel.hero_word_label.text(), "recall")
                 self.assertEqual(panel.saved_locally_label.text(), "Saved locally")
 
                 # Adiciona 2 cards pendentes -> CTA habilita ("Review 2") com estimativa
@@ -315,7 +315,7 @@ class StudyStatsIntegrationTests(unittest.TestCase):
                 win.retranslate_ui()
                 QApplication.processEvents()
                 self.assertEqual(panel.readiness_kicker.text(), "PRONTIDÃO")
-                self.assertEqual(panel.hero_word_label.text(), "Acerto")
+                self.assertEqual(panel.hero_word_label.text(), "acerto")
                 self.assertEqual(panel.review_cta_btn.text(), "Revisar 2")
                 self.assertEqual(panel.saved_locally_label.text(), "Salvo localmente")
                 self.assertNotIn("due", panel.decks_widget._due_suffix.casefold())

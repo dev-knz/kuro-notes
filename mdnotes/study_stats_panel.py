@@ -43,16 +43,18 @@ from .stats_widgets import (
     SubjectBarsWidget,
     WeeklyConsistencyWidget,
     create_editorial_serif_font,
+    create_editorial_straight_serif_font,
     resolve_editorial_serif_family,
     stats_colors,
 )
 from .study_stats import HeatmapDay, StudyDashboardData, build_study_dashboard
-from .theme import BLUE, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
+from .theme import BLUE, LIGHT, PALETTES, Palette, create_ui_font, is_dark_theme
 
 __all__ = [
     "EDITORIAL_SERIF_FAMILIES",
     "StudyStatsPanel",
     "create_editorial_serif_font",
+    "create_editorial_straight_serif_font",
     "resolve_editorial_serif_family",
 ]
 
@@ -78,9 +80,9 @@ def _make_solid_play_icon(color_hex: str) -> QIcon:
     return QIcon(px)
 
 
-def _make_flat_toggle(text: str, *, checked: bool = False, parent: QWidget | None = None) -> QPushButton:
+def _make_segment_btn(text: str, *, checked: bool = False, parent: QWidget | None = None) -> QPushButton:
     btn = QPushButton(text, parent)
-    btn.setObjectName("StudyStatsFlatBtn")
+    btn.setObjectName("StudyStatsSegmentBtn")
     btn.setCheckable(True)
     btn.setChecked(checked)
     btn.setFlat(True)
@@ -89,19 +91,18 @@ def _make_flat_toggle(text: str, *, checked: bool = False, parent: QWidget | Non
     return btn
 
 
-def _make_pill_toggle(text: str, *, checked: bool = False, parent: QWidget | None = None) -> QPushButton:
-    btn = QPushButton(text, parent)
-    btn.setObjectName("StudyStatsPillBtn")
-    btn.setCheckable(True)
-    btn.setChecked(checked)
-    btn.setFlat(True)
-    btn.setCursor(Qt.CursorShape.PointingHandCursor)
-    btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    return btn
+def _make_segment_group(parent: QWidget | None = None) -> tuple[QFrame, QHBoxLayout]:
+    frame = QFrame(parent)
+    frame.setObjectName("StudyStatsSegmentGroup")
+    frame.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+    lay = QHBoxLayout(frame)
+    lay.setContentsMargins(3, 3, 3, 3)
+    lay.setSpacing(2)
+    return frame, lay
 
 
 class _KpiRow(QFrame):
-    """Linha limpa de KPI (rótulo à esquerda, sub-rótulo + valor tabular à direita)."""
+    """Linha limpa de KPI (rótulo à esquerda, sub-rótulo + valor em Inter regular à direita)."""
 
     def __init__(self, *, show_divider: bool = True, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -118,7 +119,7 @@ class _KpiRow(QFrame):
 
         self.value_label = QLabel("—", self)
         self.value_label.setObjectName("StudyStatsKpiValue")
-        self.value_label.setFont(create_mono_font(14.5))
+        self.value_label.setFont(create_ui_font(12.5))
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         lay = QHBoxLayout(self)
@@ -174,7 +175,7 @@ class _HeroAccuracyProxy:
 class StudyStatsPanel(QWidget):
     """Dashboard editorial minimalista de estatísticas de estudo (Pomodoro + Flashcards)."""
 
-    MAX_CONTENT_WIDTH = 1120
+    MAX_CONTENT_WIDTH = 1040
 
     dayClicked = Signal(object)  # datetime.date
     start_due_review_requested = Signal()
@@ -206,16 +207,12 @@ class StudyStatsPanel(QWidget):
         self.apply_theme(self._palette)
 
     def _build_ui(self) -> None:
-        # ---- Faixa fixa de período (7d · 30d · All), fora da QScrollArea ----
-        self.period_bar = QWidget(self)
-        self.period_bar.setObjectName("StudyStatsPeriodBar")
-        period_lay = QHBoxLayout(self.period_bar)
-        period_lay.setContentsMargins(0, 0, 0, 0)
-        period_lay.setSpacing(4)
+        # ---- Faixa fixa de período (7d | 30d | All), fora da QScrollArea ----
+        self.period_bar, period_lay = _make_segment_group(self)
 
-        self.period_7d_btn = _make_pill_toggle("7d", checked=False, parent=self.period_bar)
-        self.period_30d_btn = _make_pill_toggle("30d", checked=True, parent=self.period_bar)
-        self.period_all_btn = _make_pill_toggle("All", checked=False, parent=self.period_bar)
+        self.period_7d_btn = _make_segment_btn("7d", checked=False, parent=self.period_bar)
+        self.period_30d_btn = _make_segment_btn("30d", checked=True, parent=self.period_bar)
+        self.period_all_btn = _make_segment_btn("All", checked=False, parent=self.period_bar)
         self.period_7d_btn.clicked.connect(lambda: self.set_period(7))
         self.period_30d_btn.clicked.connect(lambda: self.set_period(30))
         self.period_all_btn.clicked.connect(lambda: self.set_period(None))
@@ -243,7 +240,7 @@ class StudyStatsPanel(QWidget):
         self._scroll_container = QWidget(self._scroll)
         self._scroll_container.setObjectName("StudyStatsContent")
         outer_lay = QHBoxLayout(self._scroll_container)
-        outer_lay.setContentsMargins(16, 28, 18, 8)
+        outer_lay.setContentsMargins(16, 4, 18, 4)
         outer_lay.setSpacing(0)
         outer_lay.addStretch(1)
 
@@ -255,8 +252,14 @@ class StudyStatsPanel(QWidget):
         outer_lay.addStretch(1)
 
         content_lay = QVBoxLayout(self._content)
-        content_lay.setContentsMargins(4, 0, 4, 2)
-        content_lay.setSpacing(9)
+        content_lay.setContentsMargins(4, 0, 4, 0)
+        content_lay.setSpacing(5)
+
+        # ---- 1. Título editorial da página (serifa reta, mesmo ritmo de Calendar/Flashcards) ----
+        self.page_title_label = QLabel("", self._content)
+        self.page_title_label.setObjectName("StudyStatsPageTitle")
+        self.page_title_label.setFont(create_editorial_straight_serif_font(26))
+        content_lay.addWidget(self.page_title_label)
 
         self.due_today_label = QLabel("", self._content)
         self.due_today_label.setObjectName("StudyStatsDueBadge")
@@ -266,7 +269,7 @@ class StudyStatsPanel(QWidget):
         self._hero_grid = QGridLayout()
         self._hero_grid.setContentsMargins(0, 0, 0, 2)
         self._hero_grid.setHorizontalSpacing(40)
-        self._hero_grid.setVerticalSpacing(16)
+        self._hero_grid.setVerticalSpacing(14)
 
         self._hero_left = QWidget(self._content)
         self._hero_left.setMinimumWidth(0)
@@ -348,7 +351,7 @@ class StudyStatsPanel(QWidget):
         self._middle_grid = QGridLayout()
         self._middle_grid.setContentsMargins(0, 0, 0, 0)
         self._middle_grid.setHorizontalSpacing(40)
-        self._middle_grid.setVerticalSpacing(16)
+        self._middle_grid.setVerticalSpacing(14)
 
         # Meio esquerda: Constância
         self._mid_left = QWidget(self._content)
@@ -380,21 +383,23 @@ class StudyStatsPanel(QWidget):
         ml_lay.addWidget(self.weekly_widget)
 
         hm_ctrl = QHBoxLayout()
-        hm_ctrl.setContentsMargins(0, 8, 0, 0)
+        hm_ctrl.setContentsMargins(0, 4, 0, 0)
         hm_ctrl.setSpacing(8)
         self.heatmap_hint = QLabel("", self._mid_left)
         self.heatmap_hint.setObjectName("StudyStatsHint")
         self.heatmap_hint.hide()
         hm_ctrl.addStretch(1)
-        self.hm_all_btn = _make_flat_toggle("All", checked=True, parent=self._mid_left)
-        self.hm_focus_btn = _make_flat_toggle("Focus", checked=False, parent=self._mid_left)
-        self.hm_reviews_btn = _make_flat_toggle("Reviews", checked=False, parent=self._mid_left)
+        self._hm_segment, hm_seg_lay = _make_segment_group(self._mid_left)
+        self.hm_all_btn = _make_segment_btn("All", checked=True, parent=self._hm_segment)
+        self.hm_focus_btn = _make_segment_btn("Focus", checked=False, parent=self._hm_segment)
+        self.hm_reviews_btn = _make_segment_btn("Reviews", checked=False, parent=self._hm_segment)
         self.hm_all_btn.clicked.connect(lambda: self.set_heatmap_metric(METRIC_COMBINED))
         self.hm_focus_btn.clicked.connect(lambda: self.set_heatmap_metric(METRIC_FOCUS))
         self.hm_reviews_btn.clicked.connect(lambda: self.set_heatmap_metric(METRIC_REVIEWS))
-        hm_ctrl.addWidget(self.hm_all_btn)
-        hm_ctrl.addWidget(self.hm_focus_btn)
-        hm_ctrl.addWidget(self.hm_reviews_btn)
+        hm_seg_lay.addWidget(self.hm_all_btn)
+        hm_seg_lay.addWidget(self.hm_focus_btn)
+        hm_seg_lay.addWidget(self.hm_reviews_btn)
+        hm_ctrl.addWidget(self._hm_segment)
         ml_lay.addLayout(hm_ctrl)
 
         self.heatmap_widget = StudyHeatmapWidget(self._mid_left)
@@ -420,12 +425,14 @@ class StudyStatsPanel(QWidget):
         fc_hdr.addWidget(self.forecast_title, 0, Qt.AlignmentFlag.AlignVCenter)
         fc_hdr.addStretch(1)
 
-        self.forecast_7d_btn = _make_pill_toggle("7d", checked=False, parent=fc_hdr_box)
-        self.forecast_14d_btn = _make_pill_toggle("14d", checked=True, parent=fc_hdr_box)
+        self._fc_segment, fc_seg_lay = _make_segment_group(fc_hdr_box)
+        self.forecast_7d_btn = _make_segment_btn("7d", checked=False, parent=self._fc_segment)
+        self.forecast_14d_btn = _make_segment_btn("14d", checked=True, parent=self._fc_segment)
         self.forecast_7d_btn.clicked.connect(lambda: self.set_forecast_days(7))
         self.forecast_14d_btn.clicked.connect(lambda: self.set_forecast_days(14))
-        fc_hdr.addWidget(self.forecast_7d_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        fc_hdr.addWidget(self.forecast_14d_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        fc_seg_lay.addWidget(self.forecast_7d_btn)
+        fc_seg_lay.addWidget(self.forecast_14d_btn)
+        fc_hdr.addWidget(self._fc_segment, 0, Qt.AlignmentFlag.AlignVCenter)
         mr_lay.addWidget(fc_hdr_box)
 
         self.forecast_summary_label = QLabel("", self._mid_right)
@@ -605,6 +612,15 @@ class StudyStatsPanel(QWidget):
     # Tema e i18n                                                        #
     # ------------------------------------------------------------------ #
 
+    def _update_cta_icon(self) -> None:
+        is_blue = self._palette.name == BLUE
+        is_dark = is_dark_theme(self._palette)
+        if self.review_cta_btn.isEnabled():
+            cta_icon_col = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
+        else:
+            cta_icon_col = "#A6C4E6" if is_blue else ("#9CA6B5" if is_dark else "#585A56")
+        self.review_cta_btn.setIcon(_make_solid_play_icon(cta_icon_col))
+
     def apply_theme(self, palette: Palette) -> None:
         self._palette = palette
         self.hero_title_widget.apply_theme(palette)
@@ -614,10 +630,7 @@ class StudyStatsPanel(QWidget):
         self.subjects_widget.apply_theme(palette)
         self.decks_widget.apply_theme(palette)
         self.forecast_widget.apply_theme(palette)
-        is_blue = palette.name == BLUE
-        is_dark = is_dark_theme(palette)
-        cta_icon_col = "#0F1D30" if is_blue else ("#11151C" if is_dark else "#FFFFFF")
-        self.review_cta_btn.setIcon(_make_solid_play_icon(cta_icon_col))
+        self._update_cta_icon()
         if self._last_data is not None:
             self._render_data(self._last_data)
 
@@ -634,6 +647,7 @@ class StudyStatsPanel(QWidget):
         return i18n.tr("stats.readiness.gauge_tooltip", acc=acc, target=target_pct)
 
     def retranslate_ui(self) -> None:
+        self.page_title_label.setText(i18n.tr("stats.page_title"))
         self.period_7d_btn.setText(i18n.tr("stats.period.7d"))
         self.period_30d_btn.setText(i18n.tr("stats.period.30d"))
         self.period_all_btn.setText(i18n.tr("stats.period.all"))
@@ -662,9 +676,10 @@ class StudyStatsPanel(QWidget):
         self.reviews_hint_label.setText(i18n.tr("stats.empty.reviews_hint"))
         self.saved_locally_label.setText(i18n.tr("stats.footer.saved_locally"))
 
-        initials = tuple(i18n.tr(f"stats.weekday.init.{idx}") for idx in range(7))
-        self.weekly_widget.set_weekday_initials(initials)
+        lower_initials = tuple(i18n.tr(f"stats.weekday.lower.{idx}") for idx in range(7))
+        self.weekly_widget.set_weekday_initials(lower_initials)
 
+        initials = tuple(i18n.tr(f"stats.weekday.init.{idx}") for idx in range(7))
         months = tuple(i18n.tr(f"stats.month.{m}") for m in range(1, 13))
         self.heatmap_widget.set_labels(
             weekdays=(initials[0], initials[2], initials[4]),
@@ -704,7 +719,7 @@ class StudyStatsPanel(QWidget):
         )
 
         for label in (self.kpi_due.value_label, self.kpi_streak.value_label, self.kpi_focus.value_label, self.kpi_reviews.value_label):
-            label.setFont(create_mono_font(14.5))
+            label.setFont(create_ui_font(12.5))
         self.heatmap_title.setFont(create_ui_font(8.2))
         self.subjects_title.setFont(create_ui_font(8.2))
         self.decks_title.setFont(create_ui_font(8.2))
@@ -827,6 +842,7 @@ class StudyStatsPanel(QWidget):
             self.review_cta_btn.setEnabled(False)
             self.review_cta_btn.setCursor(Qt.CursorShape.ArrowCursor)
             self.pace_label.hide()
+        self._update_cta_icon()
 
         # 4 linhas KPI empilhadas (direita do Hero)
         self.kpi_due.value_label.setText(str(due_count))

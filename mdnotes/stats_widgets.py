@@ -219,10 +219,22 @@ def create_editorial_serif_font(point_size: float = 23.0) -> QFont:
     return font
 
 
-class HeroReadinessTitleWidget(QWidget):
-    """Pinta o numeral herói (`Inter` Medium) e a palavra editorial em serifa itálica na mesma baseline exata."""
+def create_editorial_straight_serif_font(pixel_size: int = 28) -> QFont:
+    """Cria fonte serifada reta editorial segura (Linux/Windows offscreen) compartilhada."""
+    font = QFont(resolve_editorial_serif_family())
+    font.setStyleHint(QFont.StyleHint.Serif)
+    font.setWeight(QFont.Weight.Normal)
+    font.setItalic(False)
+    font.setPixelSize(pixel_size)
+    font.setStyleStrategy(QFont.StyleStrategy.PreferAntialias)
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    return font
 
-    _GAP_PX = 15.0
+
+class HeroReadinessTitleWidget(QWidget):
+    """Pinta o numeral herói em serifa reta leve e a palavra editorial reta em azul-ardósia na mesma baseline."""
+
+    _GAP_PX = 14.0
     _TOP_PAD = 0.0
     _BOTTOM_PAD = 1.0
 
@@ -237,18 +249,12 @@ class HeroReadinessTitleWidget(QWidget):
         self._value_text: str = "—"
         self._word_text: str = ""
 
-        # Numeral herói: Inter Medium (500), 82px, tracking levemente fechado
-        self._value_font: QFont = create_ui_font(10.0)
-        self._value_font.setStyleHint(QFont.StyleHint.SansSerif)
-        self._value_font.setPixelSize(82)
-        self._value_font.setWeight(QFont.Weight.Medium)
-        self._value_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -2.0)
+        # Numeral herói: serifa reta editorial leve (Normal 400, estritamente sem itálico)
+        self._value_font: QFont = create_editorial_straight_serif_font(74)
+        self._value_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -1.6)
 
-        # Palavra editorial: serifa real itálica, 39px, Normal (400)
-        self._word_font: QFont = create_editorial_serif_font(23.0)
-        self._word_font.setPixelSize(39)
-        self._word_font.setWeight(QFont.Weight.Normal)
-        self._word_font.setItalic(True)
+        # Palavra editorial ('recall' / 'acerto'): serifa reta menor em azul-ardósia suave
+        self._word_font: QFont = create_editorial_straight_serif_font(28)
 
     def set_readiness(self, value_text: str, word_text: str) -> None:
         changed = (value_text != self._value_text) or (word_text != self._word_text)
@@ -286,20 +292,27 @@ class HeroReadinessTitleWidget(QWidget):
         self._palette = palette
         self.update()
 
+    def _value_color(self) -> QColor:
+        p = self._palette
+        if p.name == BLUE:
+            return QColor("#E8F1FC")
+        if is_dark_theme(p):
+            return QColor("#E4EBF3")
+        return QColor("#222B35")
+
     def _word_color(self) -> QColor:
         p = self._palette
         if p.name == BLUE:
             return QColor("#7DB8F2")
         if is_dark_theme(p):
             return QColor("#88ACD0")
-        return QColor("#3E6E96")
+        return QColor("#4A6D8C")
 
     def layout_metrics(self) -> tuple[float, float, float, float, float, float]:
         """Retorna `(val_x, val_adv, word_x, word_adv, baseline_y, total_h)` em coordenadas lógicas."""
         fm_val = QFontMetricsF(self._value_font)
         fm_word = QFontMetricsF(self._word_font)
         ascent = max(fm_val.ascent(), fm_word.ascent())
-        # Numerais ("95%" / "—") não têm descendentes; mantém folga limpa para o itálico sem inflar altura
         descent = max(fm_word.descent() + 2.0, fm_val.descent() * 0.45)
         baseline_y = self._TOP_PAD + ascent
         val_x = 0.0
@@ -320,10 +333,8 @@ class HeroReadinessTitleWidget(QWidget):
 
     def sizeHint(self) -> QSize:
         _val_x, _val_adv, word_x, word_adv, _base_y, total_h = self.layout_metrics()
-        fm_word = QFontMetricsF(self._word_font)
-        italic_overhang = max(8.0, fm_word.height() * 0.24)
-        total_w = max(120, int(math.ceil(word_x + word_adv + italic_overhang)))
-        return QSize(total_w, max(68, int(math.ceil(total_h))))
+        total_w = max(120, int(math.ceil(word_x + word_adv + 8.0)))
+        return QSize(total_w, max(64, int(math.ceil(total_h))))
 
     def minimumSizeHint(self) -> QSize:
         return QSize(0, self.sizeHint().height())
@@ -336,7 +347,7 @@ class HeroReadinessTitleWidget(QWidget):
         val_x, _val_adv, word_x, _word_adv, baseline_y, _total_h = self.layout_metrics()
 
         painter.setFont(self._value_font)
-        painter.setPen(QColor(self._palette.text_strong))
+        painter.setPen(self._value_color())
         painter.drawText(QPointF(val_x, baseline_y), self._value_text)
 
         if self._word_text:
@@ -397,6 +408,10 @@ class ReadinessGaugeWidget(QWidget):
             return None
         return self._x_for_pct(self._accuracy_pct)
 
+    def scale_labels(self) -> list[str]:
+        """Retorna os rótulos reais da régua (50%–100%)."""
+        return [f"{pct}%" for pct in range(50, 101, 10)]
+
     def tooltip_text(self) -> str:
         if self._tooltip_formatter is not None:
             return self._tooltip_formatter(self._accuracy_pct, self._target_pct)
@@ -412,7 +427,7 @@ class ReadinessGaugeWidget(QWidget):
             painter.setOpacity(0.78)
 
         base_y = 24.0
-        font = create_mono_font(8.0)
+        font = create_ui_font(7.8)
         fm = QFontMetrics(font)
 
         # 51 ticks de 50% a 100% com contraste real nos 3 temas
@@ -423,24 +438,24 @@ class ReadinessGaugeWidget(QWidget):
             is_mid = pct % 5 == 0
 
             if is_major:
-                tick_h = 15.0
+                tick_h = 14.0
             elif is_mid:
-                tick_h = 10.5
+                tick_h = 10.0
             else:
-                tick_h = 7.0
+                tick_h = 6.5
 
             if is_target:
                 pen_color = QColor(c.gauge_target)
-                pen_w = 1.8
+                pen_w = 1.6
             elif is_major:
                 pen_color = QColor(c.gauge_tick_major)
-                pen_w = 1.5
+                pen_w = 1.35
             elif is_mid:
                 pen_color = QColor(c.gauge_tick_major)
-                pen_w = 1.15
+                pen_w = 1.05
             else:
                 pen_color = QColor(c.gauge_tick_minor)
-                pen_w = 1.0
+                pen_w = 0.9
 
             painter.setPen(QPen(pen_color, pen_w))
             painter.drawLine(QPointF(x, base_y - tick_h), QPointF(x, base_y))
@@ -449,21 +464,22 @@ class ReadinessGaugeWidget(QWidget):
                 lbl = f"{pct}%"
                 lw = float(fm.horizontalAdvance(lbl))
                 painter.setFont(font)
-                painter.setPen(c.text_strong if is_target else c.gauge_label)
+                painter.setPen(c.gauge_target if is_target else c.gauge_label)
                 painter.drawText(
                     QRectF(x - lw * 0.5 - 2.0, base_y + 5.0, lw + 4.0, 15.0),
                     Qt.AlignmentFlag.AlignCenter,
                     lbl,
                 )
 
-        # Pino vertical destacado com bolinha na ponta para o valor real
+        # Pino vertical azul-ardósia com bolinha na ponta para o valor real
         px = self.pin_x()
         if px is not None:
             pin_top = 5.0
-            painter.setPen(QPen(c.text_strong, 2.0))
+            pin_col = QColor(c.gauge_target)
+            painter.setPen(QPen(pin_col, 1.9))
             painter.drawLine(QPointF(px, pin_top + 3.5), QPointF(px, base_y + 1.0))
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(c.text_strong)
+            painter.setBrush(pin_col)
             painter.drawEllipse(QPointF(px, pin_top + 3.0), 3.4, 3.4)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
@@ -476,7 +492,7 @@ class ReadinessGaugeWidget(QWidget):
 
 
 class WeeklyConsistencyWidget(QWidget):
-    """7 pílulas arredondadas (Seg–Dom) com check nos dias ativos e clique para o Calendário."""
+    """7 indicadores circulares leves (Seg–Dom) com check azul-ardósia e clique para o Calendário."""
 
     day_clicked = Signal(object)  # datetime.date
 
@@ -491,7 +507,7 @@ class WeeklyConsistencyWidget(QWidget):
         self._palette: Palette = PALETTES[LIGHT]
         self._colors: StatsPalette = stats_colors(self._palette)
         self._days: tuple[WeeklyDay, ...] = ()
-        self._initials: tuple[str, ...] = ("M", "T", "W", "T", "F", "S", "S")
+        self._initials: tuple[str, ...] = ("m", "t", "w", "t", "f", "s", "s")
         self._pill_rects: list[tuple[QRectF, WeeklyDay]] = []
         self._hovered_idx: int = -1
 
@@ -512,23 +528,22 @@ class WeeklyConsistencyWidget(QWidget):
         self.update()
 
     def sizeHint(self) -> QSize:
-        return QSize(420, 44)
+        return QSize(420, 48)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(0, 42)
+        return QSize(0, 46)
 
     def _compute_rects(self) -> list[tuple[QRectF, WeeklyDay]]:
         if not self._days:
             return []
-        w = max(140.0, float(self.width()))
-        gap = 8.0
+        w = max(168.0, float(self.width()))
         n = len(self._days)
-        pill_w = max(18.0, (w - gap * (n - 1)) / n)
-        pill_h = 22.0
+        slot_w = w / n
+        diam = min(24.0, max(18.0, slot_w - 8.0))
         rects: list[tuple[QRectF, WeeklyDay]] = []
         for idx, item in enumerate(self._days):
-            x = idx * (pill_w + gap)
-            rects.append((QRectF(x, 2.0, pill_w, pill_h), item))
+            cx = slot_w * (idx + 0.5)
+            rects.append((QRectF(cx - diam * 0.5, 2.0, diam, diam), item))
         return rects
 
     def pill_rect_for_index(self, idx: int) -> QRectF | None:
@@ -547,50 +562,52 @@ class WeeklyConsistencyWidget(QWidget):
             return
 
         lbl_font = create_ui_font(7.8)
+        is_blue = self._palette.name == BLUE
         is_dark = is_dark_theme(self._palette)
-        check_color = QColor("#0F1A2A") if is_dark else QColor("#FFFFFF")
+        check_color = QColor("#0F1D30") if is_blue else (QColor("#11151C") if is_dark else QColor("#FFFFFF"))
+        active_fill = QColor("#7DB8F2") if is_blue else (QColor("#7FA5CC") if is_dark else QColor("#3E6E96"))
 
         for idx, (rect, item) in enumerate(rects):
-            path = _rounded_rect_path(rect, 6.0)
+            circle_rect = rect.adjusted(0.75, 0.75, -0.75, -0.75)
             if item.active:
-                fill = QColor(c.heatmap_levels[4] if is_dark else c.bar_fill)
+                fill = QColor(active_fill)
                 if idx == self._hovered_idx:
                     fill = fill.lighter(108)
                 painter.setPen(
-                    QPen(c.hover_ring, 1.2) if item.is_today else Qt.PenStyle.NoPen
+                    QPen(c.hover_ring, 1.25) if item.is_today else Qt.PenStyle.NoPen
                 )
                 painter.setBrush(fill)
-                painter.drawPath(path)
+                painter.drawEllipse(circle_rect)
 
-                # Checkmark nítido centralizado com traço fino arredondado
+                # Checkmark fino arredondado centralizado no círculo
                 cx = rect.center().x()
                 cy = rect.center().y()
                 chk_pen = QPen(
                     check_color,
-                    1.6,
+                    1.55,
                     Qt.PenStyle.SolidLine,
                     Qt.PenCapStyle.RoundCap,
                     Qt.PenJoinStyle.RoundJoin,
                 )
                 painter.setPen(chk_pen)
-                painter.drawLine(QPointF(cx - 3.8, cy + 0.2), QPointF(cx - 1.1, cy + 2.8))
-                painter.drawLine(QPointF(cx - 1.1, cy + 2.8), QPointF(cx + 4.0, cy - 2.8))
+                painter.drawLine(QPointF(cx - 3.6, cy + 0.1), QPointF(cx - 1.0, cy + 2.7))
+                painter.drawLine(QPointF(cx - 1.0, cy + 2.7), QPointF(cx + 3.8, cy - 2.7))
             else:
                 fill = QColor(c.bar_track)
+                fill.setAlpha(max(12, fill.alpha() // 2))
                 if idx == self._hovered_idx:
-                    fill.setAlpha(min(255, fill.alpha() + 18))
-                painter.setPen(
-                    QPen(c.hover_ring, 1.0) if item.is_today else Qt.PenStyle.NoPen
-                )
+                    fill.setAlpha(min(255, fill.alpha() + 26))
+                ring_color = c.hover_ring if item.is_today else c.border
+                painter.setPen(QPen(ring_color, 1.15 if item.is_today else 1.0))
                 painter.setBrush(fill)
-                painter.drawPath(path)
+                painter.drawEllipse(circle_rect)
 
-            # Inicial do dia da semana abaixo da pílula
+            # Inicial em caixa baixa abaixo do círculo
             painter.setFont(lbl_font)
             painter.setPen(c.text_strong if item.is_today else c.muted)
             init_txt = self._initials[item.weekday_index % 7]
             painter.drawText(
-                QRectF(rect.x(), rect.bottom() + 4.0, rect.width(), 16.0),
+                QRectF(rect.x() - 4.0, rect.bottom() + 4.0, rect.width() + 8.0, 16.0),
                 Qt.AlignmentFlag.AlignCenter,
                 init_txt,
             )
