@@ -3743,6 +3743,35 @@ QWidget#StudyStatsContent {{
     background: transparent;
     border: none;
 }}
+QLabel#StudyStatsPageTitle {{
+    font-family: {SERIF_FONT};
+    color: {p.text_strong};
+    font-size: 28px;
+    font-weight: 400;
+    background: transparent;
+}}
+QFrame#StudyStatsSegmentGroup {{
+    background: {'rgba(190, 216, 248, 0.10)' if is_blue else ('rgba(255, 255, 255, 0.06)' if is_dark else 'rgba(44, 62, 82, 0.06)')};
+    border: none;
+    border-radius: 9px;
+}}
+QPushButton#StudyStatsSegmentBtn {{
+    background: transparent;
+    color: {p.muted};
+    border: none;
+    border-radius: 7px;
+    padding: 3px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+}}
+QPushButton#StudyStatsSegmentBtn:hover {{
+    color: {p.text};
+}}
+QPushButton#StudyStatsSegmentBtn:checked {{
+    background: {'rgba(125, 184, 242, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.12)' if is_dark else '#FFFFFF')};
+    color: {p.text_strong};
+    font-weight: 600;
+}}
 QPushButton#StudyStatsFlatBtn {{
     background: transparent;
     color: {p.muted};
@@ -3787,6 +3816,12 @@ QLabel#StudyStatsSectionTitle {{
     letter-spacing: 0.9px;
     background: transparent;
 }}
+QLabel#StudyStatsLegendText {{
+    color: {p.muted};
+    font-size: 10.5px;
+    font-weight: 400;
+    background: transparent;
+}}
 QLabel#StudyStatsHeroSub {{
     color: {p.muted};
     font-size: 12.5px;
@@ -3795,11 +3830,11 @@ QLabel#StudyStatsHeroSub {{
 QPushButton#StudyStatsCtaBtn {{
     background-color: {'#89BBE8' if is_blue else ('#8BAFD1' if is_dark else '#2B5B84')};
     color: {'#0F1D30' if is_blue else ('#11151C' if is_dark else '#FFFFFF')};
-    border: none;
+    border: 1px solid transparent;
     border-radius: 18px;
     min-height: 36px;
     max-height: 36px;
-    padding: 0px 22px;
+    padding: 0px 20px;
     font-size: 13px;
     font-weight: 600;
 }}
@@ -3807,8 +3842,10 @@ QPushButton#StudyStatsCtaBtn:hover {{
     background-color: {'#9CC9F0' if is_blue else ('#9DBEDC' if is_dark else '#234C6F')};
 }}
 QPushButton#StudyStatsCtaBtn:disabled {{
-    background-color: {'rgba(190, 216, 248, 0.12)' if is_blue else ('rgba(255, 255, 255, 0.08)' if is_dark else 'rgba(28, 28, 26, 0.08)')};
-    color: {p.muted};
+    background-color: transparent;
+    color: {'#A6C4E6' if is_blue else ('#9CA6B5' if is_dark else '#585A56')};
+    border: 1px solid {'rgba(190, 216, 248, 0.28)' if is_blue else ('rgba(255, 255, 255, 0.16)' if is_dark else 'rgba(28, 28, 26, 0.18)')};
+    font-weight: 500;
 }}
 QLabel#StudyStatsPaceLabel {{
     color: {p.muted};
@@ -3818,18 +3855,18 @@ QLabel#StudyStatsPaceLabel {{
 QFrame#StudyStatsKpiRow {{
     background: transparent;
     border: none;
-    border-bottom: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.12)' if is_dark else 'rgba(28, 28, 26, 0.12)')};
+    border-bottom: 1px solid {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.11)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
 }}
 QLabel#StudyStatsKpiLabel {{
     color: {p.text};
     font-size: 12.5px;
-    font-weight: 500;
+    font-weight: 400;
     background: transparent;
 }}
 QLabel#StudyStatsKpiValue {{
     color: {p.text_strong};
-    font-size: 19px;
-    font-weight: 600;
+    font-size: 17px;
+    font-weight: 400;
     background: transparent;
 }}
 QLabel#StudyStatsKpiSub {{
@@ -3839,7 +3876,7 @@ QLabel#StudyStatsKpiSub {{
 }}
 QLabel#StudyStatsForecastSummary {{
     color: {p.text};
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 400;
     background: transparent;
 }}
@@ -3856,7 +3893,7 @@ QLabel#StudyStatsHint {{
     background: transparent;
 }}
 QFrame#StudyStatsDivider {{
-    background: {'rgba(190, 216, 248, 0.22)' if is_blue else ('rgba(255, 255, 255, 0.14)' if is_dark else 'rgba(28, 28, 26, 0.14)')};
+    background: {'rgba(190, 216, 248, 0.18)' if is_blue else ('rgba(255, 255, 255, 0.11)' if is_dark else 'rgba(28, 28, 26, 0.10)')};
     border: none;
     max-height: 1px;
 }}
