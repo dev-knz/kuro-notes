@@ -6,7 +6,7 @@ para evitar problemas de foco/empilhamento de popups em compositores Wayland (ex
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QDate, QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -22,12 +22,15 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QCheckBox,
+    QDateEdit,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -43,10 +46,19 @@ from .drawing.canvas import (
     PEN_CURSOR_STYLES,
 )
 from .drawing_model import PAPER_CREAM_GOODNOTES, PAPER_LIGHT_DEFAULT, normalize_background_color
+from .profile_store import (
+    DEFAULT_POMODORO_GOAL,
+    MAX_POMODORO_GOAL,
+    MIN_POMODORO_GOAL,
+    ProfileData,
+    clamp_pomodoro_goal,
+    normalize_iso_date_str,
+)
 from .stats_widgets import create_editorial_straight_serif_font
 from .theme import Palette
 
 SETTINGS_TAB_GENERAL = "general"
+SETTINGS_TAB_PROFILE = "profile"
 SETTINGS_TAB_SHORTCUTS = "shortcuts"
 
 SETTINGS_MODAL_TARGET_WIDTH = 900
@@ -460,6 +472,7 @@ class SettingsOverlay(QWidget):
     minimapVisibilityToggled = Signal(bool)
     pomodoroSoundToggled = Signal(bool)
     pomodoroSoundTestRequested = Signal()
+    profileChanged = Signal(dict)
     closed = Signal()
 
     def __init__(
@@ -482,6 +495,8 @@ class SettingsOverlay(QWidget):
         self._palette: Palette = theme.palette(theme_name)
         self._previous_focus: QWidget | None = None
         self._active_tab: str = SETTINGS_TAB_GENERAL
+        self._syncing_profile: bool = False
+        self._pomodoro_focus_minutes: int = 25
         self._language: str = (
             i18n.normalize_language(language) if language is not None else i18n.get_language()
         )
@@ -543,7 +558,7 @@ class SettingsOverlay(QWidget):
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self.tab_buttons: dict[str, QPushButton] = {}
-        for tab_key in (SETTINGS_TAB_GENERAL, SETTINGS_TAB_SHORTCUTS):
+        for tab_key in (SETTINGS_TAB_GENERAL, SETTINGS_TAB_PROFILE, SETTINGS_TAB_SHORTCUTS):
             btn = QPushButton("", self.rail)
             btn.setObjectName("SettingsNavBtn")
             btn.setCheckable(True)
@@ -587,8 +602,10 @@ class SettingsOverlay(QWidget):
         self.pages.setObjectName("SettingsPages")
         self._general_page = self._build_general_page()
         self._shortcuts_page = self._build_shortcuts_page()
+        self._profile_page = self._build_profile_page()
         self.pages.addWidget(self._general_page)
         self.pages.addWidget(self._shortcuts_page)
+        self.pages.addWidget(self._profile_page)
         right_layout.addWidget(self.pages, 1)
 
         panel_layout.addWidget(right_pane, 1)
@@ -846,6 +863,216 @@ class SettingsOverlay(QWidget):
         scroll.setWidget(container)
         return scroll
 
+    def _build_profile_page(self) -> QWidget:
+        scroll = QScrollArea(self.panel)
+        scroll.setObjectName("SettingsProfileScroll")
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+        container = QWidget(scroll)
+        container.setObjectName("SettingsProfileContainer")
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(28, 2, 28, 22)
+        layout.setSpacing(0)
+
+        self._profile_section_lbl = QLabel(container)
+        self._profile_section_lbl.setObjectName("SettingsSectionLabel")
+        layout.addWidget(self._profile_section_lbl)
+        layout.addSpacing(12)
+
+        # ---- 1. Display name ----
+        self._profile_name_title_lbl = QLabel(container)
+        self._profile_name_title_lbl.setObjectName("SettingsRowTitle")
+        self._profile_name_desc_lbl = QLabel(container)
+        self._profile_name_desc_lbl.setObjectName("SettingsHintLabel")
+        self._profile_name_desc_lbl.setWordWrap(True)
+        layout.addWidget(self._profile_name_title_lbl)
+        layout.addSpacing(2)
+        layout.addWidget(self._profile_name_desc_lbl)
+        layout.addSpacing(8)
+
+        self.display_name_input = QLineEdit(container)
+        self.display_name_input.setObjectName("SettingsLineEdit")
+        self.display_name_input.setMaxLength(80)
+        self.display_name_input.textChanged.connect(self._emit_profile_changed)
+        layout.addWidget(self.display_name_input)
+
+        layout.addSpacing(16)
+        layout.addWidget(_make_hairline(container))
+        layout.addSpacing(14)
+
+        # ---- 2. Target milestone ----
+        ms_header_row = QHBoxLayout()
+        ms_header_row.setContentsMargins(0, 0, 0, 0)
+        ms_header_row.setSpacing(10)
+        ms_text_col = QVBoxLayout()
+        ms_text_col.setContentsMargins(0, 0, 0, 0)
+        ms_text_col.setSpacing(2)
+        self._milestone_title_lbl = QLabel(container)
+        self._milestone_title_lbl.setObjectName("SettingsRowTitle")
+        self._milestone_desc_lbl = QLabel(container)
+        self._milestone_desc_lbl.setObjectName("SettingsHintLabel")
+        self._milestone_desc_lbl.setWordWrap(True)
+        ms_text_col.addWidget(self._milestone_title_lbl)
+        ms_text_col.addWidget(self._milestone_desc_lbl)
+        ms_header_row.addLayout(ms_text_col, 1)
+
+        self.milestone_clear_btn = QPushButton("", container)
+        self.milestone_clear_btn.setObjectName("SettingsInlineBtn")
+        self.milestone_clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.milestone_clear_btn.clicked.connect(self._clear_milestone)
+        ms_header_row.addWidget(self.milestone_clear_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(ms_header_row)
+        layout.addSpacing(8)
+
+        self.milestone_title_input = QLineEdit(container)
+        self.milestone_title_input.setObjectName("SettingsLineEdit")
+        self.milestone_title_input.setMaxLength(120)
+        self.milestone_title_input.textChanged.connect(self._emit_profile_changed)
+        layout.addWidget(self.milestone_title_input)
+        layout.addSpacing(8)
+
+        self.milestone_detail_input = QLineEdit(container)
+        self.milestone_detail_input.setObjectName("SettingsLineEdit")
+        self.milestone_detail_input.setMaxLength(160)
+        self.milestone_detail_input.textChanged.connect(self._emit_profile_changed)
+        layout.addWidget(self.milestone_detail_input)
+        layout.addSpacing(8)
+
+        date_row = QHBoxLayout()
+        date_row.setContentsMargins(0, 0, 0, 0)
+        date_row.setSpacing(10)
+        self.milestone_date_check = QCheckBox("", container)
+        self.milestone_date_check.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.milestone_date_check.toggled.connect(self._on_milestone_date_toggled)
+        date_row.addWidget(self.milestone_date_check, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.milestone_date_edit = QDateEdit(container)
+        self.milestone_date_edit.setObjectName("SettingsDateEdit")
+        self.milestone_date_edit.setCalendarPopup(True)
+        self.milestone_date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.milestone_date_edit.setDate(QDate.currentDate().addDays(30))
+        self.milestone_date_edit.setEnabled(False)
+        self.milestone_date_edit.dateChanged.connect(self._emit_profile_changed)
+        date_row.addWidget(self.milestone_date_edit, 0, Qt.AlignmentFlag.AlignVCenter)
+        date_row.addStretch(1)
+        layout.addLayout(date_row)
+
+        layout.addSpacing(16)
+        layout.addWidget(_make_hairline(container))
+        layout.addSpacing(14)
+
+        # ---- 3. Daily Pomodoro goal ----
+        goal_row = QHBoxLayout()
+        goal_row.setContentsMargins(0, 0, 0, 0)
+        goal_row.setSpacing(12)
+        goal_text_col = QVBoxLayout()
+        goal_text_col.setContentsMargins(0, 0, 0, 0)
+        goal_text_col.setSpacing(2)
+        self._pomodoro_goal_title_lbl = QLabel(container)
+        self._pomodoro_goal_title_lbl.setObjectName("SettingsRowTitle")
+        self._pomodoro_goal_desc_lbl = QLabel(container)
+        self._pomodoro_goal_desc_lbl.setObjectName("SettingsHintLabel")
+        self._pomodoro_goal_desc_lbl.setWordWrap(True)
+        goal_text_col.addWidget(self._pomodoro_goal_title_lbl)
+        goal_text_col.addWidget(self._pomodoro_goal_desc_lbl)
+        goal_row.addLayout(goal_text_col, 1)
+
+        self.pomodoro_goal_equiv_lbl = QLabel(container)
+        self.pomodoro_goal_equiv_lbl.setObjectName("SettingsHintLabel")
+        goal_row.addWidget(self.pomodoro_goal_equiv_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self.pomodoro_goal_spin = QSpinBox(container)
+        self.pomodoro_goal_spin.setObjectName("SettingsSpinBox")
+        self.pomodoro_goal_spin.setRange(MIN_POMODORO_GOAL, MAX_POMODORO_GOAL)
+        self.pomodoro_goal_spin.setValue(DEFAULT_POMODORO_GOAL)
+        self.pomodoro_goal_spin.setFixedWidth(72)
+        self.pomodoro_goal_spin.valueChanged.connect(self._on_pomodoro_goal_changed)
+        goal_row.addWidget(self.pomodoro_goal_spin, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(goal_row)
+
+        layout.addSpacing(16)
+        layout.addWidget(_make_hairline(container))
+        layout.addSpacing(14)
+
+        # ---- 4. Start on Today ----
+        start_row = QHBoxLayout()
+        start_row.setContentsMargins(0, 0, 0, 0)
+        start_row.setSpacing(16)
+        start_text_col = QVBoxLayout()
+        start_text_col.setContentsMargins(0, 0, 0, 0)
+        start_text_col.setSpacing(2)
+        self._start_today_title_lbl = QLabel(container)
+        self._start_today_title_lbl.setObjectName("SettingsRowTitle")
+        self._start_today_desc_lbl = QLabel(container)
+        self._start_today_desc_lbl.setObjectName("SettingsHintLabel")
+        self._start_today_desc_lbl.setWordWrap(True)
+        start_text_col.addWidget(self._start_today_title_lbl)
+        start_text_col.addWidget(self._start_today_desc_lbl)
+        start_row.addLayout(start_text_col, 1)
+
+        self.start_on_today_toggle = _EditorialToggleSwitch(container)
+        self.start_on_today_toggle.toggled.connect(self._emit_profile_changed)
+        start_row.addWidget(self.start_on_today_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(start_row)
+
+        layout.addStretch(1)
+        scroll.setWidget(container)
+        return scroll
+
+    def current_profile_dict(self) -> dict[str, object]:
+        iso_date = (
+            self.milestone_date_edit.date().toString("yyyy-MM-dd")
+            if self.milestone_date_check.isChecked()
+            else ""
+        )
+        return {
+            "display_name": self.display_name_input.text().strip(),
+            "milestone_title": self.milestone_title_input.text().strip(),
+            "milestone_detail": self.milestone_detail_input.text().strip(),
+            "milestone_date": iso_date,
+            "daily_pomodoro_goal": int(self.pomodoro_goal_spin.value()),
+            "start_on_today": bool(self.start_on_today_toggle.isChecked()),
+        }
+
+    def _update_pomodoro_goal_equiv_label(self) -> None:
+        cycles = int(self.pomodoro_goal_spin.value())
+        focus_min = max(1, int(self._pomodoro_focus_minutes))
+        self.pomodoro_goal_equiv_lbl.setText(
+            i18n.tr(
+                "settings.profile.pomodoro_goal.equiv",
+                self._language,
+                minutes=cycles * focus_min,
+                focus_min=focus_min,
+            )
+        )
+
+    def _on_pomodoro_goal_changed(self, _value: int) -> None:
+        self._update_pomodoro_goal_equiv_label()
+        self._emit_profile_changed()
+
+    def _on_milestone_date_toggled(self, checked: bool) -> None:
+        self.milestone_date_edit.setEnabled(bool(checked))
+        self._emit_profile_changed()
+
+    def _clear_milestone(self) -> None:
+        self._syncing_profile = True
+        try:
+            self.milestone_title_input.clear()
+            self.milestone_detail_input.clear()
+            self.milestone_date_check.setChecked(False)
+            self.milestone_date_edit.setEnabled(False)
+        finally:
+            self._syncing_profile = False
+        self._emit_profile_changed()
+
+    def _emit_profile_changed(self, *_args) -> None:
+        if self._syncing_profile:
+            return
+        self.profileChanged.emit(self.current_profile_dict())
+
     def _build_shortcuts_page(self) -> QWidget:
         scroll = QScrollArea(self.panel)
         scroll.setObjectName("SettingsShortcutsScroll")
@@ -952,15 +1179,21 @@ class SettingsOverlay(QWidget):
         return self._active_tab
 
     def set_tab(self, tab_key: str) -> None:
-        target = SETTINGS_TAB_SHORTCUTS if tab_key == SETTINGS_TAB_SHORTCUTS else SETTINGS_TAB_GENERAL
+        if tab_key == SETTINGS_TAB_SHORTCUTS:
+            target = SETTINGS_TAB_SHORTCUTS
+            page = self._shortcuts_page
+        elif tab_key == SETTINGS_TAB_PROFILE:
+            target = SETTINGS_TAB_PROFILE
+            page = self._profile_page
+        else:
+            target = SETTINGS_TAB_GENERAL
+            page = self._general_page
         self._active_tab = target
         for key, btn in self.tab_buttons.items():
             btn.blockSignals(True)
             btn.setChecked(key == target)
             btn.blockSignals(False)
-        self.pages.setCurrentWidget(
-            self._shortcuts_page if target == SETTINGS_TAB_SHORTCUTS else self._general_page
-        )
+        self.pages.setCurrentWidget(page)
 
     def _on_cursor_clicked(self, key: str) -> None:
         self.cursor_preview.set_cursor_style(key)
@@ -981,6 +1214,7 @@ class SettingsOverlay(QWidget):
         self.title_label.setText(t("settings.title"))
         self.close_btn.setToolTip(t("settings.close_tooltip"))
         self.tab_buttons[SETTINGS_TAB_GENERAL].setText(t("settings.tab.general"))
+        self.tab_buttons[SETTINGS_TAB_PROFILE].setText(t("settings.tab.profile"))
         self.tab_buttons[SETTINGS_TAB_SHORTCUTS].setText(t("settings.tab.shortcuts"))
 
         self._theme_section_lbl.setText(t("settings.section.appearance"))
@@ -1012,6 +1246,27 @@ class SettingsOverlay(QWidget):
         self._pomo_desc_lbl.setText(t("settings.pomodoro_sound.desc"))
         self.test_pomodoro_sound_btn.setText(t("settings.pomodoro_sound.test"))
 
+        # Profile & Goals tab
+        self._profile_section_lbl.setText(t("settings.section.profile_goals"))
+        self._profile_name_title_lbl.setText(t("settings.profile.name.title"))
+        self._profile_name_desc_lbl.setText(t("settings.profile.name.desc"))
+        self.display_name_input.setPlaceholderText(t("settings.profile.name.placeholder"))
+        self._milestone_title_lbl.setText(t("settings.profile.milestone.title"))
+        self._milestone_desc_lbl.setText(t("settings.profile.milestone.desc"))
+        self.milestone_title_input.setPlaceholderText(
+            t("settings.profile.milestone.title_placeholder")
+        )
+        self.milestone_detail_input.setPlaceholderText(
+            t("settings.profile.milestone.detail_placeholder")
+        )
+        self.milestone_date_check.setText(t("settings.profile.milestone.date_toggle"))
+        self.milestone_clear_btn.setText(t("settings.profile.milestone.clear"))
+        self._pomodoro_goal_title_lbl.setText(t("settings.profile.pomodoro_goal.title"))
+        self._pomodoro_goal_desc_lbl.setText(t("settings.profile.pomodoro_goal.desc"))
+        self._update_pomodoro_goal_equiv_label()
+        self._start_today_title_lbl.setText(t("settings.profile.start_on_today.title"))
+        self._start_today_desc_lbl.setText(t("settings.profile.start_on_today.desc"))
+
         for group_key, lbl in self._shortcut_group_labels:
             lbl.setText(t(group_key))
 
@@ -1026,11 +1281,60 @@ class SettingsOverlay(QWidget):
             self.cursor_seg_bar,
             self.paper_seg_bar,
             self.test_pomodoro_sound_btn,
+            self.milestone_clear_btn,
         ):
             w.updateGeometry()
             w.adjustSize()
         if self._general_page.layout() is not None:
             self._general_page.layout().activate()
+
+    def sync_profile(
+        self,
+        profile: ProfileData | dict[str, object] | None,
+        *,
+        pomodoro_focus_minutes: int | None = None,
+    ) -> None:
+        if pomodoro_focus_minutes is not None:
+            self._pomodoro_focus_minutes = max(1, int(pomodoro_focus_minutes))
+        if profile is None:
+            self._update_pomodoro_goal_equiv_label()
+            return
+        if isinstance(profile, dict):
+            display_name = str(profile.get("display_name") or "").strip()
+            ms_title = str(profile.get("milestone_title") or "").strip()
+            ms_detail = str(profile.get("milestone_detail") or "").strip()
+            ms_date = normalize_iso_date_str(profile.get("milestone_date"))
+            pomo_goal = clamp_pomodoro_goal(
+                profile.get("daily_pomodoro_goal", DEFAULT_POMODORO_GOAL)
+            )
+            start_on_today = bool(profile.get("start_on_today", False))
+        else:
+            display_name = profile.display_name
+            ms_title = profile.milestone_title
+            ms_detail = profile.milestone_detail
+            ms_date = normalize_iso_date_str(profile.milestone_date)
+            pomo_goal = clamp_pomodoro_goal(profile.daily_pomodoro_goal)
+            start_on_today = bool(profile.start_on_today)
+
+        self._syncing_profile = True
+        try:
+            self.display_name_input.setText(display_name)
+            self.milestone_title_input.setText(ms_title)
+            self.milestone_detail_input.setText(ms_detail)
+            if ms_date:
+                qdate = QDate.fromString(ms_date, Qt.DateFormat.ISODate)
+                if qdate.isValid():
+                    self.milestone_date_edit.setDate(qdate)
+                self.milestone_date_check.setChecked(True)
+                self.milestone_date_edit.setEnabled(True)
+            else:
+                self.milestone_date_check.setChecked(False)
+                self.milestone_date_edit.setEnabled(False)
+            self.pomodoro_goal_spin.setValue(pomo_goal)
+            self.start_on_today_toggle.setChecked(start_on_today)
+        finally:
+            self._syncing_profile = False
+        self._update_pomodoro_goal_equiv_label()
 
     def sync_state(
         self,
@@ -1041,6 +1345,8 @@ class SettingsOverlay(QWidget):
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
         pomodoro_sound_enabled: bool = True,
+        profile: ProfileData | dict[str, object] | None = None,
+        pomodoro_focus_minutes: int | None = None,
     ) -> None:
         current_theme = theme_name if theme_name in theme.PALETTES else theme.LIGHT
         for key, btn in self.theme_buttons.items():
@@ -1083,6 +1389,8 @@ class SettingsOverlay(QWidget):
         self.pomodoro_sound_toggle.setChecked(bool(pomodoro_sound_enabled))
         self.pomodoro_sound_toggle.blockSignals(False)
 
+        self.sync_profile(profile, pomodoro_focus_minutes=pomodoro_focus_minutes)
+
     def open_settings(
         self,
         *,
@@ -1092,7 +1400,12 @@ class SettingsOverlay(QWidget):
         default_paper_color: str | None = PAPER_CREAM_GOODNOTES,
         minimap_visible: bool = True,
         pomodoro_sound_enabled: bool = True,
+        profile: ProfileData | dict[str, object] | None = None,
+        pomodoro_focus_minutes: int | None = None,
+        tab: str | None = None,
     ) -> None:
+        if tab is not None:
+            self.set_tab(tab)
         self.retranslate_ui(language)
         self.sync_state(
             theme_name=theme_name,
@@ -1101,6 +1414,8 @@ class SettingsOverlay(QWidget):
             default_paper_color=default_paper_color,
             minimap_visible=minimap_visible,
             pomodoro_sound_enabled=pomodoro_sound_enabled,
+            profile=profile,
+            pomodoro_focus_minutes=pomodoro_focus_minutes,
         )
         self._previous_focus = QApplication.focusWidget()
         self._update_panel_dimensions()
@@ -1130,6 +1445,7 @@ class SettingsOverlay(QWidget):
         self.cursor_preview.apply_theme(p)
         self.minimap_toggle.apply_theme(p)
         self.pomodoro_sound_toggle.apply_theme(p)
+        self.start_on_today_toggle.apply_theme(p)
         for btn in self.theme_buttons.values():
             if isinstance(btn, _ThemeOptionCard):
                 btn.apply_theme(p)
@@ -1151,6 +1467,14 @@ class SettingsOverlay(QWidget):
             self.minimap_toggle,
             self.test_pomodoro_sound_btn,
             self.pomodoro_sound_toggle,
+            self.display_name_input,
+            self.milestone_title_input,
+            self.milestone_detail_input,
+            self.milestone_date_check,
+            self.milestone_date_edit,
+            self.milestone_clear_btn,
+            self.pomodoro_goal_spin,
+            self.start_on_today_toggle,
         ):
             _repolish(widget)
 
@@ -1176,10 +1500,22 @@ class SettingsOverlay(QWidget):
             self.minimap_toggle,
             self.test_pomodoro_sound_btn,
             self.pomodoro_sound_toggle,
+            self.display_name_input,
+            self.milestone_clear_btn,
+            self.milestone_title_input,
+            self.milestone_detail_input,
+            self.milestone_date_check,
+            self.milestone_date_edit,
+            self.pomodoro_goal_spin,
+            self.start_on_today_toggle,
             self.close_btn,
         ]
         for w in all_controls:
             w.installEventFilter(self)
+            if isinstance(w, (QSpinBox, QDateEdit)):
+                le = w.lineEdit()
+                if le is not None:
+                    le.installEventFilter(self)
 
     @staticmethod
     def _active_group_button(buttons: dict[str, QPushButton]) -> QPushButton | None:
@@ -1214,6 +1550,19 @@ class SettingsOverlay(QWidget):
                     self.pomodoro_sound_toggle,
                 ]
             )
+        elif self._active_tab == SETTINGS_TAB_PROFILE:
+            candidates.extend(
+                [
+                    self.display_name_input,
+                    self.milestone_clear_btn,
+                    self.milestone_title_input,
+                    self.milestone_detail_input,
+                    self.milestone_date_check,
+                    self.milestone_date_edit,
+                    self.pomodoro_goal_spin,
+                    self.start_on_today_toggle,
+                ]
+            )
         candidates.append(self.close_btn)
         return [
             w
@@ -1229,6 +1578,8 @@ class SettingsOverlay(QWidget):
         if not widgets:
             return False
         current = QApplication.focusWidget()
+        if current not in widgets and current is not None and current.parentWidget() in widgets:
+            current = current.parentWidget()
         if current not in widgets:
             current = next((w for w in widgets if w.hasFocus()), None)
         if current in widgets:
