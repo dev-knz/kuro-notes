@@ -335,16 +335,33 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
             lambda v: (minimaps.append(v), view.toggle_minimap(v))
         )
 
-        # Largura fixa moderna (480px) e paleta claro/escuro no QSS
-        self.assertEqual(overlay.panel.width(), 480)
-        self.assertEqual(overlay.subtitle_label.text(), "Appearance and notebook behavior")
+        # Modal amplo editorial (alvo 900×560 adaptado à janela) e paleta Light/Dark/Blue no QSS
+        self.assertGreaterEqual(overlay.panel.width(), 800)
+        self.assertLessEqual(overlay.panel.width(), 900)
+        self.assertGreaterEqual(overlay.panel.height(), 500)
+        self.assertLessEqual(overlay.panel.height(), 560)
+        self.assertEqual(overlay.title_label.text(), "Settings")
         light_qss = theme.stylesheet(theme.palette(theme.LIGHT))
         dark_qss = theme.stylesheet(theme.palette(theme.DARK))
-        self.assertIn("#F8F6F1", light_qss)
-        self.assertIn("#DCD9D0", light_qss)
-        self.assertIn("#222630", dark_qss)
-        self.assertIn("#2E3340", dark_qss)
+        blue_qss = theme.stylesheet(theme.palette(theme.BLUE))
+        self.assertIn("#FBF9F4", light_qss)
+        self.assertIn("#F4F1EA", light_qss)
+        self.assertIn("#20242D", dark_qss)
+        self.assertIn("#1B1E26", dark_qss)
+        self.assertIn("#1F3452", blue_qss)
+        self.assertIn("#1A2C46", blue_qss)
         self.assertIn("QLabel#ShortcutKbd", light_qss)
+
+        # Hover dos cards de tema usa borda neutra (não confunde com estado selecionado)
+        for qss, accent_hex in (
+            (light_qss, "#4B637A"),
+            (dark_qss, "#7B98BA"),
+            (blue_qss, "#7DB8F2"),
+        ):
+            hover_block = qss.split("QPushButton#SettingsThemeCard:hover {", 1)[1].split("}", 1)[0]
+            checked_block = qss.split("QPushButton#SettingsThemeCard:checked,", 1)[1].split("}", 1)[0]
+            self.assertNotIn(accent_hex, hover_block)
+            self.assertIn(accent_hex, checked_block)
 
         overlay.open_settings(
             theme_name=theme.LIGHT,
@@ -354,16 +371,18 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
         )
         self.app.processEvents()
 
-        # Cards de tema: Claro ativo inicialmente com check visível
+        # Cards de tema: Claro ativo inicialmente com check único visível
         self.assertTrue(overlay.theme_buttons[theme.LIGHT].isChecked())
         self.assertTrue(overlay.theme_buttons[theme.LIGHT].check_badge.isVisible())
         self.assertFalse(overlay.theme_buttons[theme.DARK].check_badge.isVisible())
+        self.assertFalse(overlay.theme_buttons[theme.BLUE].check_badge.isVisible())
 
         overlay.theme_buttons[theme.DARK].click()
         overlay.apply_theme(theme.palette(theme.DARK))
         self.assertEqual(themes, [theme.DARK])
         self.assertTrue(overlay.theme_buttons[theme.DARK].check_badge.isVisible())
         self.assertFalse(overlay.theme_buttons[theme.LIGHT].check_badge.isVisible())
+        self.assertFalse(overlay.theme_buttons[theme.BLUE].check_badge.isVisible())
 
         # Segmented control do cursor atualiza a prévia ao vivo em tempo real
         for cursor_style in (PEN_CURSOR_DOT, PEN_CURSOR_RING, PEN_CURSOR_CROSS):
@@ -406,6 +425,99 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
         host.close()
         view.close()
 
+    def test_settings_modal_centering_serif_title_focus_trap_and_zero_qdialogs(self) -> None:
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QFont, QKeyEvent
+        from PySide6.QtWidgets import QDialog
+
+        from mdnotes import i18n
+        from mdnotes.stats_widgets import EDITORIAL_SERIF_FAMILIES
+        from mdnotes.window import MainWindow
+
+        prev_lang = i18n.get_language()
+        win = MainWindow(settings=self.settings)
+        try:
+            win.set_folder(self.root)
+            for width, height in ((1280, 720), (1440, 900)):
+                win.resize(width, height)
+                win.show()
+                self.app.processEvents()
+
+                for sidebar_visible in (True, False):
+                    win.sidebar.setVisible(sidebar_visible)
+                    self.app.processEvents()
+
+                    win.open_settings()
+                    self.app.processEvents()
+                    overlay = win._settings_overlay
+                    self.assertTrue(overlay.is_open)
+                    self.assertEqual(overlay.width(), win.width())
+                    self.assertEqual(overlay.height(), win.height())
+
+                    # Centralização real horizontal e vertical (sidebar aberta ou fechada)
+                    modal_cx = overlay.panel.geometry().center().x()
+                    modal_cy = overlay.panel.geometry().center().y()
+                    overlay_cx = overlay.rect().center().x()
+                    overlay_cy = overlay.rect().center().y()
+                    self.assertLessEqual(
+                        abs(modal_cx - overlay_cx),
+                        2,
+                        f"Descentralizado em X ({width}x{height}, sidebar={sidebar_visible}): "
+                        f"modal_cx={modal_cx}, overlay_cx={overlay_cx}",
+                    )
+                    self.assertLessEqual(
+                        abs(modal_cy - overlay_cy),
+                        2,
+                        f"Descentralizado em Y ({width}x{height}, sidebar={sidebar_visible}): "
+                        f"modal_cy={modal_cy}, overlay_cy={overlay_cy}",
+                    )
+                    self.assertGreaterEqual(overlay.panel.width(), 880)
+                    self.assertLessEqual(overlay.panel.width(), 940)
+                    self.assertGreaterEqual(overlay.panel.height(), 540)
+                    self.assertLessEqual(overlay.panel.height(), 580)
+                    overlay.dismiss()
+                    self.app.processEvents()
+
+            # Título serifado reto via helper compartilhado e zero QDialog
+            win.open_settings()
+            self.app.processEvents()
+            overlay = win._settings_overlay
+            title_font = overlay.title_label.font()
+            self.assertIn(title_font.family(), EDITORIAL_SERIF_FAMILIES)
+            self.assertFalse(title_font.italic())
+            self.assertEqual(title_font.weight(), QFont.Weight.Normal)
+            self.assertEqual(overlay.findChildren(QDialog), [])
+            self.assertNotIsInstance(overlay, QDialog)
+
+            # Focus trap interno: Tab e Shift+Tab nunca escapam do modal
+            focusables = overlay._focusable_modal_widgets()
+            self.assertGreaterEqual(len(focusables), 6)
+            visited = []
+            for _ in range(len(focusables) + 2):
+                tab_ev = QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier
+                )
+                current = QApplication.focusWidget() or focusables[0]
+                QApplication.sendEvent(current, tab_ev)
+                self.app.processEvents()
+                focused = QApplication.focusWidget()
+                self.assertIn(focused, focusables)
+                visited.append(focused)
+            self.assertGreaterEqual(len(set(visited)), len(focusables))
+
+            back_ev = QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier
+            )
+            QApplication.sendEvent(QApplication.focusWidget() or focusables[0], back_ev)
+            self.app.processEvents()
+            self.assertIn(QApplication.focusWidget(), focusables)
+
+            overlay.dismiss()
+        finally:
+            i18n.set_language(prev_lang)
+            win.close()
+            self.app.processEvents()
+
     def test_sidebar_settings_button_emits_signal(self) -> None:
         sidebar = Sidebar()
         opened: list[bool] = []
@@ -441,6 +553,8 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
         overlay.apply_theme(blue_palette)
         self.assertEqual(themes, [theme.BLUE])
         self.assertTrue(overlay.theme_buttons[theme.BLUE].check_badge.isVisible())
+        self.assertFalse(overlay.theme_buttons[theme.LIGHT].check_badge.isVisible())
+        self.assertFalse(overlay.theme_buttons[theme.DARK].check_badge.isVisible())
 
         overlay.cleanup()
         host.close()

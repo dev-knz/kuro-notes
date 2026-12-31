@@ -6,8 +6,18 @@ para evitar problemas de foco/empilhamento de popups em compositores Wayland (ex
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QKeyEvent, QKeySequence, QMouseEvent, QPainter, QPen, QShortcut
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QKeyEvent,
+    QKeySequence,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -27,17 +37,22 @@ from PySide6.QtWidgets import (
 from . import i18n, icons, theme
 from .drawing.canvas import (
     DEFAULT_PEN_CURSOR,
-    ERASER_DOT_COLOR,
     PEN_CURSOR_CROSS,
     PEN_CURSOR_DOT,
     PEN_CURSOR_RING,
     PEN_CURSOR_STYLES,
 )
 from .drawing_model import PAPER_CREAM_GOODNOTES, PAPER_LIGHT_DEFAULT, normalize_background_color
+from .stats_widgets import create_editorial_straight_serif_font
 from .theme import Palette
 
 SETTINGS_TAB_GENERAL = "general"
 SETTINGS_TAB_SHORTCUTS = "shortcuts"
+
+SETTINGS_MODAL_TARGET_WIDTH = 900
+SETTINGS_MODAL_TARGET_HEIGHT = 560
+SETTINGS_MODAL_RAIL_WIDTH = 200
+SETTINGS_MODAL_MARGIN = 24
 
 THEME_OPTIONS: tuple[tuple[str, str], ...] = (
     (theme.LIGHT, "settings.theme.light"),
@@ -80,13 +95,79 @@ def _repolish(widget: QWidget) -> None:
     widget.update()
 
 
+def _make_hairline(parent: QWidget, *, vertical: bool = False) -> QFrame:
+    line = QFrame(parent)
+    if vertical:
+        line.setObjectName("SettingsVerticalDivider")
+        line.setFixedWidth(1)
+    else:
+        line.setObjectName("SettingsSectionDivider")
+        line.setFixedHeight(1)
+    return line
+
+
+class _EditorialToggleSwitch(QCheckBox):
+    """Toggle switch fino em pílula com indicador circular e azul-ardósia quando ativo."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("SettingsToggleCheck")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(36, 20)
+        self._palette: Palette = theme.palette(theme.LIGHT)
+
+    def apply_theme(self, p: Palette) -> None:
+        self._palette = p
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(36, 20)
+
+    def hitButton(self, pos) -> bool:
+        return self.rect().contains(pos)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p = self._palette
+        is_blue = p.name == theme.BLUE
+        is_dark = theme.is_dark_theme(p)
+        checked = self.isChecked()
+
+        rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
+        radius = rect.height() / 2.0
+
+        if checked:
+            track_color = QColor("#7DB8F2" if is_blue else ("#7B98BA" if is_dark else "#4B637A"))
+            knob_color = QColor("#0F1D30" if is_blue else "#FFFFFF")
+            border_color = track_color
+        else:
+            track_color = QColor("#2A4262" if is_blue else ("#323744" if is_dark else "#DCD7CC"))
+            knob_color = QColor("#DCE6F5" if is_blue else ("#D7DCE6" if is_dark else "#FCFBF8"))
+            border_color = QColor(
+                "#3B587F" if is_blue else ("#3E4556" if is_dark else "#CFC9BC")
+            )
+
+        painter.setPen(QPen(border_color, 1.0))
+        painter.setBrush(QBrush(track_color))
+        painter.drawRoundedRect(rect, radius, radius)
+
+        knob_d = rect.height() - 5.0
+        knob_y = rect.top() + 2.5
+        knob_x = (rect.right() - knob_d - 2.5) if checked else (rect.left() + 2.5)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(knob_color))
+        painter.drawEllipse(QRectF(knob_x, knob_y, knob_d, knob_d))
+        painter.end()
+
+
 class _ThemeSwatchPreview(QWidget):
-    """Miniatura vetorial de amostra visual para o card de tema (papel creme ou ardósia)."""
+    """Miniatura vetorial de amostra visual para o card de tema (Light, Dark ou Blue)."""
 
     def __init__(self, theme_key: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme_key = theme_key
-        self.setFixedHeight(52)
+        self.setFixedHeight(62)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
     def paintEvent(self, _event) -> None:
@@ -95,12 +176,12 @@ class _ThemeSwatchPreview(QWidget):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
 
         if self._theme_key == theme.BLUE:
-            bg = QColor("#1E2B38")
-            sidebar = QColor("#2C3E50")
-            border = QColor("#394F65")
-            line_strong = QColor("#E6EEF5")
-            line_muted = QColor("#6BA3D6")
-            paper_card = QColor("#243444")
+            bg = QColor("#1E304A")
+            sidebar = QColor("#2B466C")
+            border = QColor("#39577F")
+            line_strong = QColor("#EAF1FA")
+            line_muted = QColor("#74B0EA")
+            paper_card = QColor("#243B5C")
         elif self._theme_key == theme.DARK:
             bg = QColor("#1E2128")
             sidebar = QColor("#181A1F")
@@ -109,64 +190,60 @@ class _ThemeSwatchPreview(QWidget):
             line_muted = QColor("#6C7E96")
             paper_card = QColor("#262A33")
         else:
-            bg = QColor("#FAF6EE")
-            sidebar = QColor("#F1EFE9")
-            border = QColor("#DCD9D0")
+            bg = QColor("#FAF7F1")
+            sidebar = QColor("#F1EEE6")
+            border = QColor("#E2DDD3")
             line_strong = QColor("#37352F")
-            line_muted = QColor("#B6B2A8")
+            line_muted = QColor("#B9B4A9")
             paper_card = QColor("#FFFFFF")
 
-        # Fundo principal da miniatura
         painter.setPen(QPen(border, 1.0))
         painter.setBrush(QBrush(bg))
         painter.drawRoundedRect(rect, 7.0, 7.0)
 
-        # Mini barra lateral esquerda
-        sidebar_w = rect.width() * 0.28
+        sidebar_w = rect.width() * 0.27
         sb_rect = QRectF(rect.left() + 1.0, rect.top() + 1.0, sidebar_w, rect.height() - 2.0)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(sidebar))
         painter.drawRoundedRect(sb_rect, 6.0, 6.0)
-        painter.setPen(QPen(border, 1.0))
+        painter.setPen(QPen(border, 0.9))
         painter.drawLine(
             QPointF(rect.left() + sidebar_w, rect.top() + 1.0),
             QPointF(rect.left() + sidebar_w, rect.bottom() - 1.0),
         )
 
-        # Itens simulados na barra lateral
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(line_muted))
-        for idx, frac in enumerate((0.55, 0.72, 0.45)):
-            y = rect.top() + 11.0 + idx * 10.0
+        for idx, frac in enumerate((0.52, 0.70, 0.44)):
+            y = rect.top() + 14.0 + idx * 11.0
             painter.drawRoundedRect(
-                QRectF(rect.left() + 7.0, y, (sidebar_w - 14.0) * frac, 3.2),
+                QRectF(rect.left() + 8.0, y, (sidebar_w - 16.0) * frac, 3.2),
                 1.6,
                 1.6,
             )
 
-        # Área de folha/documento à direita
-        content_left = rect.left() + sidebar_w + 9.0
-        content_w = max(20.0, rect.right() - content_left - 9.0)
-        page_rect = QRectF(content_left, rect.top() + 7.0, content_w, rect.height() - 14.0)
+        content_left = rect.left() + sidebar_w + 10.0
+        content_w = max(24.0, rect.right() - content_left - 10.0)
+        page_rect = QRectF(content_left, rect.top() + 8.0, content_w, rect.height() - 16.0)
         painter.setBrush(QBrush(paper_card))
         painter.setPen(QPen(border, 0.8))
-        painter.drawRoundedRect(page_rect, 4.0, 4.0)
+        painter.drawRoundedRect(page_rect, 5.0, 5.0)
 
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(line_strong))
         painter.drawRoundedRect(
-            QRectF(page_rect.left() + 7.0, page_rect.top() + 7.0, content_w * 0.48, 3.8),
+            QRectF(page_rect.left() + 8.0, page_rect.top() + 9.0, content_w * 0.46, 3.8),
             1.9,
             1.9,
         )
         painter.setBrush(QBrush(line_muted))
         painter.drawRoundedRect(
-            QRectF(page_rect.left() + 7.0, page_rect.top() + 16.0, content_w * 0.72, 2.8),
+            QRectF(page_rect.left() + 8.0, page_rect.top() + 19.0, content_w * 0.72, 2.8),
             1.4,
             1.4,
         )
         painter.drawRoundedRect(
-            QRectF(page_rect.left() + 7.0, page_rect.top() + 23.0, content_w * 0.56, 2.8),
+            QRectF(page_rect.left() + 8.0, page_rect.top() + 27.0, content_w * 0.56, 2.8),
             1.4,
             1.4,
         )
@@ -174,7 +251,7 @@ class _ThemeSwatchPreview(QWidget):
 
 
 class _ThemeOptionCard(QPushButton):
-    """Card visual selecionável de tema com amostra, ícone sol/lua e badge de seleção."""
+    """Card visual selecionável de tema com amostra limpa e selo circular de check."""
 
     def __init__(self, theme_key: str, label: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -183,7 +260,7 @@ class _ThemeOptionCard(QPushButton):
         self.setObjectName("SettingsThemeCard")
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(96)
+        self.setFixedHeight(102)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         layout = QVBoxLayout(self)
@@ -197,11 +274,6 @@ class _ThemeOptionCard(QPushButton):
         footer.setContentsMargins(2, 0, 2, 0)
         footer.setSpacing(6)
 
-        self.icon_label = QLabel(self)
-        self.icon_label.setFixedSize(14, 14)
-        self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.icon_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-
         self.name_label = QLabel(label, self)
         self.name_label.setObjectName("SettingsThemeCardTitle")
         self.name_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -213,7 +285,6 @@ class _ThemeOptionCard(QPushButton):
         self.check_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.check_badge.hide()
 
-        footer.addWidget(self.icon_label)
         footer.addWidget(self.name_label)
         footer.addStretch(1)
         footer.addWidget(self.check_badge)
@@ -238,25 +309,30 @@ class _ThemeOptionCard(QPushButton):
 
     def _refresh_icons(self) -> None:
         p = self._palette
-        icon_name = "moon" if theme.is_dark_theme(self.theme_key) else "sun"
-        icon_color = p.text_strong if self.isChecked() else p.muted
-        self.icon_label.setPixmap(icons.icon(icon_name, icon_color, size=13).pixmap(QSize(13, 13)))
-        check_color = "#FFFFFF" if p.name == theme.LIGHT else p.text_strong
-        self.check_badge.setPixmap(icons.icon("check", check_color, size=10, stroke=2.4).pixmap(QSize(10, 10)))
+        is_blue = p.name == theme.BLUE
+        check_color = "#0F1D30" if is_blue else ("#11151C" if theme.is_dark_theme(p) else "#FFFFFF")
+        self.check_badge.setPixmap(
+            icons.icon("check", check_color, size=10, stroke=2.4).pixmap(QSize(10, 10))
+        )
 
 
 class CursorPreviewWidget(QFrame):
-    """Pré-visualização ao vivo do formato do cursor (Ponto / Cruz / Círculo) sobre papel creme."""
+    """Faixa discreta de pré-visualização do cursor (Dot / Crosshair / Circle) com traço em azul-ardósia."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("SettingsCursorPreview")
-        self.setFixedHeight(58)
+        self.setFixedHeight(48)
         self._cursor_style: str = DEFAULT_PEN_CURSOR
+        self._palette: Palette = theme.palette(theme.LIGHT)
 
     @property
     def cursor_style(self) -> str:
         return self._cursor_style
+
+    def apply_theme(self, p: Palette) -> None:
+        self._palette = p
+        self.update()
 
     def set_cursor_style(self, style: str) -> None:
         norm = style if style in PEN_CURSOR_STYLES else DEFAULT_PEN_CURSOR
@@ -271,7 +347,11 @@ class CursorPreviewWidget(QFrame):
             PEN_CURSOR_RING: "settings.cursor.ring",
         }
         cursor_key = key_map.get(self._cursor_style, "settings.cursor.cross")
-        return i18n.tr("settings.cursor.preview", language=language, label=i18n.tr(cursor_key, language=language))
+        return i18n.tr(
+            "settings.cursor.preview",
+            language=language,
+            label=i18n.tr(cursor_key, language=language),
+        )
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -279,56 +359,72 @@ class CursorPreviewWidget(QFrame):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
 
-        # Fundo creme do papel com linhas sutis de caderno
+        p = self._palette
+        is_blue = p.name == theme.BLUE
+        is_dark = theme.is_dark_theme(p)
+
+        bg_color = QColor("#1B2D47" if is_blue else ("#1A1E26" if is_dark else "#F6F3EC"))
+        stroke_color = QColor("#7DB8F2" if is_blue else ("#7B98BA" if is_dark else "#556C82"))
+        cursor_ink = QColor("#EAF1FA" if is_blue else ("#E6E9EF" if is_dark else "#4B637A"))
+        cursor_halo = QColor("#1B2D47" if is_blue else ("#1A1E26" if is_dark else "#FFFFFF"))
+        label_color = QColor("#8CA7C9" if is_blue else ("#8B95A5" if is_dark else "#8E8A82"))
+
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(QColor(PAPER_CREAM_GOODNOTES)))
-        painter.drawRoundedRect(rect, 7.0, 7.0)
+        painter.setBrush(QBrush(bg_color))
+        painter.drawRoundedRect(rect, 9.0, 9.0)
 
-        grid_pen = QPen(QColor("#E7E2D6"), 0.8)
-        painter.setPen(grid_pen)
-        step = 14.0
-        y = rect.top() + step
-        while y < rect.bottom() - 2.0:
-            painter.drawLine(QPointF(rect.left() + 8.0, y), QPointF(rect.right() - 8.0, y))
-            y += step
+        # Curva suave em azul-ardósia levando até a ponta do cursor
+        cy = rect.center().y() + 1.0
+        start_x = rect.left() + 26.0
+        end_x = max(start_x + 80.0, rect.right() - 125.0)
+        span = end_x - start_x
 
-        # Traço ilustrativo suave levando até o cursor
-        cx = rect.center().x()
-        cy = rect.center().y()
-        stroke_pen = QPen(QColor("#2563EB"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        path = QPainterPath(QPointF(start_x, cy + 5.0))
+        path.cubicTo(
+            QPointF(start_x + span * 0.34, cy - 11.0),
+            QPointF(start_x + span * 0.68, cy + 12.0),
+            QPointF(end_x, cy - 1.0),
+        )
+        stroke_pen = QPen(stroke_color, 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         painter.setPen(stroke_pen)
-        painter.drawLine(QPointF(cx - 56.0, cy + 7.0), QPointF(cx - 24.0, cy - 3.0))
-        painter.drawLine(QPointF(cx - 24.0, cy - 3.0), QPointF(cx - 4.0, cy + 1.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
 
-        # Desenha o formato real do cursor no centro
-        center = QPointF(cx + 2.0, cy)
+        # Formato real do cursor na extremidade do traço
+        center = QPointF(end_x, cy - 1.0)
         if self._cursor_style == PEN_CURSOR_DOT:
-            painter.setBrush(QBrush(QColor(ERASER_DOT_COLOR)))
-            painter.setPen(QPen(QColor(255, 255, 255, 230), 1.4))
-            painter.drawEllipse(center, 3.0, 3.0)
+            painter.setBrush(QBrush(cursor_ink))
+            painter.setPen(QPen(cursor_halo, 1.4))
+            painter.drawEllipse(center, 3.3, 3.3)
         elif self._cursor_style == PEN_CURSOR_RING:
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(255, 255, 255, 230), 1.5))
-            painter.drawEllipse(center, 9.2, 9.2)
-            painter.setPen(QPen(QColor(20, 20, 20, 230), 1.3))
+            painter.setPen(QPen(cursor_halo, 2.0))
             painter.drawEllipse(center, 8.2, 8.2)
+            painter.setPen(QPen(cursor_ink, 1.3))
+            painter.drawEllipse(center, 7.6, 7.6)
         else:
-            # Cruz de precisão
-            arm = 7.0
-            painter.setPen(QPen(QColor(255, 255, 255, 220), 2.6))
-            painter.drawLine(QPointF(center.x() - arm, center.y()), QPointF(center.x() + arm, center.y()))
-            painter.drawLine(QPointF(center.x(), center.y() - arm), QPointF(center.x(), center.y() + arm))
-            painter.setPen(QPen(QColor("#1F2328"), 1.2))
-            painter.drawLine(QPointF(center.x() - arm, center.y()), QPointF(center.x() + arm, center.y()))
-            painter.drawLine(QPointF(center.x(), center.y() - arm), QPointF(center.x(), center.y() + arm))
+            arm = 6.5
+            painter.setPen(QPen(cursor_halo, 2.4))
+            painter.drawLine(
+                QPointF(center.x() - arm, center.y()), QPointF(center.x() + arm, center.y())
+            )
+            painter.drawLine(
+                QPointF(center.x(), center.y() - arm), QPointF(center.x(), center.y() + arm)
+            )
+            painter.setPen(QPen(cursor_ink, 1.25))
+            painter.drawLine(
+                QPointF(center.x() - arm, center.y()), QPointF(center.x() + arm, center.y())
+            )
+            painter.drawLine(
+                QPointF(center.x(), center.y() - arm), QPointF(center.x(), center.y() + arm)
+            )
 
-        # Rótulo discreto no canto direito da amostra
-        painter.setPen(QColor("#85837C"))
+        painter.setPen(label_color)
         font = painter.font()
         font.setPointSizeF(8.5)
         painter.setFont(font)
         painter.drawText(
-            rect.adjusted(10.0, 4.0, -10.0, -4.0),
+            rect.adjusted(12.0, 4.0, -12.0, -5.0),
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
             self.preview_text(),
         )
@@ -336,7 +432,7 @@ class CursorPreviewWidget(QFrame):
 
 
 class SettingsOverlay(QWidget):
-    """Card modal de Configurações embutido na janela principal."""
+    """Modal editorial de Configurações em duas colunas embutido na janela principal."""
 
     themeSelected = Signal(str)
     languageSelected = Signal(str)
@@ -364,7 +460,7 @@ class SettingsOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
         self._host: QWidget | None = parent
-        self._palette: Palette | None = None
+        self._palette: Palette = theme.palette(theme_name)
         self._previous_focus: QWidget | None = None
         self._active_tab: str = SETTINGS_TAB_GENERAL
         self._language: str = (
@@ -398,94 +494,87 @@ class SettingsOverlay(QWidget):
         minimap_visible: bool,
         pomodoro_sound_enabled: bool,
     ) -> None:
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 24, 24, 24)
-        outer.addStretch(1)
-
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addStretch(1)
-
         self.panel = QFrame(self)
         self.panel.setObjectName("SettingsCard")
-        self.panel.setFixedWidth(480)
+        self.panel.installEventFilter(self)
 
-        card_layout = QVBoxLayout(self.panel)
-        card_layout.setContentsMargins(0, 0, 0, 0)
-        card_layout.setSpacing(0)
+        panel_layout = QHBoxLayout(self.panel)
+        panel_layout.setContentsMargins(0, 0, 0, 0)
+        panel_layout.setSpacing(0)
 
-        # Cabeçalho limpo com título, subtítulo e botão fechar circular
-        header_wrap = QWidget(self.panel)
-        header_layout = QHBoxLayout(header_wrap)
-        header_layout.setContentsMargins(22, 18, 18, 14)
-        header_layout.setSpacing(10)
+        # ---- Coluna esquerda: trilho editorial (título serifado + abas empilhadas) ----
+        self.rail = QFrame(self.panel)
+        self.rail.setObjectName("SettingsRail")
+        self.rail.setFixedWidth(SETTINGS_MODAL_RAIL_WIDTH)
 
-        title_col = QVBoxLayout()
-        title_col.setContentsMargins(0, 0, 0, 0)
-        title_col.setSpacing(2)
-        self.title_label = QLabel(header_wrap)
+        rail_layout = QVBoxLayout(self.rail)
+        rail_layout.setContentsMargins(20, 22, 16, 20)
+        rail_layout.setSpacing(16)
+
+        self.title_label = QLabel(self.rail)
         self.title_label.setObjectName("SettingsModalTitle")
-        self.subtitle_label = QLabel(header_wrap)
-        self.subtitle_label.setObjectName("SettingsModalSubtitle")
-        title_col.addWidget(self.title_label)
-        title_col.addWidget(self.subtitle_label)
-        header_layout.addLayout(title_col, 1)
+        self.title_label.setFont(create_editorial_straight_serif_font(24))
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        rail_layout.addWidget(self.title_label)
 
-        self.close_btn = QToolButton(header_wrap)
-        self.close_btn.setObjectName("SettingsCloseBtn")
-        self.close_btn.setFixedSize(28, 28)
-        self.close_btn.setIconSize(QSize(14, 14))
-        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.close_btn.clicked.connect(self.dismiss)
-        header_layout.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
-        card_layout.addWidget(header_wrap)
-
-        divider = QFrame(self.panel)
-        divider.setObjectName("SettingsDivider")
-        divider.setFixedHeight(1)
-        card_layout.addWidget(divider)
-
-        # Corpo com navegação segmentada (General | Shortcuts) + páginas
-        body = QWidget(self.panel)
-        body_layout = QVBoxLayout(body)
-        body_layout.setContentsMargins(22, 14, 22, 20)
-        body_layout.setSpacing(16)
-
-        nav_bar = QFrame(body)
-        nav_bar.setObjectName("SettingsNavBar")
-        nav_layout = QHBoxLayout(nav_bar)
-        nav_layout.setContentsMargins(3, 3, 3, 3)
-        nav_layout.setSpacing(3)
+        nav_col = QVBoxLayout()
+        nav_col.setContentsMargins(0, 0, 0, 0)
+        nav_col.setSpacing(4)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self.tab_buttons: dict[str, QPushButton] = {}
         for tab_key in (SETTINGS_TAB_GENERAL, SETTINGS_TAB_SHORTCUTS):
-            btn = QPushButton("", nav_bar)
+            btn = QPushButton("", self.rail)
             btn.setObjectName("SettingsNavBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.clicked.connect(lambda _checked=False, k=tab_key: self.set_tab(k))
             self._nav_group.addButton(btn)
             self.tab_buttons[tab_key] = btn
-            nav_layout.addWidget(btn, 1)
-        body_layout.addWidget(nav_bar)
+            nav_col.addWidget(btn)
+        rail_layout.addLayout(nav_col)
+        rail_layout.addStretch(1)
 
-        self.pages = QStackedWidget(body)
+        panel_layout.addWidget(self.rail)
+
+        # 1 divisor vertical hairline 1px
+        self._rail_divider = _make_hairline(self.panel, vertical=True)
+        panel_layout.addWidget(self._rail_divider)
+
+        # ---- Coluna direita: botão × fixo no topo + área de conteúdo com scroll suave ----
+        right_pane = QWidget(self.panel)
+        right_layout = QVBoxLayout(right_pane)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(0)
+
+        top_bar = QHBoxLayout()
+        top_bar.setContentsMargins(28, 12, 14, 2)
+        top_bar.setSpacing(0)
+        top_bar.addStretch(1)
+
+        self.close_btn = QToolButton(right_pane)
+        self.close_btn.setObjectName("SettingsCloseBtn")
+        self.close_btn.setFixedSize(28, 28)
+        self.close_btn.setIconSize(QSize(14, 14))
+        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.close_btn.clicked.connect(self.dismiss)
+        top_bar.addWidget(self.close_btn)
+        right_layout.addLayout(top_bar)
+
+        self.pages = QStackedWidget(right_pane)
         self.pages.setObjectName("SettingsPages")
         self._general_page = self._build_general_page()
         self._shortcuts_page = self._build_shortcuts_page()
         self.pages.addWidget(self._general_page)
         self.pages.addWidget(self._shortcuts_page)
-        body_layout.addWidget(self.pages)
+        right_layout.addWidget(self.pages, 1)
 
-        card_layout.addWidget(body)
+        panel_layout.addWidget(right_pane, 1)
 
-        row.addWidget(self.panel)
-        row.addStretch(1)
-        outer.addLayout(row)
-        outer.addStretch(1)
-
+        self._update_panel_dimensions()
         self.set_tab(SETTINGS_TAB_GENERAL)
         self.retranslate_ui(language)
         self.sync_state(
@@ -496,64 +585,74 @@ class SettingsOverlay(QWidget):
             minimap_visible=minimap_visible,
             pomodoro_sound_enabled=pomodoro_sound_enabled,
         )
+        self.apply_theme(self._palette)
+        self._install_focus_trap_filters()
 
     def _build_general_page(self) -> QWidget:
-        page = QWidget(self.panel)
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 2, 0, 0)
-        layout.setSpacing(14)
+        scroll = QScrollArea(self.panel)
+        scroll.setObjectName("SettingsContentScroll")
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-        # 1. Seção Aparência (Tema) — 2 cards visuais
-        theme_section = QVBoxLayout()
-        theme_section.setSpacing(8)
-        self._theme_section_lbl = QLabel(page)
+        container = QWidget(scroll)
+        container.setObjectName("SettingsContentContainer")
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(28, 2, 28, 22)
+        layout.setSpacing(0)
+
+        # ---- 1. APPEARANCE ----
+        self._theme_section_lbl = QLabel(container)
         self._theme_section_lbl.setObjectName("SettingsSectionLabel")
-        theme_section.addWidget(self._theme_section_lbl)
+        layout.addWidget(self._theme_section_lbl)
+        layout.addSpacing(10)
 
         theme_row = QHBoxLayout()
-        theme_row.setSpacing(10)
+        theme_row.setContentsMargins(0, 0, 0, 0)
+        theme_row.setSpacing(12)
         self._theme_group = QButtonGroup(self)
         self._theme_group.setExclusive(True)
         self.theme_buttons: dict[str, QPushButton] = {}
         for key, label_key in THEME_OPTIONS:
-            card = _ThemeOptionCard(key, i18n.tr(label_key), page)
+            card = _ThemeOptionCard(key, i18n.tr(label_key), container)
             card.clicked.connect(lambda _checked=False, k=key: self.themeSelected.emit(k))
             self._theme_group.addButton(card)
             self.theme_buttons[key] = card
             theme_row.addWidget(card, 1)
-        theme_section.addLayout(theme_row)
-        layout.addLayout(theme_section)
+        layout.addLayout(theme_row)
 
-        # 2. Seção Idioma — segmented control (English | Português)
-        lang_section = QVBoxLayout()
-        lang_section.setSpacing(8)
-        self._language_section_lbl = QLabel(page)
+        layout.addSpacing(16)
+        layout.addWidget(_make_hairline(container))
+        layout.addSpacing(14)
+
+        # ---- 2. LANGUAGE ----
+        self._language_section_lbl = QLabel(container)
         self._language_section_lbl.setObjectName("SettingsSectionLabel")
-        lang_section.addWidget(self._language_section_lbl)
+        layout.addWidget(self._language_section_lbl)
+        layout.addSpacing(8)
 
         lang_row = QHBoxLayout()
         lang_row.setContentsMargins(0, 0, 0, 0)
-        lang_row.setSpacing(10)
+        lang_row.setSpacing(16)
         lang_text_col = QVBoxLayout()
-        lang_text_col.setSpacing(1)
-        self._language_title_lbl = QLabel(page)
+        lang_text_col.setContentsMargins(0, 0, 0, 0)
+        lang_text_col.setSpacing(2)
+        self._language_title_lbl = QLabel(container)
         self._language_title_lbl.setObjectName("SettingsRowTitle")
-        self._language_desc_lbl = QLabel(page)
+        self._language_desc_lbl = QLabel(container)
         self._language_desc_lbl.setObjectName("SettingsHintLabel")
         self._language_desc_lbl.setWordWrap(True)
         lang_text_col.addWidget(self._language_title_lbl)
         lang_text_col.addWidget(self._language_desc_lbl)
         lang_row.addLayout(lang_text_col, 1)
 
-        self.language_seg_bar = QFrame(page)
+        self.language_seg_bar = QFrame(container)
         self.language_seg_bar.setObjectName("SettingsSegmentBar")
-        self.language_seg_bar.setMinimumWidth(186)
-        self.language_seg_bar.setSizePolicy(
-            QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed
-        )
+        self.language_seg_bar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         lang_seg_layout = QHBoxLayout(self.language_seg_bar)
         lang_seg_layout.setContentsMargins(3, 3, 3, 3)
-        lang_seg_layout.setSpacing(3)
+        lang_seg_layout.setSpacing(2)
         self._language_group = QButtonGroup(self)
         self._language_group.setExclusive(True)
         self.language_buttons: dict[str, QPushButton] = {}
@@ -562,85 +661,108 @@ class SettingsOverlay(QWidget):
             btn.setObjectName("SettingsSegmentBtn")
             btn.setCheckable(True)
             btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-            btn.adjustSize()
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _checked=False, code=lang_code: self._on_language_clicked(code))
+            btn.clicked.connect(
+                lambda _checked=False, code=lang_code: self._on_language_clicked(code)
+            )
             self._language_group.addButton(btn)
             self.language_buttons[lang_code] = btn
             lang_seg_layout.addWidget(btn)
         lang_row.addWidget(self.language_seg_bar, 0, Qt.AlignmentFlag.AlignVCenter)
-        lang_section.addLayout(lang_row)
-        layout.addLayout(lang_section)
+        layout.addLayout(lang_row)
 
-        # 3. Seção Cursor da Caneta e Borracha — segmented control + prévia ao vivo
-        cursor_section = QVBoxLayout()
-        cursor_section.setSpacing(8)
-        self._cursor_section_lbl = QLabel(page)
+        layout.addSpacing(14)
+        layout.addWidget(_make_hairline(container))
+        layout.addSpacing(14)
+
+        # ---- 3. PEN & ERASER CURSOR ----
+        self._cursor_section_lbl = QLabel(container)
         self._cursor_section_lbl.setObjectName("SettingsSectionLabel")
-        cursor_section.addWidget(self._cursor_section_lbl)
+        layout.addWidget(self._cursor_section_lbl)
+        layout.addSpacing(8)
 
-        seg_bar = QFrame(page)
-        seg_bar.setObjectName("SettingsSegmentBar")
-        seg_layout = QHBoxLayout(seg_bar)
+        cursor_row = QHBoxLayout()
+        cursor_row.setContentsMargins(0, 0, 0, 0)
+        cursor_row.setSpacing(16)
+        cursor_text_col = QVBoxLayout()
+        cursor_text_col.setContentsMargins(0, 0, 0, 0)
+        cursor_text_col.setSpacing(2)
+        self._cursor_title_lbl = QLabel(container)
+        self._cursor_title_lbl.setObjectName("SettingsRowTitle")
+        self._cursor_hint_lbl = QLabel(container)
+        self._cursor_hint_lbl.setObjectName("SettingsHintLabel")
+        self._cursor_hint_lbl.setWordWrap(True)
+        cursor_text_col.addWidget(self._cursor_title_lbl)
+        cursor_text_col.addWidget(self._cursor_hint_lbl)
+        cursor_row.addLayout(cursor_text_col, 1)
+
+        self.cursor_seg_bar = QFrame(container)
+        self.cursor_seg_bar.setObjectName("SettingsSegmentBar")
+        self.cursor_seg_bar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        seg_layout = QHBoxLayout(self.cursor_seg_bar)
         seg_layout.setContentsMargins(3, 3, 3, 3)
-        seg_layout.setSpacing(3)
+        seg_layout.setSpacing(2)
 
         self._cursor_group = QButtonGroup(self)
         self._cursor_group.setExclusive(True)
         self.cursor_buttons: dict[str, QPushButton] = {}
         for key, label_key in PEN_CURSOR_OPTIONS:
-            btn = QPushButton(i18n.tr(label_key), seg_bar)
+            btn = QPushButton(i18n.tr(label_key), self.cursor_seg_bar)
             btn.setObjectName("SettingsSegmentBtn")
             btn.setCheckable(True)
+            btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda _checked=False, k=key: self._on_cursor_clicked(k))
             self._cursor_group.addButton(btn)
             self.cursor_buttons[key] = btn
-            seg_layout.addWidget(btn, 1)
-        cursor_section.addWidget(seg_bar)
+            seg_layout.addWidget(btn)
+        cursor_row.addWidget(self.cursor_seg_bar, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(cursor_row)
 
-        self.cursor_preview = CursorPreviewWidget(page)
-        cursor_section.addWidget(self.cursor_preview)
+        layout.addSpacing(9)
+        self.cursor_preview = CursorPreviewWidget(container)
+        layout.addWidget(self.cursor_preview)
 
-        self._cursor_hint_lbl = QLabel(page)
-        self._cursor_hint_lbl.setObjectName("SettingsHintLabel")
-        self._cursor_hint_lbl.setWordWrap(True)
-        cursor_section.addWidget(self._cursor_hint_lbl)
-        layout.addLayout(cursor_section)
+        layout.addSpacing(14)
+        layout.addWidget(_make_hairline(container))
+        layout.addSpacing(14)
 
-        # 4. Seção Caderno e Escrita — preferências reais persistidas
-        notebook_section = QVBoxLayout()
-        notebook_section.setSpacing(10)
-        self._notebook_section_lbl = QLabel(page)
+        # ---- 4. NOTEBOOK & WRITING ----
+        self._notebook_section_lbl = QLabel(container)
         self._notebook_section_lbl.setObjectName("SettingsSectionLabel")
-        notebook_section.addWidget(self._notebook_section_lbl)
+        layout.addWidget(self._notebook_section_lbl)
+        layout.addSpacing(10)
 
-        # Cor padrão do papel (Cream / Pure white)
+        # 4a. Default paper color
         paper_row = QHBoxLayout()
         paper_row.setContentsMargins(0, 0, 0, 0)
-        paper_row.setSpacing(10)
+        paper_row.setSpacing(16)
         paper_text_col = QVBoxLayout()
-        paper_text_col.setSpacing(1)
-        self._paper_title_lbl = QLabel(page)
+        paper_text_col.setContentsMargins(0, 0, 0, 0)
+        paper_text_col.setSpacing(2)
+        self._paper_title_lbl = QLabel(container)
         self._paper_title_lbl.setObjectName("SettingsRowTitle")
-        self._paper_desc_lbl = QLabel(page)
+        self._paper_desc_lbl = QLabel(container)
         self._paper_desc_lbl.setObjectName("SettingsHintLabel")
+        self._paper_desc_lbl.setWordWrap(True)
         paper_text_col.addWidget(self._paper_title_lbl)
         paper_text_col.addWidget(self._paper_desc_lbl)
         paper_row.addLayout(paper_text_col, 1)
 
-        paper_seg = QFrame(page)
-        paper_seg.setObjectName("SettingsSegmentBar")
-        paper_seg_layout = QHBoxLayout(paper_seg)
+        self.paper_seg_bar = QFrame(container)
+        self.paper_seg_bar.setObjectName("SettingsSegmentBar")
+        self.paper_seg_bar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        paper_seg_layout = QHBoxLayout(self.paper_seg_bar)
         paper_seg_layout.setContentsMargins(3, 3, 3, 3)
-        paper_seg_layout.setSpacing(3)
+        paper_seg_layout.setSpacing(2)
         self._paper_group = QButtonGroup(self)
         self._paper_group.setExclusive(True)
         self.paper_buttons: dict[str, QPushButton] = {}
         for hex_color, label_key in PAPER_COLOR_OPTIONS:
-            btn = QPushButton(i18n.tr(label_key), paper_seg)
+            btn = QPushButton(i18n.tr(label_key), self.paper_seg_bar)
             btn.setObjectName("SettingsSegmentBtn")
             btn.setCheckable(True)
+            btn.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(
                 lambda _checked=False, c=hex_color: self.defaultPaperColorSelected.emit(c)
@@ -648,77 +770,75 @@ class SettingsOverlay(QWidget):
             self._paper_group.addButton(btn)
             self.paper_buttons[hex_color] = btn
             paper_seg_layout.addWidget(btn)
-        paper_row.addWidget(paper_seg)
-        notebook_section.addLayout(paper_row)
+        paper_row.addWidget(self.paper_seg_bar, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(paper_row)
+        layout.addSpacing(12)
 
-        # Mostrar minimapa em desenhos infinitos
+        # 4b. Show minimap in drawings
         minimap_row = QHBoxLayout()
-        minimap_row.setContentsMargins(0, 2, 0, 0)
-        minimap_row.setSpacing(10)
+        minimap_row.setContentsMargins(0, 0, 0, 0)
+        minimap_row.setSpacing(16)
         minimap_text_col = QVBoxLayout()
-        minimap_text_col.setSpacing(1)
-        self._minimap_title_lbl = QLabel(page)
+        minimap_text_col.setContentsMargins(0, 0, 0, 0)
+        minimap_text_col.setSpacing(2)
+        self._minimap_title_lbl = QLabel(container)
         self._minimap_title_lbl.setObjectName("SettingsRowTitle")
-        self._minimap_desc_lbl = QLabel(page)
+        self._minimap_desc_lbl = QLabel(container)
         self._minimap_desc_lbl.setObjectName("SettingsHintLabel")
+        self._minimap_desc_lbl.setWordWrap(True)
         minimap_text_col.addWidget(self._minimap_title_lbl)
         minimap_text_col.addWidget(self._minimap_desc_lbl)
         minimap_row.addLayout(minimap_text_col, 1)
 
-        self.minimap_toggle = QCheckBox(page)
-        self.minimap_toggle.setObjectName("SettingsToggleCheck")
-        self.minimap_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.minimap_toggle = _EditorialToggleSwitch(container)
         self.minimap_toggle.toggled.connect(self.minimapVisibilityToggled.emit)
         minimap_row.addWidget(self.minimap_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
-        notebook_section.addLayout(minimap_row)
+        layout.addLayout(minimap_row)
+        layout.addSpacing(12)
 
-        # Som ao finalizar Pomodoro + botão discreto "Test sound"
+        # 4c. Pomodoro completion sound + ghost "Test sound" button
         pomo_sound_row = QHBoxLayout()
-        pomo_sound_row.setContentsMargins(0, 2, 0, 0)
-        pomo_sound_row.setSpacing(8)
+        pomo_sound_row.setContentsMargins(0, 0, 0, 0)
+        pomo_sound_row.setSpacing(10)
         pomo_text_col = QVBoxLayout()
-        pomo_text_col.setSpacing(1)
-        self._pomo_title_lbl = QLabel(page)
+        pomo_text_col.setContentsMargins(0, 0, 0, 0)
+        pomo_text_col.setSpacing(2)
+        self._pomo_title_lbl = QLabel(container)
         self._pomo_title_lbl.setObjectName("SettingsRowTitle")
-        self._pomo_desc_lbl = QLabel(page)
+        self._pomo_desc_lbl = QLabel(container)
         self._pomo_desc_lbl.setObjectName("SettingsHintLabel")
+        self._pomo_desc_lbl.setWordWrap(True)
         pomo_text_col.addWidget(self._pomo_title_lbl)
         pomo_text_col.addWidget(self._pomo_desc_lbl)
         pomo_sound_row.addLayout(pomo_text_col, 1)
 
-        self.test_pomodoro_sound_btn = QPushButton("", page)
+        self.test_pomodoro_sound_btn = QPushButton("", container)
         self.test_pomodoro_sound_btn.setObjectName("SettingsInlineBtn")
         self.test_pomodoro_sound_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.test_pomodoro_sound_btn.clicked.connect(self.pomodoroSoundTestRequested.emit)
         pomo_sound_row.addWidget(self.test_pomodoro_sound_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.pomodoro_sound_toggle = QCheckBox(page)
-        self.pomodoro_sound_toggle.setObjectName("SettingsToggleCheck")
-        self.pomodoro_sound_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pomodoro_sound_toggle = _EditorialToggleSwitch(container)
         self.pomodoro_sound_toggle.toggled.connect(self.pomodoroSoundToggled.emit)
         pomo_sound_row.addWidget(self.pomodoro_sound_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
-        notebook_section.addLayout(pomo_sound_row)
+        layout.addLayout(pomo_sound_row)
+        layout.addStretch(1)
 
-        layout.addLayout(notebook_section)
-        return page
+        scroll.setWidget(container)
+        return scroll
 
     def _build_shortcuts_page(self) -> QWidget:
-        page = QWidget(self.panel)
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 2, 0, 0)
-        layout.setSpacing(8)
-
-        scroll = QScrollArea(page)
+        scroll = QScrollArea(self.panel)
         scroll.setObjectName("SettingsShortcutsScroll")
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMaximumHeight(360)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
         container = QWidget(scroll)
         container.setObjectName("SettingsShortcutsContainer")
         rows_layout = QVBoxLayout(container)
-        rows_layout.setContentsMargins(0, 0, 4, 0)
+        rows_layout.setContentsMargins(28, 2, 28, 22)
         rows_layout.setSpacing(6)
 
         self._shortcut_desc_labels: list[tuple[str, QLabel]] = []
@@ -726,7 +846,7 @@ class SettingsOverlay(QWidget):
             row_frame = QFrame(container)
             row_frame.setObjectName("SettingsShortcutRow")
             row_layout = QHBoxLayout(row_frame)
-            row_layout.setContentsMargins(10, 7, 10, 7)
+            row_layout.setContentsMargins(2, 7, 2, 7)
             row_layout.setSpacing(8)
 
             desc_lbl = QLabel(i18n.tr(desc_key), row_frame)
@@ -747,8 +867,43 @@ class SettingsOverlay(QWidget):
 
         rows_layout.addStretch(1)
         scroll.setWidget(container)
-        layout.addWidget(scroll)
-        return page
+        return scroll
+
+    # ------------------------------------------------------------------ #
+    # Dimensionamento e centralização real                               #
+    # ------------------------------------------------------------------ #
+
+    def _update_panel_dimensions(self) -> None:
+        if self._host is not None:
+            host_rect = self._host.rect()
+            if host_rect.width() > 0 and host_rect.height() > 0:
+                if self.geometry() != host_rect:
+                    self.setGeometry(host_rect)
+        avail_w = self.width() if self.width() > 0 else SETTINGS_MODAL_TARGET_WIDTH + 2 * SETTINGS_MODAL_MARGIN
+        avail_h = self.height() if self.height() > 0 else SETTINGS_MODAL_TARGET_HEIGHT + 2 * SETTINGS_MODAL_MARGIN
+        target_w = max(520, min(SETTINGS_MODAL_TARGET_WIDTH, avail_w - 2 * SETTINGS_MODAL_MARGIN))
+        target_h = max(360, min(SETTINGS_MODAL_TARGET_HEIGHT, avail_h - 2 * SETTINGS_MODAL_MARGIN))
+        if self.panel.width() != target_w or self.panel.height() != target_h:
+            self.panel.setFixedSize(target_w, target_h)
+        self._position_panel()
+
+    def _position_panel(self) -> None:
+        """Centraliza o painel horizontal e verticalmente na área total visível do overlay."""
+        if self._host is not None:
+            host_rect = self._host.rect()
+            if host_rect.width() > 0 and host_rect.height() > 0 and self.geometry() != host_rect:
+                self.setGeometry(host_rect)
+        pw = self.panel.width()
+        ph = self.panel.height()
+        x = max(0, (self.width() - pw) // 2)
+        y = max(0, (self.height() - ph) // 2)
+        if self.panel.x() != x or self.panel.y() != y:
+            self.panel.move(x, y)
+
+    def _recenter_if_open(self) -> None:
+        if not self.is_open:
+            return
+        self._update_panel_dimensions()
 
     # ------------------------------------------------------------------ #
     # API pública                                                        #
@@ -790,7 +945,6 @@ class SettingsOverlay(QWidget):
         t = lambda key: i18n.tr(key, lang)  # noqa: E731
 
         self.title_label.setText(t("settings.title"))
-        self.subtitle_label.setText(t("settings.subtitle"))
         self.close_btn.setToolTip(t("settings.close_tooltip"))
         self.tab_buttons[SETTINGS_TAB_GENERAL].setText(t("settings.tab.general"))
         self.tab_buttons[SETTINGS_TAB_SHORTCUTS].setText(t("settings.tab.shortcuts"))
@@ -806,6 +960,7 @@ class SettingsOverlay(QWidget):
         self._language_desc_lbl.setText(t("settings.language.desc"))
 
         self._cursor_section_lbl.setText(t("settings.section.cursor"))
+        self._cursor_title_lbl.setText(t("settings.cursor.title"))
         for key, label_key in PEN_CURSOR_OPTIONS:
             self.cursor_buttons[key].setText(t(label_key))
         self._cursor_hint_lbl.setText(t("settings.cursor.hint"))
@@ -897,11 +1052,12 @@ class SettingsOverlay(QWidget):
             pomodoro_sound_enabled=pomodoro_sound_enabled,
         )
         self._previous_focus = QApplication.focusWidget()
-        if self._host is not None:
-            self.setGeometry(self._host.rect())
+        self._update_panel_dimensions()
         self.show()
         self.raise_()
-        self.setFocus(Qt.FocusReason.PopupFocusReason)
+        self._update_panel_dimensions()
+        self.tab_buttons[self._active_tab].setFocus(Qt.FocusReason.PopupFocusReason)
+        QTimer.singleShot(0, self._recenter_if_open)
 
     def dismiss(self) -> None:
         if not self.isVisible():
@@ -920,14 +1076,23 @@ class SettingsOverlay(QWidget):
     def apply_theme(self, p: Palette) -> None:
         self._palette = p
         self.close_btn.setIcon(icons.icon("close", p.muted, size=14))
+        self.cursor_preview.apply_theme(p)
+        self.minimap_toggle.apply_theme(p)
+        self.pomodoro_sound_toggle.apply_theme(p)
         for btn in self.theme_buttons.values():
             if isinstance(btn, _ThemeOptionCard):
                 btn.apply_theme(p)
         for widget in (
             self,
             self.panel,
+            self.rail,
+            self._rail_divider,
+            self.title_label,
+            self.close_btn,
             self.cursor_preview,
             self.language_seg_bar,
+            self.cursor_seg_bar,
+            self.paper_seg_bar,
             *self.tab_buttons.values(),
             *self.language_buttons.values(),
             *self.cursor_buttons.values(),
@@ -947,6 +1112,90 @@ class SettingsOverlay(QWidget):
         self.hide()
 
     # ------------------------------------------------------------------ #
+    # Focus trap interno                                                 #
+    # ------------------------------------------------------------------ #
+
+    def _install_focus_trap_filters(self) -> None:
+        all_controls: list[QWidget] = [
+            *self.tab_buttons.values(),
+            *self.theme_buttons.values(),
+            *self.language_buttons.values(),
+            *self.cursor_buttons.values(),
+            *self.paper_buttons.values(),
+            self.minimap_toggle,
+            self.test_pomodoro_sound_btn,
+            self.pomodoro_sound_toggle,
+            self.close_btn,
+        ]
+        for w in all_controls:
+            w.installEventFilter(self)
+
+    @staticmethod
+    def _active_group_button(buttons: dict[str, QPushButton]) -> QPushButton | None:
+        for btn in buttons.values():
+            if btn.isChecked() and btn.isEnabled() and not btn.isHidden():
+                return btn
+        for btn in buttons.values():
+            if btn.isEnabled() and not btn.isHidden():
+                return btn
+        return None
+
+    def _focusable_modal_widgets(self) -> list[QWidget]:
+        """Retorna os controles focáveis visíveis do modal em ordem de tabulação."""
+        candidates: list[QWidget] = []
+        nav_btn = self._active_group_button(self.tab_buttons)
+        if nav_btn is not None:
+            candidates.append(nav_btn)
+        if self._active_tab == SETTINGS_TAB_GENERAL:
+            for group_map in (
+                self.theme_buttons,
+                self.language_buttons,
+                self.cursor_buttons,
+                self.paper_buttons,
+            ):
+                active = self._active_group_button(group_map)
+                if active is not None:
+                    candidates.append(active)
+            candidates.extend(
+                [
+                    self.minimap_toggle,
+                    self.test_pomodoro_sound_btn,
+                    self.pomodoro_sound_toggle,
+                ]
+            )
+        candidates.append(self.close_btn)
+        return [
+            w
+            for w in candidates
+            if w.isEnabled()
+            and not w.isHidden()
+            and bool(w.focusPolicy() & Qt.FocusPolicy.TabFocus)
+        ]
+
+    def _cycle_focus(self, forward: bool) -> bool:
+        """Mantém o foco circulando exclusivamente dentro do modal."""
+        widgets = self._focusable_modal_widgets()
+        if not widgets:
+            return False
+        current = QApplication.focusWidget()
+        if current not in widgets:
+            current = next((w for w in widgets if w.hasFocus()), None)
+        if current in widgets:
+            idx = (widgets.index(current) + (1 if forward else -1)) % len(widgets)
+        else:
+            idx = 0 if forward else len(widgets) - 1
+        reason = (
+            Qt.FocusReason.TabFocusReason if forward else Qt.FocusReason.BacktabFocusReason
+        )
+        widgets[idx].setFocus(reason)
+        return True
+
+    def focusNextPrevChild(self, next: bool) -> bool:
+        if self.is_open:
+            return self._cycle_focus(next)
+        return super().focusNextPrevChild(next)
+
+    # ------------------------------------------------------------------ #
     # Eventos: backdrop, redimensionamento e Esc                         #
     # ------------------------------------------------------------------ #
 
@@ -954,6 +1203,10 @@ class SettingsOverlay(QWidget):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(0, 0, 0, 115))
         painter.end()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_panel_dimensions()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -965,17 +1218,46 @@ class SettingsOverlay(QWidget):
         event.accept()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Escape:
+        key = event.key()
+        mods = event.modifiers()
+        if key == Qt.Key.Key_Escape:
             self.dismiss()
             event.accept()
             return
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) and not bool(
+            mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+        ):
+            forward = key == Qt.Key.Key_Tab and not bool(
+                mods & Qt.KeyboardModifier.ShiftModifier
+            )
+            if self._cycle_focus(forward):
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def eventFilter(self, obj, event) -> bool:
         if obj is self._host and event.type() == QEvent.Type.Resize:
-            self.setGeometry(self._host.rect())
+            self._update_panel_dimensions()
             if self.is_open:
                 self.raise_()
+        elif obj is self.panel and event.type() == QEvent.Type.Resize and self.is_open:
+            self._position_panel()
+        elif (
+            self.is_open
+            and event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)
+            and not bool(
+                event.modifiers()
+                & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+            )
+        ):
+            forward = event.key() == Qt.Key.Key_Tab and not bool(
+                event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
+            if self._cycle_focus(forward):
+                event.accept()
+                return True
         return super().eventFilter(obj, event)
 
 
