@@ -224,6 +224,50 @@ class I18nModuleTests(unittest.TestCase):
                     msg=f"PT-BR leak '{marker}' in EN key '{key}': {en_val!r}",
                 )
 
+    def test_today_onboarding_and_profile_i18n_keys_no_pt_leak_or_location_in_en(self) -> None:
+        today_keys = [
+            key
+            for key in i18n.TRANSLATIONS[i18n.LANG_EN]
+            if key.startswith(("today.", "onboarding.", "settings.profile."))
+            or key in ("nav.today", "nav.today_tooltip", "settings.tab.profile", "settings.section.profile_goals")
+        ]
+        self.assertGreaterEqual(len(today_keys), 45)
+        pt_markers = (
+            "bom dia",
+            "boa tarde",
+            "boa noite",
+            "hoje",
+            "sequência",
+            "revisão",
+            "baralho",
+            "tarefa",
+            "rascunho",
+            "caderno",
+            "configurações",
+            "pular",
+            "começar",
+            "perfil",
+            "metas",
+            "concurso",
+        )
+        forbidden_sample_tokens = ("lucas", "ufms", "campo grande", "dourados", "mato grosso")
+        for key in today_keys:
+            en_val = i18n.tr(key, language=i18n.LANG_EN)
+            pt_val = i18n.tr(key, language=i18n.LANG_PT_BR)
+            self.assertNotEqual(en_val, key)
+            self.assertNotEqual(pt_val, key)
+            en_low = en_val.casefold()
+            pt_low = pt_val.casefold()
+            for marker in pt_markers:
+                self.assertNotIn(
+                    marker,
+                    en_low,
+                    msg=f"PT-BR leak '{marker}' in EN key '{key}': {en_val!r}",
+                )
+            for sample in forbidden_sample_tokens:
+                self.assertNotIn(sample, en_low, msg=f"Hardcoded sample '{sample}' in EN '{key}'")
+                self.assertNotIn(sample, pt_low, msg=f"Hardcoded sample '{sample}' in PT '{key}'")
+
     def test_editor_placeholder_i18n_and_retranslate(self) -> None:
         from mdnotes.editor import WEB_DIR, EditorView
 
