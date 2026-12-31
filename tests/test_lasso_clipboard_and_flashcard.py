@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication, QWidget
 
 import mdnotes.window as window_mod
-from mdnotes import storage
+from mdnotes import i18n, storage
 from mdnotes.drawing import STROKES_CLIPBOARD_MIME, TOOL_LASSO, DrawingView
 from mdnotes.drawing_model import Stroke
 from mdnotes.window import TAB_FLASHCARDS, TAB_NOTES, MainWindow
@@ -94,6 +94,8 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
+        self._prev_lang = i18n.get_language()
+        i18n.set_language(i18n.LANG_EN)
         self.root = Path(tempfile.mkdtemp(prefix="tae-lasso-")).resolve()
         self._settings_file = self.root / "test_settings.ini"
         self._views: list[DrawingView] = []
@@ -115,6 +117,7 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self._app.processEvents()
         gc.collect()
+        i18n.set_language(self._prev_lang)
         shutil.rmtree(self.root, ignore_errors=True)
 
     def _make_drawing_view(self, path: Path) -> DrawingView:
@@ -331,7 +334,11 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         self.assertEqual(win.active_tab, TAB_FLASHCARDS)
         self.assertEqual(
             win.flashcards_view.source_link_btn.text(),
-            "Open source: redes/Diagrama_TCP · p. 2",
+            i18n.tr(
+                "flashcards.study.source_open_page",
+                source="redes/Diagrama_TCP",
+                page=2,
+            ),
         )
         win.flashcards_view.source_link_btn.click()
         self._app.processEvents()
