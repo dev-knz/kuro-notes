@@ -212,7 +212,20 @@ def qpalette(p: Palette) -> QPalette:
 def stylesheet(p: Palette) -> str:
     is_dark = is_dark_theme(p)
     is_blue = p.name == BLUE
-    settings_bg = "#1F3452" if is_blue else ("#20242D" if is_dark else "#FBF9F4")
+    settings_bg = "#222630" if is_dark else "#F8F6F1"
+    settings_border = "#2E3340" if is_dark else "#DCD9D0"
+    settings_divider = "#2C313E" if is_dark else "#E6E3DB"
+    settings_seg_bg = "#191C24" if is_dark else "#ECEAE2"
+    settings_seg_active = "#2B303D" if is_dark else "#FFFFFF"
+    calc_eq_bg = "#4C84BE" if is_blue else ("#4A6484" if is_dark else "#2B5B84")
+    calc_eq_hover = "#5A93CE" if is_blue else ("#587599" if is_dark else "#234B6D")
+    calc_eq_fg = "#FFFFFF"
+    settings_card_bg = "#272C37" if is_dark else "#FFFFFF"
+    settings_card_hover = "#2D3340" if is_dark else "#F3F1EB"
+    settings_accent = "#7B98BA" if is_dark else "#2B5B84"
+    accent_tint = "rgba(123, 152, 186, 0.16)" if is_dark else "rgba(43, 91, 132, 0.11)"
+    accent_tint_border = "rgba(123, 152, 186, 0.34)" if is_dark else "rgba(43, 91, 132, 0.28)"
+    settings_modal_bg = "#1F3452" if is_blue else ("#20242D" if is_dark else "#FBF9F4")
     settings_rail_bg = "#1A2C46" if is_blue else ("#1B1E26" if is_dark else "#F4F1EA")
     settings_rail_active = (
         "rgba(190, 216, 248, 0.14)"
@@ -224,48 +237,35 @@ def stylesheet(p: Palette) -> str:
         if is_blue
         else ("rgba(255, 255, 255, 0.045)" if is_dark else "rgba(28, 28, 26, 0.045)")
     )
-    settings_border = (
+    settings_modal_border = (
         "rgba(190, 216, 248, 0.18)"
         if is_blue
         else ("rgba(255, 255, 255, 0.09)" if is_dark else "#DFDAD0")
     )
-    settings_divider = (
+    settings_modal_divider = (
         "rgba(190, 216, 248, 0.14)"
         if is_blue
         else ("rgba(255, 255, 255, 0.07)" if is_dark else "#E9E4DA")
     )
-    settings_seg_bg = (
+    settings_modal_seg_bg = (
         "rgba(190, 216, 248, 0.10)"
         if is_blue
         else ("rgba(255, 255, 255, 0.06)" if is_dark else "#F0EDE6")
     )
-    settings_seg_active = "#2B466C" if is_blue else ("#2B303D" if is_dark else "#FFFFFF")
+    settings_modal_seg_active = "#2B466C" if is_blue else ("#2B303D" if is_dark else "#FFFFFF")
     settings_seg_active_border = (
         "rgba(190, 216, 248, 0.22)"
         if is_blue
         else ("rgba(255, 255, 255, 0.10)" if is_dark else "#E2DDD3")
     )
-    calc_eq_bg = "#4C84BE" if is_blue else ("#4A6484" if is_dark else "#2B5B84")
-    calc_eq_hover = "#5A93CE" if is_blue else ("#587599" if is_dark else "#234B6D")
-    calc_eq_fg = "#FFFFFF"
-    settings_card_bg = "#243B5C" if is_blue else ("#262A34" if is_dark else "#FFFFFF")
-    settings_card_hover = "#2A4468" if is_blue else ("#2C313D" if is_dark else "#F7F5F0")
+    settings_modal_card_bg = "#243B5C" if is_blue else ("#262A34" if is_dark else "#FFFFFF")
+    settings_modal_card_hover = "#2A4468" if is_blue else ("#2C313D" if is_dark else "#F7F5F0")
     settings_card_hover_border = (
         "rgba(190, 216, 248, 0.30)"
         if is_blue
         else ("rgba(255, 255, 255, 0.18)" if is_dark else "#C9C3B8")
     )
-    settings_accent = "#7DB8F2" if is_blue else ("#7B98BA" if is_dark else "#4B637A")
-    accent_tint = (
-        "rgba(125, 184, 242, 0.16)"
-        if is_blue
-        else ("rgba(123, 152, 186, 0.16)" if is_dark else "rgba(75, 99, 122, 0.11)")
-    )
-    accent_tint_border = (
-        "rgba(125, 184, 242, 0.36)"
-        if is_blue
-        else ("rgba(123, 152, 186, 0.34)" if is_dark else "rgba(75, 99, 122, 0.28)")
-    )
+    settings_modal_accent = "#7DB8F2" if is_blue else ("#7B98BA" if is_dark else "#4B637A")
     settings_kbd_bg = (
         "rgba(190, 216, 248, 0.12)"
         if is_blue
@@ -3321,8 +3321,8 @@ QDialog QDateEdit::drop-down {{
     width: 20px;
 }}
 QFrame#SettingsCard {{
-    background: {settings_bg};
-    border: 1px solid {settings_border};
+    background: {settings_modal_bg};
+    border: 1px solid {settings_modal_border};
     border-radius: 16px;
 }}
 QFrame#SettingsRail {{
@@ -3332,12 +3332,12 @@ QFrame#SettingsRail {{
     border-bottom-left-radius: 15px;
 }}
 QFrame#SettingsVerticalDivider {{
-    background: {settings_divider};
+    background: {settings_modal_divider};
     border: none;
 }}
 QFrame#SettingsDivider,
 QFrame#SettingsSectionDivider {{
-    background: {settings_divider};
+    background: {settings_modal_divider};
     border: none;
 }}
 QLabel#SettingsModalTitle {{
@@ -3394,7 +3394,7 @@ QScrollArea#SettingsShortcutsScroll QScrollBar:vertical {{
 }}
 QScrollArea#SettingsContentScroll QScrollBar::handle:vertical,
 QScrollArea#SettingsShortcutsScroll QScrollBar::handle:vertical {{
-    background: {settings_border};
+    background: {settings_modal_border};
     border-radius: 3px;
     min-height: 24px;
 }}
@@ -3429,20 +3429,20 @@ QLabel#SettingsHintLabel {{
     background: transparent;
 }}
 QPushButton#SettingsThemeCard {{
-    background: {settings_card_bg};
-    border: 1px solid {settings_border};
+    background: {settings_modal_card_bg};
+    border: 1px solid {settings_modal_border};
     border-radius: 12px;
     padding: 0px;
     min-width: 0px;
 }}
 QPushButton#SettingsThemeCard:hover {{
-    background: {settings_card_hover};
+    background: {settings_modal_card_hover};
     border: 1px solid {settings_card_hover_border};
 }}
 QPushButton#SettingsThemeCard:checked,
 QPushButton#SettingsThemeCard:checked:hover {{
-    background: {settings_card_bg};
-    border: 1.5px solid {settings_accent};
+    background: {settings_modal_card_bg};
+    border: 1.5px solid {settings_modal_accent};
 }}
 QLabel#SettingsThemeCardTitle {{
     color: {p.text_strong};
@@ -3451,12 +3451,12 @@ QLabel#SettingsThemeCardTitle {{
     background: transparent;
 }}
 QLabel#SettingsThemeCheckBadge {{
-    background: {settings_accent};
+    background: {settings_modal_accent};
     border-radius: 8px;
 }}
 QFrame#SettingsSegmentBar {{
-    background: {settings_seg_bg};
-    border: 1px solid {settings_divider};
+    background: {settings_modal_seg_bg};
+    border: 1px solid {settings_modal_divider};
     border-radius: 9px;
 }}
 QPushButton#SettingsSegmentBtn {{
@@ -3473,14 +3473,14 @@ QPushButton#SettingsSegmentBtn:hover {{
     color: {p.text};
 }}
 QPushButton#SettingsSegmentBtn:checked {{
-    background: {settings_seg_active};
+    background: {settings_modal_seg_active};
     border: 1px solid {settings_seg_active_border};
     color: {p.text_strong};
     font-weight: 600;
 }}
 QFrame#SettingsCursorPreview {{
     background: transparent;
-    border: 1px solid {settings_divider};
+    border: 1px solid {settings_modal_divider};
     border-radius: 10px;
 }}
 QCheckBox#SettingsToggleCheck {{
@@ -3491,17 +3491,17 @@ QCheckBox#SettingsToggleCheck::indicator {{
     width: 34px;
     height: 19px;
     border-radius: 9px;
-    background: {settings_seg_bg};
-    border: 1px solid {settings_border};
+    background: {settings_modal_seg_bg};
+    border: 1px solid {settings_modal_border};
 }}
 QCheckBox#SettingsToggleCheck::indicator:checked {{
-    background: {settings_accent};
-    border-color: {settings_accent};
+    background: {settings_modal_accent};
+    border-color: {settings_modal_accent};
 }}
 QPushButton#SettingsInlineBtn {{
     background: transparent;
     color: {p.text};
-    border: 1px solid {settings_border};
+    border: 1px solid {settings_modal_border};
     border-radius: 7px;
     padding: 4px 12px;
     font-size: 11.5px;

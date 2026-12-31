@@ -71,19 +71,38 @@ PAPER_COLOR_OPTIONS: tuple[tuple[str, str], ...] = (
     (PAPER_LIGHT_DEFAULT, "settings.paper.white"),
 )
 
-SHORTCUT_ITEMS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("settings.shortcut.quick_search", ("Ctrl+P",)),
-    ("settings.shortcut.split_view", ("Ctrl+\\",)),
-    ("settings.shortcut.close_tab", ("Ctrl+W",)),
-    ("settings.shortcut.switch_tabs", ("Ctrl+Tab", "Ctrl+Shift+Tab")),
-    ("settings.shortcut.new_note", ("Ctrl+N",)),
-    ("settings.shortcut.new_drawing", ("Ctrl+Shift+D",)),
-    ("settings.shortcut.undo_redo", ("Ctrl+Z", "Ctrl+Shift+Z")),
-    ("settings.shortcut.find", ("Ctrl+F",)),
-    ("settings.shortcut.quick_card", ("Ctrl+Shift+F",)),
-    ("settings.shortcut.toggle_sidebar", ("Ctrl+Shift+B",)),
-    ("settings.shortcut.toggle_theme", ("Ctrl+Shift+L",)),
-    ("settings.shortcut.open_settings", ("Ctrl+,",)),
+SHORTCUT_GROUPS: tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...] = (
+    (
+        "settings.shortcuts.group.navigation",
+        (
+            ("settings.shortcut.quick_search", ("Ctrl+P",)),
+            ("settings.shortcut.split_view", ("Ctrl+\\",)),
+            ("settings.shortcut.close_tab", ("Ctrl+W",)),
+            ("settings.shortcut.switch_tabs", ("Ctrl+Tab", "Ctrl+Shift+Tab")),
+        ),
+    ),
+    (
+        "settings.shortcuts.group.editing",
+        (
+            ("settings.shortcut.new_note", ("Ctrl+N",)),
+            ("settings.shortcut.new_drawing", ("Ctrl+Shift+D",)),
+            ("settings.shortcut.undo_redo", ("Ctrl+Z", "Ctrl+Shift+Z")),
+            ("settings.shortcut.find", ("Ctrl+F",)),
+            ("settings.shortcut.quick_card", ("Ctrl+Shift+F",)),
+        ),
+    ),
+    (
+        "settings.shortcuts.group.workspace",
+        (
+            ("settings.shortcut.toggle_sidebar", ("Ctrl+Shift+B",)),
+            ("settings.shortcut.toggle_theme", ("Ctrl+Shift+L",)),
+            ("settings.shortcut.open_settings", ("Ctrl+,",)),
+        ),
+    ),
+)
+
+SHORTCUT_ITEMS: tuple[tuple[str, tuple[str, ...]], ...] = tuple(
+    item for _group_key, items in SHORTCUT_GROUPS for item in items
 )
 
 
@@ -839,31 +858,46 @@ class SettingsOverlay(QWidget):
         container.setObjectName("SettingsShortcutsContainer")
         rows_layout = QVBoxLayout(container)
         rows_layout.setContentsMargins(28, 2, 28, 22)
-        rows_layout.setSpacing(6)
+        rows_layout.setSpacing(0)
 
+        self._shortcut_group_labels: list[tuple[str, QLabel]] = []
         self._shortcut_desc_labels: list[tuple[str, QLabel]] = []
-        for desc_key, keys in SHORTCUT_ITEMS:
-            row_frame = QFrame(container)
-            row_frame.setObjectName("SettingsShortcutRow")
-            row_layout = QHBoxLayout(row_frame)
-            row_layout.setContentsMargins(2, 7, 2, 7)
-            row_layout.setSpacing(8)
 
-            desc_lbl = QLabel(i18n.tr(desc_key), row_frame)
-            desc_lbl.setObjectName("SettingsShortcutDesc")
-            self._shortcut_desc_labels.append((desc_key, desc_lbl))
-            row_layout.addWidget(desc_lbl, 1)
+        for group_idx, (group_key, items) in enumerate(SHORTCUT_GROUPS):
+            if group_idx > 0:
+                rows_layout.addSpacing(18)
 
-            for idx, key_combo in enumerate(keys):
-                if idx > 0:
-                    sep = QLabel("/", row_frame)
-                    sep.setObjectName("SettingsHintLabel")
-                    row_layout.addWidget(sep)
-                kbd = QLabel(key_combo, row_frame)
-                kbd.setObjectName("ShortcutKbd")
-                row_layout.addWidget(kbd)
+            group_lbl = QLabel(i18n.tr(group_key), container)
+            group_lbl.setObjectName("SettingsShortcutGroupLabel")
+            self._shortcut_group_labels.append((group_key, group_lbl))
+            rows_layout.addWidget(group_lbl)
+            rows_layout.addSpacing(6)
 
-            rows_layout.addWidget(row_frame)
+            for item_idx, (desc_key, keys) in enumerate(items):
+                if item_idx > 0:
+                    rows_layout.addWidget(_make_hairline(container))
+
+                row_frame = QFrame(container)
+                row_frame.setObjectName("SettingsShortcutRow")
+                row_layout = QHBoxLayout(row_frame)
+                row_layout.setContentsMargins(0, 9, 0, 9)
+                row_layout.setSpacing(8)
+
+                desc_lbl = QLabel(i18n.tr(desc_key), row_frame)
+                desc_lbl.setObjectName("SettingsShortcutDesc")
+                self._shortcut_desc_labels.append((desc_key, desc_lbl))
+                row_layout.addWidget(desc_lbl, 1)
+
+                for idx, key_combo in enumerate(keys):
+                    if idx > 0:
+                        sep = QLabel("/", row_frame)
+                        sep.setObjectName("SettingsHintLabel")
+                        row_layout.addWidget(sep)
+                    kbd = QLabel(key_combo, row_frame)
+                    kbd.setObjectName("ShortcutKbd")
+                    row_layout.addWidget(kbd)
+
+                rows_layout.addWidget(row_frame)
 
         rows_layout.addStretch(1)
         scroll.setWidget(container)
@@ -978,8 +1012,25 @@ class SettingsOverlay(QWidget):
         self._pomo_desc_lbl.setText(t("settings.pomodoro_sound.desc"))
         self.test_pomodoro_sound_btn.setText(t("settings.pomodoro_sound.test"))
 
+        for group_key, lbl in self._shortcut_group_labels:
+            lbl.setText(t(group_key))
+
         for desc_key, lbl in self._shortcut_desc_labels:
             lbl.setText(t(desc_key))
+
+        for w in (
+            *self.language_buttons.values(),
+            *self.cursor_buttons.values(),
+            *self.paper_buttons.values(),
+            self.language_seg_bar,
+            self.cursor_seg_bar,
+            self.paper_seg_bar,
+            self.test_pomodoro_sound_btn,
+        ):
+            w.updateGeometry()
+            w.adjustSize()
+        if self._general_page.layout() is not None:
+            self._general_page.layout().activate()
 
     def sync_state(
         self,

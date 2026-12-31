@@ -559,6 +559,105 @@ class PenCursorPersistenceAndSettingsTests(unittest.TestCase):
         overlay.cleanup()
         host.close()
 
+    def test_settings_shortcuts_tab_editorial_groups_hairlines_and_live_retranslate(self) -> None:
+        from PySide6.QtWidgets import QFrame, QLabel, QWidget
+
+        from mdnotes import i18n
+        from mdnotes.settings_dialog import SHORTCUT_GROUPS, SHORTCUT_ITEMS
+
+        prev_lang = i18n.get_language()
+        host = QWidget()
+        host.resize(1280, 720)
+        host.show()
+        overlay = SettingsDialog(host, theme_name=theme.LIGHT, language=i18n.LANG_EN)
+        try:
+            overlay.open_settings(
+                theme_name=theme.LIGHT,
+                pen_cursor=PEN_CURSOR_DOT,
+                language=i18n.LANG_EN,
+                default_paper_color=PAPER_CREAM_GOODNOTES,
+                minimap_visible=True,
+                pomodoro_sound_enabled=True,
+            )
+            self.app.processEvents()
+
+            # Aba General em inglês
+            self.assertEqual(overlay.test_pomodoro_sound_btn.text(), "Test sound")
+            self.assertEqual(overlay.paper_buttons[PAPER_CREAM_GOODNOTES].text(), "Cream")
+            self.assertEqual(overlay.paper_buttons[PAPER_LIGHT_DEFAULT].text(), "Pure white")
+
+            # Aba Shortcuts: 3 grupos editoriais, divisores hairline e todos os 12 atalhos
+            overlay.tab_buttons[SETTINGS_TAB_SHORTCUTS].click()
+            self.app.processEvents()
+            shortcuts_page = overlay.pages.currentWidget()
+
+            group_labels = shortcuts_page.findChildren(QLabel, "SettingsShortcutGroupLabel")
+            self.assertEqual(len(group_labels), len(SHORTCUT_GROUPS))
+            self.assertEqual(
+                [lbl.text() for lbl in group_labels],
+                ["NAVIGATION & TABS", "CREATION & EDITING", "WORKSPACE & INTERFACE"],
+            )
+
+            desc_labels = shortcuts_page.findChildren(QLabel, "SettingsShortcutDesc")
+            self.assertEqual(len(desc_labels), len(SHORTCUT_ITEMS))
+
+            hairlines = shortcuts_page.findChildren(QFrame, "SettingsSectionDivider")
+            expected_hairlines = sum(len(items) - 1 for _g, items in SHORTCUT_GROUPS)
+            self.assertEqual(len(hairlines), expected_hairlines)
+
+            kbds = shortcuts_page.findChildren(QLabel, "ShortcutKbd")
+            expected_kbds = sum(len(keys) for _d, keys in SHORTCUT_ITEMS)
+            self.assertEqual(len(kbds), expected_kbds)
+
+            # Troca ao vivo para pt_BR via botão segmentado -> atualiza General e Shortcuts sem vazamentos
+            overlay.tab_buttons[SETTINGS_TAB_GENERAL].click()
+            self.app.processEvents()
+            overlay.language_buttons[i18n.LANG_PT_BR].click()
+            self.app.processEvents()
+
+            self.assertEqual(overlay.title_label.text(), "Configurações")
+            self.assertEqual(overlay.tab_buttons[SETTINGS_TAB_GENERAL].text(), "Geral")
+            self.assertEqual(overlay.tab_buttons[SETTINGS_TAB_SHORTCUTS].text(), "Atalhos")
+            self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_DOT].text(), "Ponto")
+            self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_CROSS].text(), "Cruz")
+            self.assertEqual(overlay.cursor_buttons[PEN_CURSOR_RING].text(), "Círculo")
+            self.assertEqual(overlay.paper_buttons[PAPER_CREAM_GOODNOTES].text(), "Creme")
+            self.assertEqual(overlay.paper_buttons[PAPER_LIGHT_DEFAULT].text(), "Branco puro")
+            self.assertEqual(overlay.test_pomodoro_sound_btn.text(), "Testar som")
+            self.assertNotIn("chime", overlay._pomo_desc_lbl.text().lower())
+
+            # Nenhum corte em botões de segmento/ação em pt_BR
+            for btn in (
+                *overlay.language_buttons.values(),
+                *overlay.cursor_buttons.values(),
+                *overlay.paper_buttons.values(),
+                overlay.test_pomodoro_sound_btn,
+            ):
+                self.assertGreaterEqual(btn.width(), btn.sizeHint().width())
+
+            overlay.tab_buttons[SETTINGS_TAB_SHORTCUTS].click()
+            self.app.processEvents()
+            self.assertEqual(
+                [lbl.text() for lbl in group_labels],
+                ["NAVEGAÇÃO E ABAS", "CRIAÇÃO E EDIÇÃO", "ESPAÇO DE TRABALHO E INTERFACE"],
+            )
+            pt_shortcuts_text = " ".join(lbl.text() for lbl in desc_labels)
+            self.assertNotIn("Split View", pt_shortcuts_text)
+            self.assertNotIn("Quick search", pt_shortcuts_text)
+            self.assertNotIn("Open Settings", pt_shortcuts_text)
+            self.assertIn("Abrir Configurações", pt_shortcuts_text)
+            self.assertIn("Alternar tela dividida", pt_shortcuts_text)
+
+            # Botão Test sound emite sinal corretamente
+            tested: list[bool] = []
+            overlay.pomodoroSoundTestRequested.connect(lambda: tested.append(True))
+            overlay.test_pomodoro_sound_btn.click()
+            self.assertEqual(tested, [True])
+        finally:
+            overlay.cleanup()
+            host.close()
+            i18n.set_language(prev_lang)
+
 
 if __name__ == "__main__":
     unittest.main()
