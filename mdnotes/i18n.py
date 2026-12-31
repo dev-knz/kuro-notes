@@ -980,7 +980,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "stats.footer.saved_locally": "Saved locally",
         # Today view, Profile & Goals, Onboarding
         "nav.today": "Today",
-        "nav.today_tooltip": "Today overview (Ctrl+0)",
+        "nav.today_tooltip": "Today overview (Ctrl+4)",
         "cmd.go_to_today": "Go to Today",
         "cmd.open_today_scratchpad": "Open Today's Scratchpad",
         "cmd.open_onboarding": "Show Welcome Setup",
@@ -2031,7 +2031,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "stats.footer.saved_locally": "Salvo localmente",
         # Tela Hoje, Perfil e Metas, Onboarding
         "nav.today": "Hoje",
-        "nav.today_tooltip": "Resumo de Hoje (Ctrl+0)",
+        "nav.today_tooltip": "Resumo de Hoje (Ctrl+4)",
         "cmd.go_to_today": "Ir para Hoje",
         "cmd.open_today_scratchpad": "Abrir rascunho de Hoje",
         "cmd.open_onboarding": "Mostrar configuração inicial",

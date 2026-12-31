@@ -435,6 +435,8 @@ class EditorView(QWebEngineView):
         target_path: Path,
         title: str,
         callback: Callable[[bool], None] | None = None,
+        *,
+        author: str = "",
     ) -> None:
         if not self._ready:
             if callback:
@@ -450,12 +452,19 @@ class EditorView(QWebEngineView):
 
             safe_theme = _html.escape(str(self._theme), quote=True)
             safe_title = _html.escape(str(title), quote=True)
+            clean_author = str(author or "").strip()
+            author_meta = (
+                f'  <meta name="author" content="{_html.escape(clean_author, quote=True)}">\n'
+                if clean_author
+                else ""
+            )
             html_doc = (
                 "<!DOCTYPE html>\n"
                 f'<html lang="pt-BR" data-theme="{safe_theme}">\n'
                 "<head>\n"
                 '  <meta charset="utf-8">\n'
                 '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+                f"{author_meta}"
                 f"  <title>{safe_title}</title>\n"
                 f"  <style>{css}</style>\n"
                 "</head>\n"

@@ -59,12 +59,15 @@ from .flashcards import (
 from .flashcards.overlay import FlashcardModalOverlay
 from .graph_view import MODE_GLOBAL, MODE_LOCAL
 from .link_index import LinkIndex
+from .onboarding_overlay import OnboardingOverlay
 from .pdf_engine import PdfEngineError
 from .pomodoro_log import DEFAULT_TARGET, PomodoroLogStore
+from .profile_store import ProfileStore
 from .right_sidebar import MODE_FOCUS, TOOL_CONNECTIONS, RightSidebar
-from .settings_dialog import SettingsOverlay
+from .settings_dialog import SETTINGS_TAB_PROFILE, SettingsOverlay
 from .sidebar import Sidebar
 from .tasks import TaskStore
+from .today_view import TodayView
 from .tooltip import get_tooltip_controller
 from .workspace_pane import (
     GRAPH_GLOBAL_TAB_PATH,
@@ -80,6 +83,7 @@ DEFAULT_FOLDER = Path.home() / "Notas"
 SECONDARY_VIEW_STATE_PREFIX = "drawing/view_state_secondary/"
 WORKSPACE_TABS_KEY = "workspaceTabs"
 
+TAB_TODAY = "today"
 TAB_NOTES = "notes"
 TAB_CALENDAR = "calendar"
 TAB_FLASHCARDS = "flashcards"
@@ -106,6 +110,7 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None) -> None:
         super().__init__()
         self.settings = settings if settings is not None else QSettings()
+        self.profile_store = ProfileStore(settings=self.settings)
         self.task_store = TaskStore(settings=self.settings)
         self._editor_cls = EditorView
         self.folder: Path | None = None
@@ -294,6 +299,15 @@ class MainWindow(QMainWindow):
         self.view_tab_bar.setObjectName("ViewTabBar")
         self.view_tab_bar.setFixedHeight(43)
 
+        self.today_tab_btn = QPushButton("today")
+        self.today_tab_btn.setObjectName("ViewTabBtn")
+        self.today_tab_btn.setCheckable(True)
+        self.today_tab_btn.setChecked(False)
+        self.today_tab_btn.setFixedHeight(43)
+        self.today_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.today_tab_btn.setToolTip("Today overview (Ctrl+4)")
+        self.today_tab_btn.clicked.connect(lambda: self.set_active_tab(TAB_TODAY))
+
         self.notes_tab_btn = QPushButton("notas")
         self.notes_tab_btn.setObjectName("ViewTabBtn")
         self.notes_tab_btn.setCheckable(True)
@@ -321,7 +335,8 @@ class MainWindow(QMainWindow):
 
         tab_bar_layout = QHBoxLayout(self.view_tab_bar)
         tab_bar_layout.setContentsMargins(0, 0, 0, 0)
-        tab_bar_layout.setSpacing(14)
+        tab_bar_layout.setSpacing(8)
+        tab_bar_layout.addWidget(self.today_tab_btn)
         tab_bar_layout.addWidget(self.notes_tab_btn)
         tab_bar_layout.addWidget(self.calendar_tab_btn)
         tab_bar_layout.addWidget(self.flashcards_tab_btn)
@@ -498,7 +513,7 @@ class MainWindow(QMainWindow):
         self.topbar_left_content.setFixedHeight(43)
         left_content_layout = QHBoxLayout(self.topbar_left_content)
         left_content_layout.setContentsMargins(0, 0, 0, 0)
-        left_content_layout.setSpacing(10)
+        left_content_layout.setSpacing(8)
         left_content_layout.addWidget(self.toggle_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         left_content_layout.addWidget(self.view_tab_bar, 0, Qt.AlignmentFlag.AlignBottom)
 
@@ -527,8 +542,8 @@ class MainWindow(QMainWindow):
         self.topbar.setObjectName("TopBar")
         self.topbar.setFixedHeight(44)
         top_layout = QHBoxLayout(self.topbar)
-        top_layout.setContentsMargins(10, 0, 10, 0)
-        top_layout.setSpacing(8)
+        top_layout.setContentsMargins(8, 0, 8, 0)
+        top_layout.setSpacing(6)
         top_layout.addWidget(self.topbar_left_slot, 1)
         top_layout.addWidget(self.command_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         top_layout.addWidget(self.topbar_right_slot, 1)
@@ -598,6 +613,28 @@ class MainWindow(QMainWindow):
         self.right_sidebar.openDateInCalendarRequested.connect(self.open_calendar_date)
         self.right_sidebar.pomodoroPhaseFinished.connect(self._on_pomodoro_phase_finished)
         self.right_sidebar.pomodoroTick.connect(self._on_pomodoro_tick)
+
+        self.today_view = TodayView(
+            profile_store=self.profile_store,
+            task_store=self.task_store,
+            flashcard_store=self.flashcards_view.store,
+            pomodoro_log=self.pomodoro_log,
+            activity_tracker=self.activity_tracker,
+            focus_minutes_provider=lambda: self.right_sidebar.pomodoro_duration_minutes(MODE_FOCUS),
+        )
+        self.today_view.startDeckReviewRequested.connect(self.open_flashcard_deck_study)
+        self.today_view.startUnifiedReviewRequested.connect(self.open_flashcards_due_review)
+        self.today_view.openFlashcardsRequested.connect(
+            lambda: self.set_active_tab(TAB_FLASHCARDS)
+        )
+        self.today_view.openDailyNoteRequested.connect(self.open_daily_note)
+        self.today_view.openProfileSettingsRequested.connect(
+            lambda: self.open_settings(tab=SETTINGS_TAB_PROFILE)
+        )
+        self.today_view.openPomodoroRequested.connect(self._open_pomodoro_from_today)
+        self.today_view.dailyNoteFileChanged.connect(self._on_daily_note_file_changed_from_today)
+        # Mantido no índice 3 para preservar compatibilidade com testes que validam índices 0/1/2
+        self.central_stack.addWidget(self.today_view)
         bp = self.right_sidebar.backlinks_panel
         bp.nodeOpenRequested.connect(lambda nid: self._on_graph_node_open(self.active_pane, nid))
         bp.nodeOpenToSideRequested.connect(
@@ -649,6 +686,15 @@ class MainWindow(QMainWindow):
         self._settings_overlay.pomodoroSoundTestRequested.connect(
             self.right_sidebar.play_pomodoro_chime
         )
+        self._settings_overlay.profileChanged.connect(self._on_profile_settings_changed)
+
+        self._onboarding_overlay = OnboardingOverlay(
+            self,
+            theme_name=self.theme_name,
+            language=self.language,
+        )
+        self._onboarding_overlay.completed.connect(self._on_onboarding_completed)
+        self._onboarding_overlay.skipped.connect(self._on_onboarding_skipped)
 
     def _build_shortcuts(self) -> None:
         def sc(keys, slot):
@@ -669,6 +715,7 @@ class MainWindow(QMainWindow):
         sc("Ctrl+1", lambda: self.set_active_tab(TAB_NOTES))
         sc("Ctrl+2", lambda: self.set_active_tab(TAB_CALENDAR))
         sc("Ctrl+3", lambda: self.set_active_tab(TAB_FLASHCARDS))
+        sc("Ctrl+4", lambda: self.set_active_tab(TAB_TODAY))
         sc("Ctrl+Shift+C", self.toggle_calendar_tab)
         sc("Ctrl+\\", self.toggle_split_view)
         sc("Ctrl+W", self._on_close_tab_shortcut)
@@ -698,6 +745,8 @@ class MainWindow(QMainWindow):
         if folder is None or not folder.is_dir():
             folder = self._ask_folder(first_run=True) or DEFAULT_FOLDER
         self.set_folder(folder)
+        if self.profile_store.profile.start_on_today:
+            self.set_active_tab(TAB_TODAY)
 
     def _restore_geometry(self) -> None:
         geometry = self.settings.value("geometry")
@@ -742,16 +791,20 @@ class MainWindow(QMainWindow):
         return self._active_tab
 
     def set_active_tab(self, tab: str) -> None:
-        if tab not in (TAB_NOTES, TAB_CALENDAR, TAB_FLASHCARDS):
+        if tab not in (TAB_TODAY, TAB_NOTES, TAB_CALENDAR, TAB_FLASHCARDS):
             return
         if tab != TAB_NOTES and self._active_tab == TAB_NOTES:
             self.save_now()
+        if tab != TAB_TODAY and self._active_tab == TAB_TODAY:
+            self.today_view.flush_scratchpad()
         self._active_tab = tab
+        is_today = tab == TAB_TODAY
         is_notes = tab == TAB_NOTES
         is_calendar = tab == TAB_CALENDAR
         is_flashcards = tab == TAB_FLASHCARDS
 
         for btn, checked in (
+            (self.today_tab_btn, is_today),
             (self.notes_tab_btn, is_notes),
             (self.calendar_tab_btn, is_calendar),
             (self.flashcards_tab_btn, is_flashcards),
@@ -760,7 +813,10 @@ class MainWindow(QMainWindow):
             btn.setChecked(checked)
             btn.blockSignals(False)
 
-        if is_notes:
+        if is_today:
+            self.today_view.refresh()
+            self.central_stack.setCurrentWidget(self.today_view)
+        elif is_notes:
             self.central_stack.setCurrentWidget(self._notes_surface())
         elif is_calendar:
             self.calendar_view.refresh_flashcard_reviews()
@@ -789,8 +845,8 @@ class MainWindow(QMainWindow):
         if total_w <= 0:
             total_w = self.width()
         side_w = max(left_w, right_w)
-        # 20px margens horizontais + 16px espaçamento entre os 3 slots
-        avail_center = total_w - (2 * side_w) - 36
+        # 16px margens horizontais + 12px espaçamento entre os 3 slots
+        avail_center = total_w - (2 * side_w) - 28
         self.command_bar.setMaximumWidth(480)
         if avail_center >= 300:
             self.topbar_left_slot.setMinimumWidth(side_w)
@@ -883,6 +939,7 @@ class MainWindow(QMainWindow):
             )
             self.calendar_view.refresh_daily_notes()
         self.open_note(path, focus=True)
+        self.today_view.refresh()
         return path
 
     def open_flashcard_deck_study(self, deck_id: int) -> None:
@@ -896,10 +953,77 @@ class MainWindow(QMainWindow):
 
     def _on_flashcards_study_finished(self, _deck_id: int) -> None:
         self.calendar_view.refresh_flashcard_reviews()
+        self.today_view.refresh()
 
     def _on_flashcard_reviewed(self, _card_id: int) -> None:
         self._record_study_activity(force=True)
         self.calendar_view.refresh_flashcard_reviews()
+        self.today_view.refresh()
+
+    def open_today_scratchpad(self) -> None:
+        self.set_active_tab(TAB_TODAY)
+        self.today_view.focus_scratchpad()
+
+    def _open_pomodoro_from_today(self) -> None:
+        if not self._right_sidebar_visible():
+            self.toggle_right_sidebar()
+        if self.right_sidebar.is_pomodoro_collapsed():
+            self.right_sidebar.set_pomodoro_collapsed(False)
+
+    def _on_daily_note_file_changed_from_today(self, path: Path) -> None:
+        resolved = path.resolve()
+        for pane in self._open_panes():
+            if pane.current is not None and pane.current.resolve() == resolved and not pane.is_drawing():
+                try:
+                    fresh = storage.read_note(resolved)
+                except OSError:
+                    continue
+                pane.last_disk_text = fresh
+                _load_editor_document(pane.editor, resolved, fresh, focus=False, preserve_scroll=True)
+
+    def _on_profile_settings_changed(self, payload: dict) -> None:
+        self.profile_store.update_profile(
+            display_name=str(payload.get("display_name") or ""),
+            milestone_title=str(payload.get("milestone_title") or ""),
+            milestone_detail=str(payload.get("milestone_detail") or ""),
+            milestone_date=str(payload.get("milestone_date") or ""),
+            daily_pomodoro_goal=int(payload.get("daily_pomodoro_goal") or 4),
+            start_on_today=bool(payload.get("start_on_today", False)),
+        )
+
+    def open_onboarding(self) -> None:
+        self._onboarding_overlay.open_onboarding(
+            self.profile_store.profile,
+            language=self.language,
+        )
+
+    def maybe_show_onboarding(self, *, interactive: bool = False) -> bool:
+        """Exibe onboarding apenas em boot interativo limpo quando ainda não concluído."""
+        if not interactive:
+            return False
+        if self.profile_store.profile.onboarding_completed:
+            return False
+        # Instalação pré-existente sem profile.json: marca concluído silenciosamente sem interromper
+        if not self.profile_store.path.is_file() and bool(
+            str(self.settings.value("folder", "", str) or "").strip()
+        ):
+            self.profile_store.update_profile(onboarding_completed=True)
+            return False
+        self.open_onboarding()
+        return True
+
+    def _on_onboarding_completed(self, payload: dict) -> None:
+        self.profile_store.update_profile(
+            display_name=str(payload.get("display_name") or ""),
+            milestone_title=str(payload.get("milestone_title") or ""),
+            milestone_date=str(payload.get("milestone_date") or ""),
+            daily_pomodoro_goal=int(payload.get("daily_pomodoro_goal") or 4),
+            onboarding_completed=True,
+        )
+        self.set_active_tab(TAB_TODAY)
+
+    def _on_onboarding_skipped(self) -> None:
+        self.profile_store.update_profile(onboarding_completed=True)
 
     def _current_study_subject(self) -> str:
         if self._active_tab == TAB_FLASHCARDS:
@@ -1894,6 +2018,28 @@ class MainWindow(QMainWindow):
                 icon_name="maximize",
             ),
             PaletteCommand(
+                command_id="nav.today",
+                title=i18n.tr("cmd.go_to_today"),
+                callback=lambda: self.set_active_tab(TAB_TODAY),
+                keywords=("today", "hoje", "dashboard", "resumo", "tab", "aba"),
+                shortcut="Ctrl+4",
+                icon_name="calendar",
+            ),
+            PaletteCommand(
+                command_id="today.scratchpad",
+                title=i18n.tr("cmd.open_today_scratchpad"),
+                callback=self.open_today_scratchpad,
+                keywords=("today", "hoje", "scratchpad", "rascunho", "quick"),
+                icon_name="pencil",
+            ),
+            PaletteCommand(
+                command_id="onboarding.open",
+                title=i18n.tr("cmd.open_onboarding"),
+                callback=self.open_onboarding,
+                keywords=("welcome", "onboarding", "setup", "profile", "perfil", "boas-vindas"),
+                icon_name="settings",
+            ),
+            PaletteCommand(
                 command_id="nav.notes",
                 title=i18n.tr("cmd.tab_notes"),
                 callback=lambda: self.set_active_tab(TAB_NOTES),
@@ -2331,7 +2477,12 @@ class MainWindow(QMainWindow):
                         i18n.tr("dialog.export.html_error_body", target=target),
                     )
 
-            target_pane.editor.export_html(target, title, _finished)
+            target_pane.editor.export_html(
+                target,
+                title,
+                _finished,
+                author=self.profile_store.profile.display_name,
+            )
 
         self._flush_pane_then(target_pane, _do_export)
 
@@ -2689,6 +2840,7 @@ class MainWindow(QMainWindow):
         self.activity_tracker.set_workspace(folder)
         self.calendar_view.set_workspace(folder)
         self.calendar_view.refresh_flashcard_reviews()
+        self.today_view.set_workspace(folder)
         self.setWindowTitle(f"{folder.name} — {__app_name__}")
 
         notes = storage.list_notes(folder, sort_by=self.sort_by, pinned=self.pinned)
@@ -3636,6 +3788,7 @@ class MainWindow(QMainWindow):
                 target=self._current_pomodoro_target(),
             )
             self.calendar_view.refresh_study_summary()
+            self.today_view.refresh()
             unit = "ciclo" if completed_cycles == 1 else "ciclos"
             msg = f"Pomodoro concluído ({completed_cycles} {unit}) — hora de uma pausa!"
         else:
@@ -3933,6 +4086,8 @@ class MainWindow(QMainWindow):
         self.open_graph(mode=MODE_GLOBAL, to_side=False, tag_filter=clean)
 
     def retranslate_ui(self) -> None:
+        self.today_tab_btn.setText(i18n.tr("nav.today").lower())
+        self.today_tab_btn.setToolTip(i18n.tr("nav.today_tooltip"))
         self.notes_tab_btn.setText(i18n.tr("nav.notes").lower())
         self.notes_tab_btn.setToolTip(i18n.tr("nav.notes_tooltip"))
         self.calendar_tab_btn.setText(i18n.tr("nav.calendar").lower())
@@ -3959,10 +4114,12 @@ class MainWindow(QMainWindow):
 
         self.sidebar.retranslate_ui()
         self.right_sidebar.retranslate_ui()
+        self.today_view.retranslate_ui(self.language)
         self.calendar_view.retranslate_ui()
         self.flashcards_view.retranslate_ui()
         self._modal_overlay.retranslate_ui()
         self._settings_overlay.retranslate_ui(self.language)
+        self._onboarding_overlay.retranslate_ui(self.language)
         for pane in self._panes():
             if pane.is_initialized:
                 pane.retranslate_ui()
@@ -3972,8 +4129,8 @@ class MainWindow(QMainWindow):
         self._sync_connected_knowledge()
         self._balance_topbar()
 
-    def open_settings(self) -> None:
-        if self._settings_overlay.is_open:
+    def open_settings(self, *, tab: str | None = None) -> None:
+        if self._settings_overlay.is_open and tab is None:
             self._settings_overlay.dismiss()
             return
         self._settings_overlay.open_settings(
@@ -3983,6 +4140,9 @@ class MainWindow(QMainWindow):
             default_paper_color=self.drawing_view.default_paper_color,
             minimap_visible=self.drawing_view.minimap_user_visible,
             pomodoro_sound_enabled=self.right_sidebar.is_pomodoro_sound_enabled,
+            profile=self.profile_store.profile,
+            pomodoro_focus_minutes=self.right_sidebar.pomodoro_duration_minutes(MODE_FOCUS),
+            tab=tab,
         )
 
     def _apply_theme(self) -> None:
@@ -3995,10 +4155,12 @@ class MainWindow(QMainWindow):
             self._tooltip_controller.attach_tree(self)
         self.sidebar.apply_theme(p, theme.is_dark_theme(self.theme_name))
         self.right_sidebar.apply_theme(p)
+        self.today_view.apply_theme(p)
         self.calendar_view.apply_theme(p)
         self.flashcards_view.apply_theme(p)
         self._modal_overlay.apply_theme(p)
         self._settings_overlay.apply_theme(p)
+        self._onboarding_overlay.apply_theme(p)
         for pane in self._panes():
             pane.apply_theme(self.theme_name, p)
         self._update_toggle_icon()
@@ -4071,12 +4233,16 @@ class MainWindow(QMainWindow):
                 app.focusChanged.disconnect(self._on_app_focus_changed)
             except (RuntimeError, TypeError):
                 pass
+        if hasattr(self, "today_view"):
+            self.today_view.flush_scratchpad()
         if hasattr(self, "activity_tracker"):
             self.activity_tracker.flush()
         if hasattr(self, "_tooltip_controller"):
             self._tooltip_controller.hide_tooltip()
         if hasattr(self, "_settings_overlay"):
             self._settings_overlay.cleanup()
+        if hasattr(self, "_onboarding_overlay"):
+            self._onboarding_overlay.cleanup()
         for pane in self._panes():
             pane.cleanup()
         if hasattr(self, "flashcards_view"):

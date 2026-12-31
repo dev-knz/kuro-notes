@@ -144,6 +144,8 @@ def open_startup_target(window, raw_path: str | None) -> None:
             window.set_folder(target)
             return
     window.start()
+    if hasattr(window, "maybe_show_onboarding"):
+        window.maybe_show_onboarding(interactive=True)
 
 
 def main(argv: list[str] | None = None) -> int:

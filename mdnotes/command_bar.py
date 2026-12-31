@@ -167,7 +167,7 @@ class CommandBar(QFrame):
         is_placeholder = not bool(self._doc_title)
         raw = self._doc_title or i18n.tr("topbar.command_placeholder")
         w = self.width()
-        show_hint = not self.isVisible() or w <= 0 or w >= 320
+        show_hint = not self.isVisible() or w <= 0 or w >= 280
         self.shortcut_hint_label.setVisible(show_hint)
         if not self.isVisible() or w <= 0:
             shown = raw

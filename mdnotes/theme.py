@@ -685,11 +685,11 @@ QPushButton#ViewTabBtn {{
     border: none;
     border-bottom: 2px solid transparent;
     border-radius: 0px;
-    padding: 2px 2px 0px 2px;
+    padding: 2px 1px 0px 1px;
     font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 400;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.2px;
 }}
 QPushButton#ViewTabBtn:hover {{
     color: {p.text_strong};
@@ -4053,6 +4053,10 @@ QLabel#TodayEyebrow {{
     background: transparent;
 }}
 QLabel#TodayGreeting {{
+    font-family: {SERIF_FONT};
+    font-size: 34px;
+    font-weight: 400;
+    font-style: normal;
     color: {p.text_strong};
     background: transparent;
 }}
@@ -4090,9 +4094,20 @@ QFrame#TodayFooterDivider {{
     max-height: 1px;
     min-height: 1px;
 }}
-QLabel#TodayDeckTitle,
+QLabel#TodayDeckTitle {{
+    font-family: {SERIF_FONT};
+    font-size: 22px;
+    font-weight: 400;
+    font-style: normal;
+    color: {p.text_strong};
+    background: transparent;
+}}
 QLabel#TodayMilestoneTitle,
 QLabel#TodayPomodoroTitle {{
+    font-family: {SERIF_FONT};
+    font-size: 20px;
+    font-weight: 400;
+    font-style: normal;
     color: {p.text_strong};
     background: transparent;
 }}
@@ -4248,6 +4263,10 @@ QLabel#OnboardingEyebrow {{
     background: transparent;
 }}
 QLabel#OnboardingTitle {{
+    font-family: {SERIF_FONT};
+    font-size: 26px;
+    font-weight: 400;
+    font-style: normal;
     color: {p.text_strong};
     background: transparent;
 }}
