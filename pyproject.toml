@@ -17,6 +17,12 @@ dependencies = [
   "pymupdf>=1.24",
 ]
 
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-xdist>=3.5",
+]
+
 [project.scripts]
 kuro-notes = "mdnotes.app:main"
 
@@ -28,6 +34,12 @@ include = ["mdnotes*"]
 
 [tool.setuptools.package-data]
 mdnotes = ["web/*", "assets/*", "assets/fonts/*.ttf"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*", "*Tests"]
+python_functions = ["test_*"]
 
 [tool.ruff]
 target-version = "py310"
