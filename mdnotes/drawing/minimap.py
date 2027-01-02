@@ -8,6 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QTabletEvent
 from PySide6.QtWidgets import QFrame, QToolButton
 
+from .. import i18n
 from ..theme import Palette
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ class InfiniteMinimap(QFrame):
         self.zoom_in_btn.setObjectName("MinimapZoomBtn")
         self.zoom_in_btn.setText("+")
         self.zoom_in_btn.setFixedSize(18, 18)
-        self.zoom_in_btn.setToolTip("Ampliar minimapa (navegação de precisão)")
+        self.zoom_in_btn.setToolTip(i18n.tr("draw.minimap.zoom_in_tooltip"))
         self.zoom_in_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.zoom_in_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.zoom_in_btn.clicked.connect(self.zoom_in)
@@ -62,7 +63,7 @@ class InfiniteMinimap(QFrame):
         self.zoom_out_btn.setObjectName("MinimapZoomBtn")
         self.zoom_out_btn.setText("−")
         self.zoom_out_btn.setFixedSize(18, 18)
-        self.zoom_out_btn.setToolTip("Reduzir minimapa (visão ampla do quadro)")
+        self.zoom_out_btn.setToolTip(i18n.tr("draw.minimap.zoom_out_tooltip"))
         self.zoom_out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.zoom_out_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.zoom_out_btn.clicked.connect(self.zoom_out)
@@ -70,6 +71,10 @@ class InfiniteMinimap(QFrame):
         self.zoom_in_btn.move(self.WIDTH - 23, 5)
         self.zoom_out_btn.move(self.WIDTH - 23, 25)
         self._sync_zoom_buttons()
+
+    def retranslate_ui(self) -> None:
+        self.zoom_in_btn.setToolTip(i18n.tr("draw.minimap.zoom_in_tooltip"))
+        self.zoom_out_btn.setToolTip(i18n.tr("draw.minimap.zoom_out_tooltip"))
 
     @property
     def minimap_zoom(self) -> float:

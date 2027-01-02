@@ -965,22 +965,18 @@ class FlashcardModalOverlay(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        lbl = QLabel("Baralho para exportar:", page)
-        lbl.setObjectName("PanelTitle")
-        layout.addWidget(lbl)
+        self._export_deck_lbl = QLabel(i18n.tr("flashcards.export.deck_label"), page)
+        self._export_deck_lbl.setObjectName("PanelTitle")
+        layout.addWidget(self._export_deck_lbl)
 
         self.export_deck_combo = QComboBox(page)
         self.export_deck_combo.installEventFilter(self)
         layout.addWidget(self.export_deck_combo)
 
-        hint = QLabel(
-            "Na próxima etapa escolha JSON (backup completo com progresso SM-2) "
-            "ou CSV (compatível com Anki).",
-            page,
-        )
-        hint.setObjectName("FlashcardsSubtitle")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
+        self._export_hint_lbl = QLabel(i18n.tr("flashcards.export.format_hint"), page)
+        self._export_hint_lbl.setObjectName("FlashcardsSubtitle")
+        self._export_hint_lbl.setWordWrap(True)
+        layout.addWidget(self._export_hint_lbl)
 
         btn_row = QHBoxLayout()
         btn_row.setContentsMargins(0, 6, 0, 0)
@@ -992,7 +988,7 @@ class FlashcardModalOverlay(QWidget):
         self.export_cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_cancel_btn.clicked.connect(self.dismiss)
 
-        self.export_ok_btn = QPushButton("Escolher arquivo…", page)
+        self.export_ok_btn = QPushButton(i18n.tr("flashcards.export.choose_file"), page)
         self.export_ok_btn.setObjectName("FlashcardsPrimaryBtn")
         self.export_ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.export_ok_btn.clicked.connect(self.submit_export)
@@ -1047,13 +1043,13 @@ class FlashcardModalOverlay(QWidget):
         self.import_delim_container.hide()
         layout.addWidget(self.import_delim_container)
 
-        self._import_dup_lbl = QLabel("Duplicatas (mesma frente no baralho):", page)
+        self._import_dup_lbl = QLabel(i18n.tr("flashcards.import.duplicates_label"), page)
         self._import_dup_lbl.setObjectName("PanelTitle")
         layout.addWidget(self._import_dup_lbl)
 
         self.import_duplicate_combo = QComboBox(page)
         self.import_duplicate_combo.addItem(i18n.tr("flashcards.import.skip_duplicates"), "skip")
-        self.import_duplicate_combo.addItem("Atualizar cards existentes", "update")
+        self.import_duplicate_combo.addItem(i18n.tr("flashcards.import.update_duplicates"), "update")
         self.import_duplicate_combo.installEventFilter(self)
         layout.addWidget(self.import_duplicate_combo)
 
@@ -1202,14 +1198,12 @@ class FlashcardModalOverlay(QWidget):
         mastery_hdr = QHBoxLayout()
         mastery_hdr.setContentsMargins(0, 0, 0, 0)
         mastery_hdr.setSpacing(8)
-        mastery_title = QLabel("Domínio geral", mastery_card)
-        mastery_title.setObjectName("FlashcardsStatsSectionTitle")
-        self.stats_retention_badge = QLabel("Retenção: —", mastery_card)
+        self._stats_mastery_title = QLabel(i18n.tr("flashcards.stats.overall_mastery"), mastery_card)
+        self._stats_mastery_title.setObjectName("FlashcardsStatsSectionTitle")
+        self.stats_retention_badge = QLabel(i18n.tr("flashcards.stats.retention_empty"), mastery_card)
         self.stats_retention_badge.setObjectName("FlashcardsStatsBadge")
-        self.stats_retention_badge.setToolTip(
-            "Taxa geral de retenção (Bom + Fácil sobre o total de revisões)"
-        )
-        mastery_hdr.addWidget(mastery_title, 1)
+        self.stats_retention_badge.setToolTip(i18n.tr("flashcards.stats.retention_tooltip"))
+        mastery_hdr.addWidget(self._stats_mastery_title, 1)
         mastery_hdr.addWidget(self.stats_retention_badge)
         mastery_lay.addLayout(mastery_hdr)
 
@@ -1244,12 +1238,14 @@ class FlashcardModalOverlay(QWidget):
         decks_hdr = QHBoxLayout()
         decks_hdr.setContentsMargins(0, 0, 0, 0)
         decks_hdr.setSpacing(8)
-        decks_title = QLabel("Desempenho por baralho", decks_card)
-        decks_title.setObjectName("FlashcardsStatsSectionTitle")
-        decks_hint = QLabel("ordenado por dificuldade", decks_card)
-        decks_hint.setObjectName("FlashcardsSubtitle")
-        decks_hdr.addWidget(decks_title)
-        decks_hdr.addWidget(decks_hint, 1)
+        self._stats_decks_title = QLabel(i18n.tr("flashcards.stats.by_deck"), decks_card)
+        self._stats_decks_title.setObjectName("FlashcardsStatsSectionTitle")
+        self._stats_decks_hint = QLabel(
+            i18n.tr("flashcards.stats.sorted_by_difficulty"), decks_card
+        )
+        self._stats_decks_hint.setObjectName("FlashcardsSubtitle")
+        decks_hdr.addWidget(self._stats_decks_title)
+        decks_hdr.addWidget(self._stats_decks_hint, 1)
         decks_lay.addLayout(decks_hdr)
 
         self.stats_deck_table = QTableWidget(0, 5, decks_card)
@@ -1284,7 +1280,7 @@ class FlashcardModalOverlay(QWidget):
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
 
-        self.stats_decks_empty_label = QLabel("Nenhum baralho criado ainda.", decks_card)
+        self.stats_decks_empty_label = QLabel(i18n.tr("flashcards.stats.no_decks"), decks_card)
         self.stats_decks_empty_label.setObjectName("FlashcardsStatsEmpty")
         self.stats_decks_empty_label.hide()
 
@@ -1302,20 +1298,22 @@ class FlashcardModalOverlay(QWidget):
         diff_hdr = QHBoxLayout()
         diff_hdr.setContentsMargins(0, 0, 0, 0)
         diff_hdr.setSpacing(8)
-        diff_title = QLabel("Cards mais difíceis (Top 10)", diff_card)
-        diff_title.setObjectName("FlashcardsStatsSectionTitle")
+        self._stats_diff_title = QLabel(i18n.tr("flashcards.stats.hardest_cards"), diff_card)
+        self._stats_diff_title.setObjectName("FlashcardsStatsSectionTitle")
 
-        self.stats_train_difficult_btn = QPushButton("Treinar difíceis", diff_card)
+        self.stats_train_difficult_btn = QPushButton(
+            i18n.tr("flashcards.stats.practice_hard"), diff_card
+        )
         self.stats_train_difficult_btn.setObjectName("FlashcardsPrimaryBtn")
         self.stats_train_difficult_btn.setIconSize(QSize(13, 13))
         self.stats_train_difficult_btn.setFixedHeight(32)
         self.stats_train_difficult_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stats_train_difficult_btn.setToolTip(
-            "Iniciar sessão de revisão focada apenas nos cards mais difíceis"
+            i18n.tr("flashcards.stats.practice_hard_tooltip")
         )
         self.stats_train_difficult_btn.clicked.connect(self.submit_train_difficult)
 
-        diff_hdr.addWidget(diff_title, 1)
+        diff_hdr.addWidget(self._stats_diff_title, 1)
         diff_hdr.addWidget(self.stats_train_difficult_btn)
         diff_lay.addLayout(diff_hdr)
 
@@ -1356,7 +1354,7 @@ class FlashcardModalOverlay(QWidget):
                 )
 
         self.stats_difficult_empty_label = QLabel(
-            "Nenhum card difícil identificado até o momento.", diff_card
+            i18n.tr("flashcards.stats.no_hard_cards"), diff_card
         )
         self.stats_difficult_empty_label.setObjectName("FlashcardsStatsEmpty")
         self.stats_difficult_empty_label.hide()
@@ -1371,13 +1369,13 @@ class FlashcardModalOverlay(QWidget):
         footer = QHBoxLayout()
         footer.setContentsMargins(0, 4, 0, 0)
         footer.setSpacing(8)
-        stats_hint = QLabel("Baseado no histórico de revisões SM-2", page)
-        stats_hint.setObjectName("FlashcardsSubtitle")
-        self.stats_close_btn = QPushButton("Fechar", page)
+        self._stats_hint_lbl = QLabel(i18n.tr("flashcards.stats.sm2_footer"), page)
+        self._stats_hint_lbl.setObjectName("FlashcardsSubtitle")
+        self.stats_close_btn = QPushButton(i18n.tr("dialog.close"), page)
         self.stats_close_btn.setObjectName("FlashcardsSecondaryBtn")
         self.stats_close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stats_close_btn.clicked.connect(self.dismiss)
-        footer.addWidget(stats_hint, 1)
+        footer.addWidget(self._stats_hint_lbl, 1)
         footer.addWidget(self.stats_close_btn)
         layout.addLayout(footer)
         return page
@@ -1525,6 +1523,28 @@ class FlashcardModalOverlay(QWidget):
         self.text_cancel_btn.setText(i18n.tr("dialog.cancel"))
         self.confirm_cancel_btn.setText(i18n.tr("dialog.cancel"))
         self.export_cancel_btn.setText(i18n.tr("dialog.cancel"))
+        self._export_deck_lbl.setText(i18n.tr("flashcards.export.deck_label"))
+        self._export_hint_lbl.setText(i18n.tr("flashcards.export.format_hint"))
+        self.export_ok_btn.setText(i18n.tr("flashcards.export.choose_file"))
+        self._import_dup_lbl.setText(i18n.tr("flashcards.import.duplicates_label"))
+        if self.import_duplicate_combo.count() >= 2:
+            self.import_duplicate_combo.setItemText(0, i18n.tr("flashcards.import.skip_duplicates"))
+            self.import_duplicate_combo.setItemText(
+                1, i18n.tr("flashcards.import.update_duplicates")
+            )
+        self._stats_mastery_title.setText(i18n.tr("flashcards.stats.overall_mastery"))
+        self.stats_retention_badge.setToolTip(i18n.tr("flashcards.stats.retention_tooltip"))
+        self._stats_decks_title.setText(i18n.tr("flashcards.stats.by_deck"))
+        self._stats_decks_hint.setText(i18n.tr("flashcards.stats.sorted_by_difficulty"))
+        self.stats_decks_empty_label.setText(i18n.tr("flashcards.stats.no_decks"))
+        self._stats_diff_title.setText(i18n.tr("flashcards.stats.hardest_cards"))
+        self.stats_train_difficult_btn.setText(i18n.tr("flashcards.stats.practice_hard"))
+        self.stats_train_difficult_btn.setToolTip(
+            i18n.tr("flashcards.stats.practice_hard_tooltip")
+        )
+        self.stats_difficult_empty_label.setText(i18n.tr("flashcards.stats.no_hard_cards"))
+        self._stats_hint_lbl.setText(i18n.tr("flashcards.stats.sm2_footer"))
+        self.stats_close_btn.setText(i18n.tr("dialog.close"))
         self.import_cancel_btn.setText(i18n.tr("flashcards.import.cancel"))
         self.free_review_cancel_btn.setText(i18n.tr("flashcards.import.cancel"))
 
@@ -2446,13 +2466,27 @@ class FlashcardModalOverlay(QWidget):
             stats.consolidated_cards,
         )
         if stats.retention_rate is not None:
-            rev_word = "revisão" if stats.total_reviews == 1 else "revisões"
-            pct_str = f"{stats.retention_rate:.1f}%".replace(".", ",")
+            rev_key = (
+                "flashcards.stats.review_one"
+                if stats.total_reviews == 1
+                else "flashcards.stats.review_many"
+            )
+            rev_word = i18n.tr(rev_key)
+            pct_str = (
+                f"{stats.retention_rate:.1f}%".replace(".", ",")
+                if i18n.get_language() == i18n.LANG_PT_BR
+                else f"{stats.retention_rate:.1f}%"
+            )
             self.stats_retention_badge.setText(
-                f"Retenção: {pct_str} · {stats.total_reviews} {rev_word}"
+                i18n.tr(
+                    "flashcards.stats.retention_value",
+                    rate=pct_str,
+                    reviews=stats.total_reviews,
+                    unit=rev_word,
+                )
             )
         else:
-            self.stats_retention_badge.setText("Retenção: —")
+            self.stats_retention_badge.setText(i18n.tr("flashcards.stats.retention_empty"))
 
         total = stats.total_cards
 

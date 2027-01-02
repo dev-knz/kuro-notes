@@ -199,6 +199,31 @@ class StudyCalculatorWidget(QWidget):
 
     def retranslate_ui(self) -> None:
         self.title_label.setText(i18n.tr("calc.title"))
+        self.title_label.setToolTip(i18n.tr("calc.toggle_collapse_tooltip"))
+        self.bitwise_toggle_btn.setToolTip(i18n.tr("calc.bitwise_tooltip"))
+        self.scientific_toggle_btn.setToolTip(i18n.tr("calc.scientific_tooltip"))
+        self.backspace_btn.setToolTip(i18n.tr("calc.backspace_tooltip"))
+        if "C" in self.keypad_buttons:
+            self.keypad_buttons["C"].setToolTip(i18n.tr("calc.clear_tooltip"))
+        if "=" in self.keypad_buttons:
+            self.keypad_buttons["="].setToolTip(i18n.tr("calc.eval_tooltip"))
+        for label, key in getattr(self, "_sci_tooltip_keys", {}).items():
+            btn = self.scientific_buttons.get(label)
+            if btn is not None:
+                btn.setToolTip(i18n.tr(key))
+        self.collapse_btn.setToolTip(
+            i18n.tr("calc.expand_tooltip")
+            if self._collapsed
+            else i18n.tr("calc.collapse_tooltip")
+        )
+        self.angle_mode_btn.setToolTip(
+            i18n.tr("calc.angle_deg_tooltip")
+            if self._angle_mode == ANGLE_DEG
+            else i18n.tr("calc.angle_rad_tooltip")
+        )
+        self._restore_bin_label()
+        self._restore_hex_label()
+        self._rebuild_history_ui()
 
     # ------------------------------------------------------------------ #
     # Construção da interface                                            #
@@ -211,7 +236,7 @@ class StudyCalculatorWidget(QWidget):
         self.title_label.setMinimumWidth(0)
         self.title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.title_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.title_label.setToolTip("Recolher / expandir calculadora")
+        self.title_label.setToolTip(i18n.tr("calc.toggle_collapse_tooltip"))
         self.title_label.installEventFilter(self)
 
         self.bitwise_toggle_btn = QPushButton("BIT")
@@ -221,9 +246,7 @@ class StudyCalculatorWidget(QWidget):
         self.bitwise_toggle_btn.setFixedSize(34, 20)
         self.bitwise_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.bitwise_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.bitwise_toggle_btn.setToolTip(
-            "Modo programador — conversão BIN/HEX e operações bitwise (AND, OR, XOR, <<, >>)"
-        )
+        self.bitwise_toggle_btn.setToolTip(i18n.tr("calc.bitwise_tooltip"))
         self.bitwise_toggle_btn.toggled.connect(self.set_bitwise_visible)
 
         self.scientific_toggle_btn = QPushButton("SCI")
@@ -233,9 +256,7 @@ class StudyCalculatorWidget(QWidget):
         self.scientific_toggle_btn.setFixedSize(34, 20)
         self.scientific_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.scientific_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.scientific_toggle_btn.setToolTip(
-            "Modo científico — funções matemáticas (sin, cos, tan, log, ln, √, π, e, !)"
-        )
+        self.scientific_toggle_btn.setToolTip(i18n.tr("calc.scientific_tooltip"))
         self.scientific_toggle_btn.toggled.connect(self.set_scientific_visible)
 
         self.collapse_btn = QToolButton()
@@ -307,7 +328,7 @@ class StudyCalculatorWidget(QWidget):
         self.backspace_btn.setIconSize(QSize(15, 15))
         self.backspace_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.backspace_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.backspace_btn.setToolTip("Apagar último caractere  (Backspace)")
+        self.backspace_btn.setToolTip(i18n.tr("calc.backspace_tooltip"))
         self.backspace_btn.clicked.connect(self._on_backspace)
 
         display_row = QHBoxLayout()
@@ -394,15 +415,16 @@ class StudyCalculatorWidget(QWidget):
         sci_layout.setContentsMargins(0, 0, 0, 0)
         sci_layout.setSpacing(4)
         self.scientific_buttons: dict[str, QPushButton] = {}
+        self._sci_tooltip_keys: dict[str, str] = {}
 
         sci_row_0 = (
-            ("sin", "sin(", "Seno"),
-            ("cos", "cos(", "Cosseno"),
-            ("tan", "tan(", "Tangente"),
-            ("log", "log(", "Logaritmo base 10"),
-            ("ln", "ln(", "Logaritmo natural (base e)"),
+            ("sin", "sin(", "calc.sci.sin"),
+            ("cos", "cos(", "calc.sci.cos"),
+            ("tan", "tan(", "calc.sci.tan"),
+            ("log", "log(", "calc.sci.log"),
+            ("ln", "ln(", "calc.sci.ln"),
         )
-        for col, (label, token, tip) in enumerate(sci_row_0):
+        for col, (label, token, tip_key) in enumerate(sci_row_0):
             btn = QPushButton(label, self.scientific_row_widget)
             btn.setObjectName("CalcSciBtn")
             btn.setMinimumWidth(0)
@@ -410,10 +432,11 @@ class StudyCalculatorWidget(QWidget):
             btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setToolTip(tip)
+            btn.setToolTip(i18n.tr(tip_key))
             btn.clicked.connect(lambda _=False, t=token: self._on_token_clicked(t))
             sci_layout.addWidget(btn, 0, col)
             self.scientific_buttons[label] = btn
+            self._sci_tooltip_keys[label] = tip_key
 
         self.angle_mode_btn = QPushButton("RAD", self.scientific_row_widget)
         self.angle_mode_btn.setObjectName("CalcAngleBtn")
@@ -428,12 +451,12 @@ class StudyCalculatorWidget(QWidget):
         sci_layout.addWidget(self.angle_mode_btn, 1, 0)
 
         sci_row_1 = (
-            ("√", "√(", "Raiz quadrada"),
-            ("π", "π", "Constante pi (π)"),
-            ("e", "e", "Constante de Euler (e)"),
-            ("!", "!", "Fatorial (n!)"),
+            ("√", "√(", "calc.sci.sqrt"),
+            ("π", "π", "calc.sci.pi"),
+            ("e", "e", "calc.sci.e"),
+            ("!", "!", "calc.sci.fact"),
         )
-        for col_offset, (label, token, tip) in enumerate(sci_row_1, start=1):
+        for col_offset, (label, token, tip_key) in enumerate(sci_row_1, start=1):
             btn = QPushButton(label, self.scientific_row_widget)
             btn.setObjectName("CalcSciBtn")
             btn.setMinimumWidth(0)
@@ -441,10 +464,11 @@ class StudyCalculatorWidget(QWidget):
             btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setToolTip(tip)
+            btn.setToolTip(i18n.tr(tip_key))
             btn.clicked.connect(lambda _=False, t=token: self._on_token_clicked(t))
             sci_layout.addWidget(btn, 1, col_offset)
             self.scientific_buttons[label] = btn
+            self._sci_tooltip_keys[label] = tip_key
 
         for c in range(5):
             sci_layout.setColumnStretch(c, 1)
@@ -473,10 +497,10 @@ class StudyCalculatorWidget(QWidget):
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 if action == "CLEAR":
-                    btn.setToolTip("Limpar visor  (Esc)")
+                    btn.setToolTip(i18n.tr("calc.clear_tooltip"))
                     btn.clicked.connect(self.clear)
                 elif action == "EVAL":
-                    btn.setToolTip("Calcular expressão  (Enter)")
+                    btn.setToolTip(i18n.tr("calc.eval_tooltip"))
                     btn.clicked.connect(self.evaluate)
                 else:
                     btn.clicked.connect(lambda _=False, t=action: self._on_token_clicked(t))
@@ -557,7 +581,9 @@ class StudyCalculatorWidget(QWidget):
         self.bitwise_toggle_btn.setVisible(not self._collapsed)
         self.scientific_toggle_btn.setVisible(not self._collapsed)
         self.collapse_btn.setToolTip(
-            "Expandir calculadora" if self._collapsed else "Recolher calculadora"
+            i18n.tr("calc.expand_tooltip")
+            if self._collapsed
+            else i18n.tr("calc.collapse_tooltip")
         )
         self._update_collapse_icon()
         if self._collapsed:
@@ -631,9 +657,9 @@ class StudyCalculatorWidget(QWidget):
         is_deg = self._angle_mode == ANGLE_DEG
         self.angle_mode_btn.setText("DEG" if is_deg else "RAD")
         self.angle_mode_btn.setToolTip(
-            "Ângulos em graus (DEG) — clique para alternar para radianos (RAD)"
+            i18n.tr("calc.angle_deg_tooltip")
             if is_deg
-            else "Ângulos em radianos (RAD) — clique para alternar para graus (DEG)"
+            else i18n.tr("calc.angle_rad_tooltip")
         )
         if save:
             self._settings.setValue("calculatorAngleMode", self._angle_mode)
@@ -772,7 +798,7 @@ class StudyCalculatorWidget(QWidget):
             if idx < len(self._history):
                 expr, res = self._history[idx]
                 btn.set_full_text(f"{expr} = {res}")
-                btn.setToolTip(f"{expr} = {res}\nClique para reinserir {res}")
+                btn.setToolTip(i18n.tr("calc.history_reinsert_tooltip", expr=expr, res=res))
                 btn.show()
             else:
                 btn.hide()
@@ -821,24 +847,24 @@ class StudyCalculatorWidget(QWidget):
     def _restore_bin_label(self) -> None:
         if self._current_bin is None:
             self.bin_btn.set_full_text("BIN —")
-            self.bin_btn.setToolTip("Digite ou calcule um número inteiro para ver em binário")
+            self.bin_btn.setToolTip(i18n.tr("calc.bin_empty_tooltip"))
             self.bin_btn.setIcon(QIcon())
             self.bin_btn.setCursor(Qt.CursorShape.ArrowCursor)
             return
         self.bin_btn.set_full_text(f"BIN {self._current_bin}")
-        self.bin_btn.setToolTip(f"{self._current_bin}\nClique para copiar")
+        self.bin_btn.setToolTip(i18n.tr("calc.copy_value_tooltip", value=self._current_bin))
         self.bin_btn.setIcon(self._muted_icon("copy"))
         self.bin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def _restore_hex_label(self) -> None:
         if self._current_hex is None:
             self.hex_btn.set_full_text("HEX —")
-            self.hex_btn.setToolTip("Digite ou calcule um número inteiro para ver em hexadecimal")
+            self.hex_btn.setToolTip(i18n.tr("calc.hex_empty_tooltip"))
             self.hex_btn.setIcon(QIcon())
             self.hex_btn.setCursor(Qt.CursorShape.ArrowCursor)
             return
         self.hex_btn.set_full_text(f"HEX {self._current_hex}")
-        self.hex_btn.setToolTip(f"{self._current_hex}\nClique para copiar")
+        self.hex_btn.setToolTip(i18n.tr("calc.copy_value_tooltip", value=self._current_hex))
         self.hex_btn.setIcon(self._muted_icon("copy"))
         self.hex_btn.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -848,7 +874,7 @@ class StudyCalculatorWidget(QWidget):
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(self._current_bin)
-        self.bin_btn.set_full_text("BIN Copiado")
+        self.bin_btn.set_full_text(i18n.tr("calc.bin_copied"))
         self.bin_btn.setIcon(self._strong_icon("check"))
         self._bin_feedback_timer.start(1100)
 
@@ -858,7 +884,7 @@ class StudyCalculatorWidget(QWidget):
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(self._current_hex)
-        self.hex_btn.set_full_text("HEX Copiado")
+        self.hex_btn.set_full_text(i18n.tr("calc.hex_copied"))
         self.hex_btn.setIcon(self._strong_icon("check"))
         self._hex_feedback_timer.start(1100)
 

@@ -147,18 +147,15 @@ class DocumentTabItem(QFrame):
         self.title_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.title_label.setMinimumWidth(24)
 
-        self.read_only_badge = QLabel("Somente leitura", self)
+        self.read_only_badge = QLabel(i18n.tr("topbar.status.readonly"), self)
         self.read_only_badge.setObjectName("DocumentTabReadOnlyBadge")
-        self.read_only_badge.setToolTip(
-            "Este arquivo já está aberto para edição no outro painel; "
-            "as alterações salvas lá são refletidas aqui automaticamente."
-        )
+        self.read_only_badge.setToolTip(i18n.tr("pane.read_only_tooltip"))
         self.read_only_badge.hide()
 
         self.dirty_dot = QFrame(self)
         self.dirty_dot.setObjectName("DocumentTabDirtyDot")
         self.dirty_dot.setFixedSize(6, 6)
-        self.dirty_dot.setToolTip("Alterações pendentes de salvamento")
+        self.dirty_dot.setToolTip(i18n.tr("pane.dirty_tooltip"))
         self.dirty_dot.hide()
 
         self.close_btn = QToolButton(self)
@@ -168,7 +165,7 @@ class DocumentTabItem(QFrame):
         self.close_btn.setFixedSize(18, 18)
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.close_btn.setToolTip("Fechar aba  (Ctrl+W)")
+        self.close_btn.setToolTip(i18n.tr("pane.close_tab_tooltip"))
         close_sp = self.close_btn.sizePolicy()
         close_sp.setRetainSizeWhenHidden(True)
         self.close_btn.setSizePolicy(close_sp)

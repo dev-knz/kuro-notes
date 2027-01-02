@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QStyleOptionGraphicsItem,
 )
 
-from .. import storage
+from .. import i18n, storage
 from ..drawing_model import (
     BACKGROUNDS,
     BRUSH_CHALK,
@@ -1072,14 +1072,14 @@ class DrawingCanvas(QGraphicsView):
             return None
         page_1based = self.selected_pdf_page_1based() or self.current_page_1based()
         menu = QMenu(self)
-        act_card = menu.addAction("Criar flashcard da seleção")
+        act_card = menu.addAction(i18n.tr("draw.ctx.create_flashcard"))
         act_card.triggered.connect(
             lambda _=False, t=text, p=page_1based: self.createFlashcardRequested.emit(t, p)
         )
-        act_copy = menu.addAction("Copiar texto selecionado")
+        act_copy = menu.addAction(i18n.tr("draw.ctx.copy_text"))
         act_copy.triggered.connect(self.copy_selected_pdf_text)
         menu.addSeparator()
-        act_clear = menu.addAction("Limpar seleção")
+        act_clear = menu.addAction(i18n.tr("draw.ctx.clear_selection"))
         act_clear.triggered.connect(self.clear_pdf_text_selection)
         return menu
 
@@ -3116,16 +3116,16 @@ class DrawingCanvas(QGraphicsView):
         if not self._selected_stroke_ids:
             return None
         menu = QMenu(self)
-        act_card = menu.addAction("Criar flashcard da seleção")
+        act_card = menu.addAction(i18n.tr("draw.ctx.create_flashcard"))
         act_card.triggered.connect(self._emit_lasso_flashcard_request)
         menu.addSeparator()
-        act_copy = menu.addAction("Copiar")
+        act_copy = menu.addAction(i18n.tr("draw.ctx.copy"))
         act_copy.triggered.connect(self.strokeCopyRequested)
-        act_dup = menu.addAction("Duplicar")
+        act_dup = menu.addAction(i18n.tr("draw.ctx.duplicate"))
         act_dup.setEnabled(not self._read_only)
         act_dup.triggered.connect(self.strokeDuplicateRequested)
         menu.addSeparator()
-        act_del = menu.addAction("Excluir")
+        act_del = menu.addAction(i18n.tr("draw.ctx.delete"))
         act_del.setEnabled(not self._read_only)
         act_del.triggered.connect(self.strokeDeleteRequested)
         return menu
@@ -3904,8 +3904,8 @@ class DrawingCanvas(QGraphicsView):
 
     def _show_image_context_menu(self, item: CanvasImageItem, global_pos) -> None:
         menu = QMenu(self)
-        act_select = menu.addAction("Mover / redimensionar")
-        act_remove = menu.addAction("Remover imagem")
+        act_select = menu.addAction(i18n.tr("draw.ctx.move_resize"))
+        act_remove = menu.addAction(i18n.tr("draw.ctx.remove_image"))
         chosen = menu.exec(global_pos)
         if chosen is act_select:
             self.select_image(item.image.id)

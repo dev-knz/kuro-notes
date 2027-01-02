@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons
+from . import i18n, icons
 from .drawing_model import normalize_hex_color
 from .theme import LIGHT, Palette
 from .theme import palette as get_palette
@@ -500,15 +500,15 @@ class ColorPickerPopover(QFrame):
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(6)
 
-        self.title_label = QLabel("Cor", self)
+        self.title_label = QLabel(i18n.tr("color_popover.title"), self)
         self.title_label.setObjectName("ColorPopoverTitle")
 
         self.reset_btn = QToolButton(self)
         self.reset_btn.setObjectName("PenPopoverResetBtn")
         self.reset_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.reset_btn.setIconSize(QSize(12, 12))
-        self.reset_btn.setText("Padrão")
-        self.reset_btn.setToolTip("Restaurar a cor padrão deste slot")
+        self.reset_btn.setText(i18n.tr("color_popover.reset"))
+        self.reset_btn.setToolTip(i18n.tr("color_popover.reset_slot_tooltip"))
         self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.reset_btn.clicked.connect(self.resetRequested.emit)
@@ -542,7 +542,7 @@ class ColorPickerPopover(QFrame):
         self.hex_input.setObjectName("ColorHexInput")
         self.hex_input.setPlaceholderText("#3F6F9F")
         self.hex_input.setMaxLength(10)
-        self.hex_input.setToolTip("Código hexadecimal da cor (#RRGGBB)")
+        self.hex_input.setToolTip(i18n.tr("color_popover.hex_tooltip"))
         self.hex_input.textEdited.connect(self._on_hex_edited)
         self.hex_input.editingFinished.connect(self._on_hex_finished)
         hex_row.addWidget(self.hex_input, 1)
@@ -679,3 +679,9 @@ class ColorPickerPopover(QFrame):
 
     def _on_preset_clicked(self, color_hex: str) -> None:
         self.set_color(color_hex, emit=True, commit=True)
+
+    def retranslate_ui(self) -> None:
+        self.title_label.setText(i18n.tr("color_popover.title"))
+        self.reset_btn.setText(i18n.tr("color_popover.reset"))
+        self.reset_btn.setToolTip(i18n.tr("color_popover.reset_slot_tooltip"))
+        self.hex_input.setToolTip(i18n.tr("color_popover.hex_tooltip"))

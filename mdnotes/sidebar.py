@@ -362,27 +362,27 @@ class Sidebar(QFrame):
         self.new_menu.setObjectName("SidebarNewMenu")
         self.new_menu.setToolTipsVisible(True)
 
-        self.new_note_action = self.new_menu.addAction("Nova nota")
-        self.new_note_action.setToolTip("Criar nota (.md)  (Ctrl+N)")
+        self.new_note_action = self.new_menu.addAction(i18n.tr("sidebar.new_note"))
+        self.new_note_action.setToolTip(i18n.tr("sidebar.new_note_tooltip"))
         self.new_note_action.triggered.connect(
             lambda: self.newNoteRequested.emit(self.target_directory())
         )
 
-        self.new_drawing_action = self.new_menu.addAction("Novo desenho")
-        self.new_drawing_action.setToolTip("Criar caderno de desenho (.taedraw)  (Ctrl+Shift+D)")
+        self.new_drawing_action = self.new_menu.addAction(i18n.tr("sidebar.new_drawing"))
+        self.new_drawing_action.setToolTip(i18n.tr("sidebar.new_drawing_tooltip"))
         self.new_drawing_action.triggered.connect(
             lambda: self.newDrawingRequested.emit(self.target_directory())
         )
 
-        self.new_infinite_action = self.new_menu.addAction("Quadro infinito")
-        self.new_infinite_action.setToolTip("Criar quadro infinito (.taedraw sem limites)")
+        self.new_infinite_action = self.new_menu.addAction(i18n.tr("sidebar.new_infinite"))
+        self.new_infinite_action.setToolTip(i18n.tr("sidebar.new_infinite_tooltip"))
         self.new_infinite_action.triggered.connect(
             lambda: self.newInfiniteDrawingRequested.emit(self.target_directory())
         )
 
         self.new_btn = QToolButton()
         self.new_btn.setObjectName("SidebarNewBtn")
-        self.new_btn.setToolTip("Criar nota, desenho ou quadro infinito")
+        self.new_btn.setToolTip(i18n.tr("sidebar.new_tooltip"))
         self.new_btn.setFixedSize(26, 26)
         self.new_btn.setIconSize(QSize(15, 15))
         self.new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -390,7 +390,7 @@ class Sidebar(QFrame):
 
         self.new_folder_btn = QToolButton()
         self.new_folder_btn.setObjectName("SidebarHeaderBtn")
-        self.new_folder_btn.setToolTip("Nova pasta na raiz  (Ctrl+Shift+N)")
+        self.new_folder_btn.setToolTip(i18n.tr("sidebar.new_folder_root_tooltip"))
         self.new_folder_btn.setFixedSize(26, 26)
         self.new_folder_btn.setIconSize(QSize(15, 15))
         self.new_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -407,7 +407,7 @@ class Sidebar(QFrame):
 
         self.folder_btn = QToolButton()
         self.folder_btn.setObjectName("SidebarHeaderBtn")
-        self.folder_btn.setToolTip("Escolher pasta de notas  (Ctrl+O)")
+        self.folder_btn.setToolTip(i18n.tr("sidebar.open_folder_tooltip"))
         self.folder_btn.setFixedSize(26, 26)
         self.folder_btn.setIconSize(QSize(15, 15))
         self.folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -456,14 +456,14 @@ class Sidebar(QFrame):
         self.tree.setItemDelegate(self._delegate)
         self._delegate.closeEditor.connect(self._on_editor_closed)
 
-        self.empty_label = QLabel("Nenhuma nota encontrada")
+        self.empty_label = QLabel(i18n.tr("sidebar.empty_search"))
         self.empty_label.setObjectName("EmptyListLabel")
         self.empty_label.hide()
 
         # Rodapé enxuto: apenas ícones flat de tema (lua/sol) e configurações
         self.theme_btn = QToolButton()
         self.theme_btn.setObjectName("SidebarFooterBtn")
-        self.theme_btn.setToolTip("Alternar tema claro/escuro  (Ctrl+Shift+L)")
+        self.theme_btn.setToolTip(i18n.tr("sidebar.theme_toggle_tooltip"))
         self.theme_btn.setFixedSize(28, 28)
         self.theme_btn.setIconSize(QSize(15, 15))
         self.theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -471,7 +471,7 @@ class Sidebar(QFrame):
 
         self.settings_btn = QToolButton()
         self.settings_btn.setObjectName("SidebarFooterBtn")
-        self.settings_btn.setToolTip("Configurações  (Ctrl+,)")
+        self.settings_btn.setToolTip(i18n.tr("sidebar.settings_tooltip"))
         self.settings_btn.setFixedSize(28, 28)
         self.settings_btn.setIconSize(QSize(15, 15))
         self.settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)

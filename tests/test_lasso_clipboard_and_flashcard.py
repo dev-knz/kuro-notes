@@ -166,18 +166,18 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         # Seleciona traços com o laço e verifica botões separados de Copiar e Duplicar
         selected = self._select_rect_with_lasso(canvas, 80.0, 80.0, 210.0, 190.0)
         self.assertEqual(len(selected), 2)
-        self.assertIn("Copiar", view.selection_copy_btn.toolTip())
-        self.assertIn("Duplicar", view.selection_duplicate_btn.toolTip())
+        self.assertIn("Copy", view.selection_copy_btn.toolTip())
+        self.assertIn("Duplicate", view.selection_duplicate_btn.toolTip())
 
         # Menu de contexto do laço contém ações distintas de Copiar, Duplicar e Criar flashcard
         menu = canvas._build_lasso_selection_context_menu()
         self.assertIsNotNone(menu)
         assert menu is not None
         labels = [a.text() for a in menu.actions() if not a.isSeparator()]
-        self.assertIn("Copiar", labels)
-        self.assertIn("Duplicar", labels)
-        self.assertIn("Criar flashcard da seleção", labels)
-        self.assertIn("Excluir", labels)
+        self.assertIn("Copy", labels)
+        self.assertIn("Duplicate", labels)
+        self.assertIn("Create flashcard from selection", labels)
+        self.assertIn("Delete", labels)
 
         # Ctrl+C copia para o clipboard SEM duplicar imediatamente na tela
         self.assertTrue(view.copy_selected_strokes())
@@ -318,7 +318,9 @@ class LassoClipboardAndFlashcardTests(unittest.TestCase):
         menu = canvas._build_lasso_selection_context_menu()
         self.assertIsNotNone(menu)
         assert menu is not None
-        act_card = next(a for a in menu.actions() if a.text() == "Criar flashcard da seleção")
+        act_card = next(
+            a for a in menu.actions() if a.text() == "Create flashcard from selection"
+        )
         act_card.trigger()
         self._app.processEvents()
         self.assertTrue(overlay.is_open)

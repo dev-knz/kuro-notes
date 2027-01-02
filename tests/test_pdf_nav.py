@@ -261,7 +261,7 @@ class DrawingViewPdfNavTests(unittest.TestCase):
         self.app.processEvents()
         item1 = self.view.pdf_nav_drawer.thumbs_list.item(1)
         self.assertIn("•", item1.text())
-        self.assertIn("anotações", item1.toolTip())
+        self.assertIn("annotated", item1.toolTip())
 
         # Alterna para aba Sumário e clica em capítulo
         self.view.pdf_nav_drawer.set_active_tab(PdfNavDrawer.TAB_TOC)

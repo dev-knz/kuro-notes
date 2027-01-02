@@ -237,11 +237,11 @@ class _DatePickerDialog(QDialog):
 
     def __init__(self, initial: QDate, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Alterar data da tarefa")
+        self.setWindowTitle(i18n.tr("calendar.reschedule_title"))
         self.setModal(True)
         self.setFixedWidth(280)
 
-        label = QLabel("Escolha o dia no calendário:")
+        label = QLabel(i18n.tr("calendar.reschedule_prompt"))
         self.date_edit = QDateEdit(initial, self)
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("dd/MM/yyyy")
@@ -253,9 +253,9 @@ class _DatePickerDialog(QDialog):
         ok_btn = buttons.button(QDialogButtonBox.StandardButton.Ok)
         cancel_btn = buttons.button(QDialogButtonBox.StandardButton.Cancel)
         if ok_btn is not None:
-            ok_btn.setText("Salvar")
+            ok_btn.setText(i18n.tr("dialog.save"))
         if cancel_btn is not None:
-            cancel_btn.setText("Cancelar")
+            cancel_btn.setText(i18n.tr("dialog.cancel"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -662,7 +662,9 @@ class _ReviewDeckRowWidget(QWidget):
         self.review_btn.setIconSize(QSize(10, 10))
         self.review_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.review_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.review_btn.setToolTip(f'Iniciar revisão de "{summary.deck_name}" na aba Flashcards')
+        self.review_btn.setToolTip(
+            i18n.tr("calendar.review_deck_tooltip", deck=summary.deck_name)
+        )
         self.review_btn.clicked.connect(lambda: self.reviewRequested.emit(self.deck_id))
 
         layout = QHBoxLayout(self)
@@ -771,14 +773,14 @@ class CalendarView(QWidget):
         self.prev_month_btn.setFixedSize(26, 26)
         self.prev_month_btn.setIconSize(QSize(13, 13))
         self.prev_month_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.prev_month_btn.setToolTip("Mês anterior")
+        self.prev_month_btn.setToolTip(i18n.tr("calendar.prev_month_tooltip"))
         self.prev_month_btn.clicked.connect(self.prev_month)
 
-        self.today_btn = QPushButton("Today")
+        self.today_btn = QPushButton(i18n.tr("calendar.today"))
         self.today_btn.setObjectName("CalendarNavBtn")
         self.today_btn.setFlat(True)
         self.today_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.today_btn.setToolTip("Ir para a data de hoje")
+        self.today_btn.setToolTip(i18n.tr("calendar.today_tooltip"))
         self.today_btn.clicked.connect(self._on_today_clicked)
 
         self.next_month_btn = QToolButton()
@@ -786,7 +788,7 @@ class CalendarView(QWidget):
         self.next_month_btn.setFixedSize(26, 26)
         self.next_month_btn.setIconSize(QSize(13, 13))
         self.next_month_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.next_month_btn.setToolTip("Próximo mês")
+        self.next_month_btn.setToolTip(i18n.tr("calendar.next_month_tooltip"))
         self.next_month_btn.clicked.connect(self.next_month)
 
         header_row = QHBoxLayout()
@@ -922,14 +924,14 @@ class CalendarView(QWidget):
 
         self.day_badge = QLabel("0/0")
         self.day_badge.setObjectName("PanelBadge")
-        self.day_badge.setToolTip("Tarefas concluídas / total neste dia")
+        self.day_badge.setToolTip(i18n.tr("calendar.day_badge_tooltip"))
         self.day_badge.hide()
 
         self.clear_day_done_btn = QToolButton()
         self.clear_day_done_btn.setObjectName("CalendarIconBtn")
         self.clear_day_done_btn.setIconSize(QSize(13, 13))
         self.clear_day_done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.clear_day_done_btn.setToolTip("Limpar tarefas concluídas deste dia")
+        self.clear_day_done_btn.setToolTip(i18n.tr("calendar.clear_day_done_tooltip"))
         self.clear_day_done_btn.clicked.connect(self.clear_completed_for_selected_date)
         self.clear_day_done_btn.hide()
 
@@ -997,9 +999,7 @@ class CalendarView(QWidget):
         self.schedule_existing_btn.setObjectName("SidebarAction")
         self.schedule_existing_btn.setIconSize(QSize(13, 13))
         self.schedule_existing_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.schedule_existing_btn.setToolTip(
-            "Vincular uma tarefa sem data da barra lateral a este dia"
-        )
+        self.schedule_existing_btn.setToolTip(i18n.tr("calendar.schedule_existing_tooltip"))
         self.schedule_existing_btn.clicked.connect(self._show_schedule_existing_menu)
         self.schedule_existing_btn.hide()
 
@@ -1020,7 +1020,7 @@ class CalendarView(QWidget):
 
         self.day_reviews_badge = QLabel("(0)", self.reviews_section)
         self.day_reviews_badge.setObjectName("CalendarReviewsCount")
-        self.day_reviews_badge.setToolTip("Total de cards com revisão agendada neste dia")
+        self.day_reviews_badge.setToolTip(i18n.tr("calendar.day_reviews_badge_tooltip"))
 
         reviews_hdr = QHBoxLayout()
         reviews_hdr.setContentsMargins(0, 0, 0, 2)
@@ -1648,7 +1648,7 @@ class CalendarView(QWidget):
         day_tasks = self._task_store.tasks_for_date(date)
         if any(t["done"] for t in day_tasks):
             menu.addSeparator()
-            clear_act = menu.addAction(self._icon("trash"), "Limpar concluídas deste dia")
+            clear_act = menu.addAction(self._icon("trash"), i18n.tr("calendar.ctx.clear_day_done"))
             clear_act.triggered.connect(
                 lambda _=False, d=QDate(date): self._task_store.clear_completed_tasks(date=d)
             )
@@ -1688,7 +1688,11 @@ class CalendarView(QWidget):
             task = next((t for t in day_tasks if t["id"] == task_id), None)
             row = self.day_task_list.itemWidget(item)
             if task is not None:
-                toggle_label = "Reabrir tarefa" if task["done"] else "Marcar como concluída"
+                toggle_label = (
+                    i18n.tr("calendar.ctx.reopen_task")
+                    if task["done"]
+                    else i18n.tr("calendar.ctx.complete_task")
+                )
                 toggle_act = menu.addAction(
                     self._icon("check_square" if not task["done"] else "square"),
                     toggle_label,
@@ -1696,37 +1700,43 @@ class CalendarView(QWidget):
                 toggle_act.triggered.connect(lambda: self.toggle_task(task_id))
 
                 if isinstance(row, TaskRowWidget):
-                    edit_act = menu.addAction(self._icon("pencil"), "Editar tarefa")
+                    edit_act = menu.addAction(self._icon("pencil"), i18n.tr("calendar.ctx.edit_task"))
                     edit_act.setShortcut("F2")
                     edit_act.triggered.connect(row.start_edit)
 
                 menu.addSeparator()
                 today = QDate.currentDate()
                 if self._selected_date != today:
-                    to_today = menu.addAction(self._icon("calendar"), "Mover para hoje")
+                    to_today = menu.addAction(
+                        self._icon("calendar"), i18n.tr("calendar.ctx.move_today")
+                    )
                     to_today.triggered.connect(lambda: self.reschedule_task(task_id, today))
 
                 next_day = self._selected_date.addDays(1)
-                to_next = menu.addAction(self._icon("chevron_right"), "Adiar para o dia seguinte")
+                to_next = menu.addAction(
+                    self._icon("chevron_right"), i18n.tr("calendar.ctx.postpone_next_day")
+                )
                 to_next.triggered.connect(lambda: self.reschedule_task(task_id, next_day))
 
-                pick_date = menu.addAction(self._icon("calendar_plus"), "Alterar data…")
+                pick_date = menu.addAction(
+                    self._icon("calendar_plus"), i18n.tr("calendar.ctx.change_date")
+                )
                 pick_date.triggered.connect(lambda: self._prompt_reschedule_task(task_id))
 
                 unschedule = menu.addAction(
-                    self._icon("close"), "Remover data (manter em Tarefas)"
+                    self._icon("close"), i18n.tr("calendar.ctx.remove_date")
                 )
                 unschedule.triggered.connect(lambda: self.reschedule_task(task_id, None))
 
                 menu.addSeparator()
-                del_act = menu.addAction(self._icon("trash"), "Excluir tarefa")
+                del_act = menu.addAction(self._icon("trash"), i18n.tr("calendar.ctx.delete_task"))
                 del_act.setShortcut("Del")
                 del_act.triggered.connect(lambda: self.delete_task(task_id))
 
         if any(t["done"] for t in day_tasks):
             if not menu.isEmpty():
                 menu.addSeparator()
-            clear_act = menu.addAction(self._icon("trash"), "Limpar concluídas deste dia")
+            clear_act = menu.addAction(self._icon("trash"), i18n.tr("calendar.ctx.clear_day_done"))
             clear_act.triggered.connect(self.clear_completed_for_selected_date)
 
         if not menu.isEmpty():
@@ -1794,12 +1804,16 @@ class CalendarView(QWidget):
         self.next_month_btn.setToolTip(i18n.tr("calendar.next_month_tooltip"))
         for idx, lbl in enumerate(self._weekday_labels):
             lbl.setText(i18n.tr(f"calendar.weekday.{idx}"))
+        self.day_badge.setToolTip(i18n.tr("calendar.day_badge_tooltip"))
+        self.clear_day_done_btn.setToolTip(i18n.tr("calendar.clear_day_done_tooltip"))
         self.open_daily_note_btn.setText(i18n.tr("calendar.open_daily_note"))
         self.day_task_input.setPlaceholderText(i18n.tr("calendar.add_task_placeholder"))
         self.day_add_btn.setToolTip(i18n.tr("calendar.add_task_tooltip"))
         self.empty_day_label.setText(i18n.tr("calendar.empty_day"))
         self.schedule_existing_btn.setText(i18n.tr("calendar.schedule_existing"))
+        self.schedule_existing_btn.setToolTip(i18n.tr("calendar.schedule_existing_tooltip"))
         self.reviews_title_label.setText(i18n.tr("calendar.reviews_title"))
+        self.day_reviews_badge.setToolTip(i18n.tr("calendar.day_reviews_badge_tooltip"))
         self.empty_reviews_label.setText(i18n.tr("calendar.empty_reviews"))
         self.legend_daily_note_label.setText(i18n.tr("calendar.legend.daily_note"))
         self.legend_flashcards_label.setText(i18n.tr("calendar.legend.flashcards"))

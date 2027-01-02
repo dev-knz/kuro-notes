@@ -493,7 +493,7 @@ class RightSidebar(QFrame):
         self.reset_cycles_btn.setFixedSize(24, 24)
         self.reset_cycles_btn.setIconSize(QSize(13, 13))
         self.reset_cycles_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.reset_cycles_btn.setToolTip("Zerar contador de ciclos")
+        self.reset_cycles_btn.setToolTip(i18n.tr("pomodoro.reset_cycles_tooltip"))
         self.reset_cycles_btn.clicked.connect(self.reset_pomodoro_cycles)
 
         pomo_actions = QHBoxLayout()
@@ -515,9 +515,9 @@ class RightSidebar(QFrame):
         # Barra segmentada de modo (Foco | Pausa | Longa) dentro do cartão
         self.mode_bar = QFrame(self.pomo_card)
         self.mode_bar.setObjectName("PomodoroModeBar")
-        self.focus_mode_btn = QPushButton("Foco", self.mode_bar)
-        self.short_break_btn = QPushButton("Pausa", self.mode_bar)
-        self.long_break_btn = QPushButton("Longa", self.mode_bar)
+        self.focus_mode_btn = QPushButton(i18n.tr("pomodoro.mode.focus"), self.mode_bar)
+        self.short_break_btn = QPushButton(i18n.tr("pomodoro.mode.short_break"), self.mode_bar)
+        self.long_break_btn = QPushButton(i18n.tr("pomodoro.mode.long_break"), self.mode_bar)
         self._mode_buttons: dict[str, QPushButton] = {
             MODE_FOCUS: self.focus_mode_btn,
             MODE_SHORT_BREAK: self.short_break_btn,
@@ -541,10 +541,10 @@ class RightSidebar(QFrame):
         self.minus_min_btn.setFixedSize(26, 26)
         self.minus_min_btn.setIconSize(QSize(13, 13))
         self.minus_min_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.minus_min_btn.setToolTip("Diminuir 1 minuto")
+        self.minus_min_btn.setToolTip(i18n.tr("pomodoro.minus_min_tooltip"))
         self.minus_min_btn.clicked.connect(lambda: self.adjust_pomodoro_minutes(-1))
 
-        self.status_label = QLabel("Pronto para focar", self.pomo_card)
+        self.status_label = QLabel(i18n.tr("pomodoro.status.ready"), self.pomo_card)
         self.status_label.setObjectName("PomodoroStatus")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -564,7 +564,7 @@ class RightSidebar(QFrame):
         self.plus_min_btn.setFixedSize(26, 26)
         self.plus_min_btn.setIconSize(QSize(13, 13))
         self.plus_min_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.plus_min_btn.setToolTip("Aumentar 1 minuto")
+        self.plus_min_btn.setToolTip(i18n.tr("pomodoro.plus_min_tooltip"))
         self.plus_min_btn.clicked.connect(lambda: self.adjust_pomodoro_minutes(+1))
 
         dial_row = QHBoxLayout()
@@ -590,10 +590,10 @@ class RightSidebar(QFrame):
         self.reset_btn.setFixedSize(30, 30)
         self.reset_btn.setIconSize(QSize(14, 14))
         self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.reset_btn.setToolTip("Reiniciar timer")
+        self.reset_btn.setToolTip(i18n.tr("pomodoro.reset_tooltip"))
         self.reset_btn.clicked.connect(self.reset_pomodoro)
 
-        self.start_pause_btn = QPushButton("Iniciar", self.pomo_card)
+        self.start_pause_btn = QPushButton(i18n.tr("pomodoro.btn.start"), self.pomo_card)
         self.start_pause_btn.setObjectName("PomodoroPrimaryBtn")
         self.start_pause_btn.setFixedHeight(30)
         self.start_pause_btn.setMinimumWidth(0)
@@ -606,7 +606,7 @@ class RightSidebar(QFrame):
         self.skip_btn.setFixedSize(30, 30)
         self.skip_btn.setIconSize(QSize(14, 14))
         self.skip_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.skip_btn.setToolTip("Pular para a próxima etapa")
+        self.skip_btn.setToolTip(i18n.tr("pomodoro.skip_tooltip"))
         self.skip_btn.clicked.connect(self.skip_pomodoro_phase)
 
         controls_row = QHBoxLayout()
@@ -616,11 +616,11 @@ class RightSidebar(QFrame):
         controls_row.addWidget(self.start_pause_btn, 1)
         controls_row.addWidget(self.skip_btn)
 
-        self.cycle_badge = QLabel("0 ciclos", self.pomo_card)
+        self.cycle_badge = QLabel(i18n.tr("pomodoro.cycles_many", count=0), self.pomo_card)
         self.cycle_badge.setObjectName("PanelBadge")
         self.cycle_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.cycle_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        self.cycle_badge.setToolTip("Ciclos de foco concluídos")
+        self.cycle_badge.setToolTip(i18n.tr("pomodoro.cycles_tooltip"))
 
         card_layout = QVBoxLayout(self.pomo_card)
         card_layout.setContentsMargins(8, 10, 8, 10)
@@ -644,20 +644,20 @@ class RightSidebar(QFrame):
 
         # ---- Página 2: Lista de Tarefas ----
         self.tasks_section = QWidget(self)
-        self.tasks_title = QLabel("Tarefas", self.tasks_section)
+        self.tasks_title = QLabel(i18n.tr("tasks.title"), self.tasks_section)
         self.tasks_title.setObjectName("PanelTitle")
         self.tasks_title.setMinimumWidth(0)
         self.tasks_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
         self.tasks_badge = QLabel("0/0", self.tasks_section)
         self.tasks_badge.setObjectName("PanelBadge")
-        self.tasks_badge.setToolTip("Tarefas concluídas / total")
+        self.tasks_badge.setToolTip(i18n.tr("tasks.badge_tooltip"))
 
         self.clear_done_btn = QToolButton(self.tasks_section)
         self.clear_done_btn.setFixedSize(24, 24)
         self.clear_done_btn.setIconSize(QSize(14, 14))
         self.clear_done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.clear_done_btn.setToolTip("Limpar tarefas concluídas")
+        self.clear_done_btn.setToolTip(i18n.tr("tasks.clear_done_tooltip"))
         self.clear_done_btn.clicked.connect(self.clear_completed_tasks)
 
         tasks_header = QHBoxLayout()
@@ -670,14 +670,14 @@ class RightSidebar(QFrame):
         self.task_input = QLineEdit(self.tasks_section)
         self.task_input.setObjectName("TaskInput")
         self.task_input.setMinimumWidth(0)
-        self.task_input.setPlaceholderText("Nova tarefa…  (Enter)")
+        self.task_input.setPlaceholderText(i18n.tr("tasks.input_placeholder"))
         self.task_input.returnPressed.connect(self._on_add_task_submitted)
 
         self.add_task_btn = QToolButton(self.tasks_section)
         self.add_task_btn.setFixedSize(26, 26)
         self.add_task_btn.setIconSize(QSize(15, 15))
         self.add_task_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_task_btn.setToolTip("Adicionar tarefa")
+        self.add_task_btn.setToolTip(i18n.tr("tasks.add_tooltip"))
         self.add_task_btn.clicked.connect(self._on_add_task_submitted)
 
         input_row = QHBoxLayout()
@@ -695,7 +695,7 @@ class RightSidebar(QFrame):
         self.task_list.customContextMenuRequested.connect(self._show_task_context_menu)
         self.task_list.installEventFilter(self)
 
-        self.empty_tasks_label = QLabel("Nenhuma tarefa adicionada", self.tasks_section)
+        self.empty_tasks_label = QLabel(i18n.tr("tasks.empty"), self.tasks_section)
         self.empty_tasks_label.setObjectName("EmptyListLabel")
         self.empty_tasks_label.hide()
 
@@ -1207,7 +1207,11 @@ class RightSidebar(QFrame):
             task = next((t for t in all_tasks if t["id"] == task_id), None)
             row = self.task_list.itemWidget(item)
             if task is not None:
-                toggle_label = "Reabrir tarefa" if task["done"] else "Marcar como concluída"
+                toggle_label = (
+                    i18n.tr("calendar.ctx.reopen_task")
+                    if task["done"]
+                    else i18n.tr("calendar.ctx.complete_task")
+                )
                 toggle_act = menu.addAction(
                     self._icon("check_square" if not task["done"] else "square"),
                     toggle_label,
@@ -1215,7 +1219,9 @@ class RightSidebar(QFrame):
                 toggle_act.triggered.connect(lambda: self.toggle_task(task_id))
 
                 if isinstance(row, TaskRowWidget):
-                    edit_act = menu.addAction(self._icon("pencil"), "Editar tarefa")
+                    edit_act = menu.addAction(
+                        self._icon("pencil"), i18n.tr("calendar.ctx.edit_task")
+                    )
                     edit_act.setShortcut("F2")
                     edit_act.triggered.connect(row.start_edit)
 
@@ -1223,36 +1229,44 @@ class RightSidebar(QFrame):
                 today_iso = QDate.currentDate().toString("yyyy-MM-dd")
                 task_date = task.get("date")
                 if task_date:
-                    view_cal = menu.addAction(self._icon("calendar"), "Ver no calendário")
+                    view_cal = menu.addAction(
+                        self._icon("calendar"), i18n.tr("tasks.ctx.view_in_calendar")
+                    )
                     view_cal.triggered.connect(
                         lambda _=False, d=task_date: self.openDateInCalendarRequested.emit(d)
                     )
                     if task_date != today_iso:
-                        to_today = menu.addAction(self._icon("calendar_plus"), "Mover para hoje")
+                        to_today = menu.addAction(
+                            self._icon("calendar_plus"), i18n.tr("calendar.ctx.move_today")
+                        )
                         to_today.triggered.connect(lambda: self.set_task_date(task_id, today_iso))
-                    clear_date = menu.addAction(self._icon("close"), "Remover data do calendário")
+                    clear_date = menu.addAction(
+                        self._icon("close"), i18n.tr("tasks.ctx.remove_calendar_date")
+                    )
                     clear_date.triggered.connect(lambda: self.set_task_date(task_id, None))
                 else:
                     sched_today = menu.addAction(
-                        self._icon("calendar_plus"), "Agendar para hoje no calendário"
+                        self._icon("calendar_plus"), i18n.tr("tasks.ctx.schedule_today")
                     )
                     sched_today.triggered.connect(lambda: self.set_task_date(task_id, today_iso))
 
                 menu.addSeparator()
-                up_act = menu.addAction(self._icon("chevron_up"), "Mover para cima")
+                up_act = menu.addAction(self._icon("chevron_up"), i18n.tr("tasks.ctx.move_up"))
                 up_act.triggered.connect(lambda: self.move_task(task_id, -1))
-                down_act = menu.addAction(self._icon("chevron_down"), "Mover para baixo")
+                down_act = menu.addAction(
+                    self._icon("chevron_down"), i18n.tr("tasks.ctx.move_down")
+                )
                 down_act.triggered.connect(lambda: self.move_task(task_id, +1))
 
                 menu.addSeparator()
-                del_act = menu.addAction(self._icon("trash"), "Excluir tarefa")
+                del_act = menu.addAction(self._icon("trash"), i18n.tr("calendar.ctx.delete_task"))
                 del_act.setShortcut("Del")
                 del_act.triggered.connect(lambda: self.delete_task(task_id))
 
         if any(t["done"] for t in all_tasks):
             if not menu.isEmpty():
                 menu.addSeparator()
-            clear_act = menu.addAction(self._icon("trash"), "Limpar tarefas concluídas")
+            clear_act = menu.addAction(self._icon("trash"), i18n.tr("tasks.clear_done_tooltip"))
             clear_act.triggered.connect(self.clear_completed_tasks)
 
         if not menu.isEmpty():

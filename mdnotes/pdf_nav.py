@@ -402,9 +402,9 @@ class PdfNavDrawer(QFrame):
             item.setData(PAGE_INDEX_ROLE, info.index)
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
             item.setToolTip(
-                f"Página {info.index + 1} (com anotações)"
+                i18n.tr("pdf.page_annotated_tooltip", num=info.index + 1)
                 if info.has_annotations
-                else f"Página {info.index + 1}"
+                else i18n.tr("pdf.page_tooltip", num=info.index + 1)
             )
             ph = _placeholder_thumbnail(info, dark=dark, border_color=border_col)
             item.setIcon(QIcon(ph))
@@ -428,7 +428,13 @@ class PdfNavDrawer(QFrame):
                 indent = "  " * max(0, min(entry.level - 1, 4))
                 item = QListWidgetItem(f"{indent}{entry.title}  ·  {entry.page_index + 1}")
                 item.setData(PAGE_INDEX_ROLE, entry.page_index)
-                item.setToolTip(f"{entry.title} (Página {entry.page_index + 1})")
+                item.setToolTip(
+                    i18n.tr(
+                        "pdf.outline_page_tooltip",
+                        title=entry.title,
+                        num=entry.page_index + 1,
+                    )
+                )
                 self.toc_list.addItem(item)
         self.toc_list.blockSignals(False)
 
@@ -476,7 +482,9 @@ class PdfNavDrawer(QFrame):
             if item is not None:
                 item.setText(f"{idx + 1} •" if flag_b else str(idx + 1))
                 item.setToolTip(
-                    f"Página {idx + 1} (com anotações)" if flag_b else f"Página {idx + 1}"
+                    i18n.tr("pdf.page_annotated_tooltip", num=idx + 1)
+                    if flag_b
+                    else i18n.tr("pdf.page_tooltip", num=idx + 1)
                 )
         if self.isVisible() and self.active_tab == self.TAB_THUMBS:
             self._schedule_lazy_render()
@@ -603,7 +611,7 @@ class PdfSearchBar(QFrame):
 
         self.query_input = QLineEdit(self)
         self.query_input.setObjectName("PdfSearchInput")
-        self.query_input.setPlaceholderText("Buscar no documento…")
+        self.query_input.setPlaceholderText(i18n.tr("pdf.search.placeholder"))
         self.query_input.setFixedWidth(180)
         self.query_input.textChanged.connect(self.queryChanged.emit)
         self.query_input.installEventFilter(self)
@@ -619,7 +627,7 @@ class PdfSearchBar(QFrame):
         self.prev_btn.setFixedSize(24, 24)
         self.prev_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prev_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.prev_btn.setToolTip("Ocorrência anterior  (Shift+Enter)")
+        self.prev_btn.setToolTip(i18n.tr("pdf.search.prev_tooltip"))
         self.prev_btn.setEnabled(False)
         self.prev_btn.clicked.connect(self.prevRequested.emit)
 
@@ -629,7 +637,7 @@ class PdfSearchBar(QFrame):
         self.next_btn.setFixedSize(24, 24)
         self.next_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.next_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.next_btn.setToolTip("Próxima ocorrência  (Enter)")
+        self.next_btn.setToolTip(i18n.tr("pdf.search.next_tooltip"))
         self.next_btn.setEnabled(False)
         self.next_btn.clicked.connect(self.nextRequested.emit)
 
@@ -639,7 +647,7 @@ class PdfSearchBar(QFrame):
         self.close_btn.setFixedSize(24, 24)
         self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.close_btn.setToolTip("Fechar busca  (Esc)")
+        self.close_btn.setToolTip(i18n.tr("pdf.search.close_tooltip"))
         self.close_btn.clicked.connect(self.close_bar)
 
         lay.addWidget(self.query_input)
@@ -649,6 +657,12 @@ class PdfSearchBar(QFrame):
         lay.addWidget(self.close_btn)
         self.adjustSize()
         self.hide()
+
+    def retranslate_ui(self) -> None:
+        self.query_input.setPlaceholderText(i18n.tr("pdf.search.placeholder"))
+        self.prev_btn.setToolTip(i18n.tr("pdf.search.prev_tooltip"))
+        self.next_btn.setToolTip(i18n.tr("pdf.search.next_tooltip"))
+        self.close_btn.setToolTip(i18n.tr("pdf.search.close_tooltip"))
 
     def query(self) -> str:
         return self.query_input.text()

@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import i18n, icons
 from ..theme import BLUE, DARK, LIGHT, PALETTES, Palette, create_mono_font, create_ui_font, is_dark_theme
 from .formatting import strip_card_formatting
 from .overlay import FlashcardModalOverlay
@@ -333,11 +333,11 @@ class CardBrowserWidget(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
 
-        self.back_btn = QPushButton("Voltar aos baralhos", self)
+        self.back_btn = QPushButton(i18n.tr("flashcards.browser.back"), self)
         self.back_btn.setObjectName("FlashcardsSecondaryBtn")
         self.back_btn.setIconSize(QSize(14, 14))
         self.back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.back_btn.setToolTip("Voltar para a lista de baralhos  (Esc)")
+        self.back_btn.setToolTip(i18n.tr("flashcards.browser.back_tooltip"))
         self.back_btn.clicked.connect(self.backRequested.emit)
 
         self.deck_filter_combo = QComboBox(self)
@@ -346,7 +346,7 @@ class CardBrowserWidget(QWidget):
 
         self.search_input = QLineEdit(self)
         self.search_input.setObjectName("SidebarSearch")
-        self.search_input.setPlaceholderText("Buscar em frente, verso ou tags…")
+        self.search_input.setPlaceholderText(i18n.tr("flashcards.browser.search_placeholder"))
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(self._on_search_text_changed)
         self.search_input.returnPressed.connect(self.flush_search)
@@ -355,7 +355,7 @@ class CardBrowserWidget(QWidget):
         self.count_label = QLabel("0 cards", self)
         self.count_label.setObjectName("PanelBadge")
 
-        self.new_card_btn = QPushButton("Novo card", self)
+        self.new_card_btn = QPushButton(i18n.tr("flashcards.browser.new_card"), self)
         self.new_card_btn.setObjectName("FlashcardsPrimaryBtn")
         self.new_card_btn.setIconSize(QSize(14, 14))
         self.new_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -404,7 +404,7 @@ class CardBrowserWidget(QWidget):
         self.cards_table.setColumnWidth(5, 112)
 
         self.empty_label = QLabel(
-            "Nenhum card encontrado para o filtro atual.",
+            i18n.tr("flashcards.browser.empty"),
             self.table_card,
         )
         self.empty_label.setObjectName("EmptyListLabel")
@@ -581,7 +581,7 @@ class CardBrowserWidget(QWidget):
             edit_btn.setIconSize(QSize(13, 13))
             edit_btn.setFixedSize(26, 26)
             edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            edit_btn.setToolTip("Editar card")
+            edit_btn.setToolTip(i18n.tr("flashcards.browser.edit_tooltip"))
             edit_btn.clicked.connect(lambda _=False, cid=card.id: self.edit_card(cid))
 
             reset_btn = QToolButton(actions_w)
@@ -589,7 +589,7 @@ class CardBrowserWidget(QWidget):
             reset_btn.setIconSize(QSize(13, 13))
             reset_btn.setFixedSize(26, 26)
             reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            reset_btn.setToolTip("Resetar progresso (voltar para Novo)")
+            reset_btn.setToolTip(i18n.tr("flashcards.browser.reset_tooltip"))
             reset_btn.clicked.connect(lambda _=False, cid=card.id: self.reset_card(cid))
 
             del_btn = QToolButton(actions_w)
@@ -597,7 +597,7 @@ class CardBrowserWidget(QWidget):
             del_btn.setIconSize(QSize(13, 13))
             del_btn.setFixedSize(26, 26)
             del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            del_btn.setToolTip("Excluir card")
+            del_btn.setToolTip(i18n.tr("flashcards.browser.delete_tooltip"))
             del_btn.clicked.connect(lambda _=False, cid=card.id: self.delete_card(cid))
 
             act_layout.addWidget(edit_btn)
@@ -800,3 +800,11 @@ class CardBrowserWidget(QWidget):
             event.accept()
             return
         super().keyPressEvent(event)
+
+    def retranslate_ui(self) -> None:
+        self.back_btn.setText(i18n.tr("flashcards.browser.back"))
+        self.back_btn.setToolTip(i18n.tr("flashcards.browser.back_tooltip"))
+        self.search_input.setPlaceholderText(i18n.tr("flashcards.browser.search_placeholder"))
+        self.new_card_btn.setText(i18n.tr("flashcards.browser.new_card"))
+        self.empty_label.setText(i18n.tr("flashcards.browser.empty"))
+        self.refresh()

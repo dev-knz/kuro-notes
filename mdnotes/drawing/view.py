@@ -576,7 +576,7 @@ class DrawingView(QWidget):
         # Grupo 1: Ferramentas (Caneta, Marca-texto, Borracha, Laço, Espaço vertical, Selecionar imagem, Mão, Laser)
         self._tools_group_frame, tools_row = self._toolbar_group()
         self.pen_btn = self._tool_button(
-            "Caneta  (P ou B) — clique novamente para ajustar espessura, pressão e estabilização",
+            i18n.tr("draw.tool.pen"),
             parent=self._tools_group_frame,
         )
         self.pen_btn.setIconSize(QSize(27, 20))
@@ -588,7 +588,7 @@ class DrawingView(QWidget):
         self._width_group = QButtonGroup(self)
         self._width_group.setExclusive(True)
         hl_btn = self._tool_button(
-            "Espessura: Marca-texto (semitransparente)",
+            i18n.tr("draw.tool.highlighter"),
             parent=self._tools_group_frame,
         )
         self._width_group.addButton(hl_btn)
@@ -596,7 +596,7 @@ class DrawingView(QWidget):
         self.width_btns["highlighter"] = hl_btn
 
         self.chalk_btn = self._tool_button(
-            "Giz  (C) — clique novamente para ajustar espessura, pressão, estabilização e som",
+            i18n.tr("drawing.tool.chalk"),
             parent=self._tools_group_frame,
         )
         self.chalk_btn.setIconSize(QSize(27, 20))
@@ -604,7 +604,7 @@ class DrawingView(QWidget):
         self.chalk_btn.installEventFilter(self)
 
         self.eraser_btn = self._tool_button(
-            "Borracha de traço  (E) — apaga o traço inteiro",
+            i18n.tr("draw.tool.eraser"),
             parent=self._tools_group_frame,
         )
         self.shape_btn = self._tool_button(
@@ -616,23 +616,23 @@ class DrawingView(QWidget):
             parent=self._tools_group_frame,
         )
         self.lasso_btn = self._tool_button(
-            "Laço  (L) — selecionar, mover, redimensionar ou editar traços",
+            i18n.tr("draw.tool.lasso"),
             parent=self._tools_group_frame,
         )
         self.insert_space_btn = self._tool_button(
-            "Abrir / fechar espaço vertical  (I) — arraste para baixo ou para cima",
+            i18n.tr("draw.tool.insert_space"),
             parent=self._tools_group_frame,
         )
         self.select_btn = self._tool_button(
-            "Selecionar / mover imagens  (V · Delete para remover)",
+            i18n.tr("draw.tool.select"),
             parent=self._tools_group_frame,
         )
         self.hand_btn = self._tool_button(
-            "Mão  (H) — arrastar a tela (ou segure botão lateral / Espaço)",
+            i18n.tr("draw.tool.hand"),
             parent=self._tools_group_frame,
         )
         self.laser_btn = self._tool_button(
-            "Ponteira laser  (K) — rastro luminoso temporário",
+            i18n.tr("draw.tool.laser"),
             parent=self._tools_group_frame,
         )
         self._tool_group = QButtonGroup(self)
@@ -674,19 +674,19 @@ class DrawingView(QWidget):
         # Grupo 2: Imagem + Undo/Redo (cores e espessuras ficam exclusivamente na barra contextual direita)
         self._style_group_frame, style_row = self._toolbar_group()
         self.image_btn = self._tool_button(
-            "Inserir imagem  (ou Ctrl+V para colar)",
+            i18n.tr("draw.action.insert_image"),
             checkable=False,
             parent=self._style_group_frame,
         )
         self.image_btn.clicked.connect(self.choose_and_insert_image)
         self.undo_btn = self._tool_button(
-            "Desfazer  (Ctrl+Z)",
+            i18n.tr("draw.action.undo"),
             checkable=False,
             parent=self._style_group_frame,
         )
         self.undo_btn.clicked.connect(self.undo)
         self.redo_btn = self._tool_button(
-            "Refazer  (Ctrl+Y)",
+            i18n.tr("draw.action.redo"),
             checkable=False,
             parent=self._style_group_frame,
         )
@@ -700,7 +700,7 @@ class DrawingView(QWidget):
         # Grupo 3: Navegação de página, papel/grade, busca no PDF, exportar e zoom
         self._doc_group_frame, doc_row = self._toolbar_group()
         self.nav_drawer_btn = self._tool_button(
-            "Miniaturas e sumário do documento",
+            i18n.tr("draw.action.nav_drawer"),
             checkable=True,
             parent=self._doc_group_frame,
         )
@@ -768,14 +768,14 @@ class DrawingView(QWidget):
         self.next_page_btn.clicked.connect(self.go_next_page)
 
         self.bg_btn = self._tool_button(
-            "Estilo e cor do papel (lisa / pontilhada / pautada / quadriculada)",
+            i18n.tr("page.section.style"),
             checkable=False,
             parent=self._doc_group_frame,
         )
         self.bg_btn.clicked.connect(self.toggle_page_popover)
 
         self.invert_pdf_btn = self._tool_button(
-            "Inverter cores do PDF (leitura noturna no tema escuro)",
+            i18n.tr("draw.action.invert_pdf"),
             checkable=True,
             parent=self._doc_group_frame,
         )
@@ -783,7 +783,7 @@ class DrawingView(QWidget):
         self.invert_pdf_btn.hide()
 
         self.pdf_search_btn = self._tool_button(
-            "Buscar texto no PDF  (Ctrl+F)",
+            i18n.tr("draw.action.pdf_search"),
             checkable=False,
             parent=self._doc_group_frame,
         )
@@ -1275,7 +1275,7 @@ class DrawingView(QWidget):
         self.selection_copy_btn.setObjectName("DrawToolBtn")
         self.selection_copy_btn.setAutoRaise(True)
         self.selection_copy_btn.setIconSize(QSize(14, 14))
-        self.selection_copy_btn.setToolTip("Copiar seleção  (Ctrl+C)")
+        self.selection_copy_btn.setToolTip(i18n.tr("draw.selection.copy_tooltip"))
         self.selection_copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.selection_copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.selection_copy_btn.clicked.connect(self.copy_selected_strokes)
@@ -1285,7 +1285,7 @@ class DrawingView(QWidget):
         self.selection_duplicate_btn.setObjectName("DrawToolBtn")
         self.selection_duplicate_btn.setAutoRaise(True)
         self.selection_duplicate_btn.setIconSize(QSize(14, 14))
-        self.selection_duplicate_btn.setToolTip("Duplicar seleção  (Ctrl+D)")
+        self.selection_duplicate_btn.setToolTip(i18n.tr("draw.selection.duplicate_tooltip"))
         self.selection_duplicate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.selection_duplicate_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.selection_duplicate_btn.clicked.connect(self.duplicate_selected_strokes)
@@ -1295,7 +1295,7 @@ class DrawingView(QWidget):
         self.selection_flashcard_btn.setObjectName("DrawToolBtn")
         self.selection_flashcard_btn.setAutoRaise(True)
         self.selection_flashcard_btn.setIconSize(QSize(14, 14))
-        self.selection_flashcard_btn.setToolTip("Criar flashcard da seleção  (Ctrl+Shift+F)")
+        self.selection_flashcard_btn.setToolTip(i18n.tr("draw.selection.flashcard_tooltip"))
         self.selection_flashcard_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.selection_flashcard_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.selection_flashcard_btn.clicked.connect(self.request_flashcard_from_selection)
@@ -1305,7 +1305,7 @@ class DrawingView(QWidget):
         self.selection_delete_btn.setObjectName("DrawToolBtn")
         self.selection_delete_btn.setAutoRaise(True)
         self.selection_delete_btn.setIconSize(QSize(14, 14))
-        self.selection_delete_btn.setToolTip("Excluir seleção  (Delete)")
+        self.selection_delete_btn.setToolTip(i18n.tr("draw.selection.delete_tooltip"))
         self.selection_delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.selection_delete_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.selection_delete_btn.clicked.connect(self.delete_selected_strokes)
@@ -1366,7 +1366,11 @@ class DrawingView(QWidget):
         self.minimap_toggle_btn.setChecked(self._minimap_user_visible)
         self.minimap_toggle_btn.setFixedSize(28, 28)
         self.minimap_toggle_btn.setIconSize(QSize(14, 14))
-        self.minimap_toggle_btn.setToolTip("Ocultar / mostrar minimapa de navegação")
+        self.minimap_toggle_btn.setToolTip(
+            i18n.tr("draw.minimap.hide")
+            if self._minimap_user_visible
+            else i18n.tr("draw.minimap.show")
+        )
         self.minimap_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.minimap_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.minimap_toggle_btn.toggled.connect(self.toggle_minimap)
@@ -1770,9 +1774,10 @@ class DrawingView(QWidget):
 
         resolved = self.resolve_palette_color(self._color_slots[idx])
         default_key = DEFAULT_PALETTE_SLOTS[idx]
-        self.color_popover.set_slot_title("Cor")
+        default_label = i18n.tr(f"draw.color.name.{default_key}")
+        self.color_popover.set_slot_title(i18n.tr("color_popover.title"))
         self.color_popover.reset_btn.setToolTip(
-            f"Restaurar cor padrão ({COLOR_LABELS[default_key]})"
+            i18n.tr("color_popover.reset_color_tooltip", color=default_label)
         )
         self.color_popover.set_color(resolved, emit=False)
 
@@ -1794,8 +1799,8 @@ class DrawingView(QWidget):
         current_hex = self.canvas.background_color or (
             PAPER_DARK_DEFAULT if self._is_dark() else PAPER_LIGHT_DEFAULT
         )
-        self.color_popover.set_slot_title("Cor do papel")
-        self.color_popover.reset_btn.setToolTip("Restaurar padrão do tema")
+        self.color_popover.set_slot_title(i18n.tr("color_popover.paper_title"))
+        self.color_popover.reset_btn.setToolTip(i18n.tr("color_popover.reset_theme_tooltip"))
         self.color_popover.set_color(current_hex, emit=False)
 
         self._color_popover_anchor = self.bg_btn
@@ -4379,12 +4384,25 @@ class DrawingView(QWidget):
         self._update_reset_zoom_tooltip()
         self._refresh_focus_mode_btn()
 
+        if hasattr(self, "selection_copy_btn"):
+            self.selection_copy_btn.setToolTip(i18n.tr("draw.selection.copy_tooltip"))
+            self.selection_duplicate_btn.setToolTip(i18n.tr("draw.selection.duplicate_tooltip"))
+            self.selection_flashcard_btn.setToolTip(i18n.tr("draw.selection.flashcard_tooltip"))
+            self.selection_delete_btn.setToolTip(i18n.tr("draw.selection.delete_tooltip"))
+        if hasattr(self, "minimap"):
+            self.minimap.retranslate_ui()
         if hasattr(self, "minimap_toggle_btn"):
             self.minimap_toggle_btn.setToolTip(
                 i18n.tr("draw.minimap.hide")
                 if self._minimap_user_visible
                 else i18n.tr("draw.minimap.show")
             )
+        if hasattr(self, "preset_dock"):
+            self.preset_dock.retranslate_ui()
+        if hasattr(self, "color_popover"):
+            self.color_popover.retranslate_ui()
+        if hasattr(self, "pdf_search_bar"):
+            self.pdf_search_bar.retranslate_ui()
 
         self._refresh_all_color_slot_buttons()
         self.context_tool_dock.retranslate_ui()

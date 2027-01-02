@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import i18n, icons
 from ..drawing_model import (
     COLOR_TOKENS,
     DEFAULT_COLOR,
@@ -467,7 +467,7 @@ class PenPresetDock(QFrame):
                 else (self._palette.text_strong if self._palette is not None else "#37352F")
             )
             self.collapse_btn.setIcon(icons.icon("chevron_right", chevron_color, size=12, stroke=1.8))
-            self.collapse_btn.setToolTip("Expandir dock de presets de caneta")
+            self.collapse_btn.setToolTip(i18n.tr("draw.preset_dock.expand_tooltip"))
         else:
             self.setFixedSize(PEN_DOCK_WIDTH, PEN_DOCK_EXPANDED_HEIGHT)
             self._root_layout.setContentsMargins(3, 8, 3, 6)
@@ -480,7 +480,7 @@ class PenPresetDock(QFrame):
                 else (self._palette.muted if self._palette is not None else "#85837C")
             )
             self.collapse_btn.setIcon(icons.icon("chevron_left", chevron_color, size=10, stroke=1.8))
-            self.collapse_btn.setToolTip("Recolher dock de presets de caneta")
+            self.collapse_btn.setToolTip(i18n.tr("draw.preset_dock.collapse_tooltip"))
         style = self.style()
         if style is not None:
             style.unpolish(self)
@@ -493,17 +493,28 @@ class PenPresetDock(QFrame):
         self._sync_collapsed_appearance()
         self.update()
 
+    def retranslate_ui(self) -> None:
+        self._refresh_buttons()
+        self._sync_collapsed_appearance()
+
     def _slot_tooltip(self, idx: int, preset: PenPreset) -> str:
-        kind = "Marca-texto" if preset.tool == PEN_PRESET_TOOL_HIGHLIGHTER else "Caneta"
+        kind = (
+            i18n.tr("draw.preset_dock.kind_highlighter")
+            if preset.tool == PEN_PRESET_TOOL_HIGHLIGHTER
+            else i18n.tr("draw.preset_dock.kind_pen")
+        )
         title = preset.label or f"Preset {idx + 1}"
         width_str = f"{preset.width:.1f}".rstrip("0").rstrip(".")
         if preset.color == DEFAULT_COLOR:
-            color_desc = "Adaptativa"
+            color_desc = i18n.tr("draw.preset_dock.color_adaptive")
         else:
             color_desc = preset.resolved_color(dark_surface=self._dark_surface).upper()
-        return (
-            f"{title} ({kind} · {width_str} px · {color_desc})\n"
-            "Botão direito para salvar a configuração atual ou restaurar padrão"
+        return i18n.tr(
+            "draw.preset_dock.slot_tooltip",
+            title=title,
+            kind=kind,
+            width=width_str,
+            color=color_desc,
         )
 
     def _refresh_buttons(self) -> None:
@@ -529,8 +540,8 @@ class PenPresetDock(QFrame):
 
     def _open_slot_context_menu(self, index: int, global_pos: QPoint) -> None:
         menu = QMenu(self)
-        save_act = menu.addAction(f"Salvar caneta atual no slot {index + 1}")
-        reset_act = menu.addAction(f"Restaurar padrão do slot {index + 1}")
+        save_act = menu.addAction(i18n.tr("draw.preset_dock.save_slot", num=index + 1))
+        reset_act = menu.addAction(i18n.tr("draw.preset_dock.reset_slot", num=index + 1))
         chosen = menu.exec(global_pos)
         if chosen is save_act:
             self.savePresetRequested.emit(index)

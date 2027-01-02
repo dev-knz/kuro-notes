@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, storage, theme
+from . import i18n, icons, storage, theme
 from .document_tabs import (
     GRAPH_GLOBAL_TAB_PATH,
     GRAPH_LOCAL_TAB_PATH,
@@ -194,16 +194,13 @@ class DocumentPane(QFrame):
         self.tab_bar.interacted.connect(lambda: self.activated.emit(self))
 
         # Rótulo oculto mantido para compatibilidade programática
-        self.header_title = QLabel("Nenhuma nota aberta", self.header)
+        self.header_title = QLabel(i18n.tr("editor.empty_message"), self.header)
         self.header_title.setObjectName("PaneTitle")
         self.header_title.hide()
 
-        self._fallback_read_only_badge = QLabel("Somente leitura", self.header)
+        self._fallback_read_only_badge = QLabel(i18n.tr("topbar.status.readonly"), self.header)
         self._fallback_read_only_badge.setObjectName("PaneReadOnlyBadge")
-        self._fallback_read_only_badge.setToolTip(
-            "Este arquivo já está aberto para edição no outro painel; "
-            "as alterações salvas lá são refletidas aqui automaticamente."
-        )
+        self._fallback_read_only_badge.setToolTip(i18n.tr("pane.read_only_tooltip"))
         self._fallback_read_only_badge.hide()
 
         self.header_stats = QLabel("", self.header)
@@ -213,11 +210,11 @@ class DocumentPane(QFrame):
 
         self.create_card_btn = QToolButton(self.header)
         self.create_card_btn.setObjectName("PaneCreateCardBtn")
-        self.create_card_btn.setText("Criar card")
+        self.create_card_btn.setText(i18n.tr("topbar.create_card"))
         self.create_card_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.create_card_btn.setIconSize(QSize(13, 13))
         self.create_card_btn.setFixedHeight(22)
-        self.create_card_btn.setToolTip("Criar flashcard a partir deste documento  (Ctrl+Shift+F)")
+        self.create_card_btn.setToolTip(i18n.tr("topbar.create_card_tooltip"))
         self.create_card_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.create_card_btn.installEventFilter(self)
         self.create_card_btn.clicked.connect(
@@ -238,7 +235,7 @@ class DocumentPane(QFrame):
             self.close_btn.setObjectName("PaneCloseBtn")
             self.close_btn.setIconSize(QSize(13, 13))
             self.close_btn.setFixedSize(QSize(22, 22))
-            self.close_btn.setToolTip("Fechar painel dividido  (Ctrl+\\)")
+            self.close_btn.setToolTip(i18n.tr("pane.close_split_tooltip"))
             self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self.close_btn.clicked.connect(self.closeRequested)
             self._header_layout.addWidget(self.close_btn)
@@ -625,6 +622,18 @@ class DocumentPane(QFrame):
             self._drawing_view.toggle_minimap(bool(visible), persist=persist)
 
     def retranslate_ui(self) -> None:
+        self._fallback_read_only_badge.setText(i18n.tr("topbar.status.readonly"))
+        self._fallback_read_only_badge.setToolTip(i18n.tr("pane.read_only_tooltip"))
+        self.create_card_btn.setText(i18n.tr("topbar.create_card"))
+        self.create_card_btn.setToolTip(i18n.tr("topbar.create_card_tooltip"))
+        if self.close_btn is not None:
+            self.close_btn.setToolTip(i18n.tr("pane.close_split_tooltip"))
+        tabs = getattr(self.tab_bar, "_tabs", ())
+        for tab in tabs.values() if isinstance(tabs, dict) else tabs:
+            tab.read_only_badge.setText(i18n.tr("topbar.status.readonly"))
+            tab.read_only_badge.setToolTip(i18n.tr("pane.read_only_tooltip"))
+            tab.dirty_dot.setToolTip(i18n.tr("pane.dirty_tooltip"))
+            tab.close_btn.setToolTip(i18n.tr("pane.close_tab_tooltip"))
         if self._format_bar is not None:
             self._format_bar.retranslate_ui()
         if self._editor is not None and hasattr(self._editor, "retranslate_ui"):

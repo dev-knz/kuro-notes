@@ -3162,3 +3162,5 @@ class FlashcardsWidget(QWidget):
                 self._render_study_card()
         if hasattr(self.overlay, "retranslate_ui"):
             self.overlay.retranslate_ui()
+        if hasattr(self, "browser_page") and hasattr(self.browser_page, "retranslate_ui"):
+            self.browser_page.retranslate_ui()
