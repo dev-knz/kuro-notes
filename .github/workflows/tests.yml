@@ -80,7 +80,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .
+          pip install ".[dev]"
 
       - name: Run full test suite
-        run: python -X faulthandler -m unittest discover -s tests -v
+        run: python -X faulthandler -m pytest -n auto --maxprocesses=4 --dist loadfile
