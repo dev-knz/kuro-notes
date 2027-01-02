@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import tempfile
@@ -18,6 +19,106 @@ from mdnotes.settings_dialog import SETTINGS_TAB_GENERAL, SETTINGS_TAB_SHORTCUTS
 from mdnotes.window import MainWindow
 
 _PLACEHOLDER_RE = re.compile(r"\{[a-zA-Z0-9_]+\}")
+
+_UI_METHOD_CALLS = frozenset(
+    {
+        "setToolTip",
+        "setPlaceholderText",
+        "setStatusTip",
+        "setWindowTitle",
+        "setText",
+        "setWhatsThis",
+        "addAction",
+        "addTab",
+        "setTabText",
+        "set_slot_title",
+        "_tool_button",
+        "set_full_text",
+    }
+)
+_UI_WIDGET_CTORS = frozenset(
+    {
+        "QLabel",
+        "QPushButton",
+        "QCheckBox",
+        "QAction",
+        "QRadioButton",
+        "QToolButton",
+    }
+)
+_PT_DIACRITIC_RE = re.compile(r"[áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ]")
+_PT_SHORTCUT_OR_RE = re.compile(r"\s+ou\s+", re.IGNORECASE)
+_PT_UI_WORDS_RE = re.compile(
+    r"\b(?:"
+    r"recolher|expandir|mostrar|ocultar|fechar|abrir|salvar|excluir|remover|apagar|"
+    r"cancelar|confirmar|criar|adicionar|editar|renomear|mover|copiar|colar|limpar|duplicar|"
+    r"resetar|escolher|atualizar|ordenado|somente\s+leitura|"
+    r"buscar|pesquisar|filtrar|selecionar|alternar|ativar|desativar|silenciar|"
+    r"reiniciar|iniciar|pausar|retomar|pular|zerar|aumentar|diminuir|exportar|importar|"
+    r"anterior|proximo|hoje|amanha|ontem|semana|mes|ano|dia|dias|hora|horas|minuto|minutos|"
+    r"nota|notas|tarefa|tarefas|pasta|pastas|caderno|cadernos|desenho|desenhos|pagina|paginas|"
+    r"baralho|baralhos|atalho|atalhos|configuracoes|preferencias|idioma|tema|claro|escuro|"
+    r"caneta|borracha|laco|fita|giz|papel|grade|pauta|fundo|cor|cores|espessura|tamanho|"
+    r"barra\s+lateral|tela\s+dividida|modo\s+foco|quadro\s+infinito|clique\s+para|"
+    r"digite|nenhum|nenhuma|vazio|vazia|sem\s+resultados|carregando|aguarde|erro\s+ao"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Exceções legítimas (arquivo relativo com '/', string exata).
+# Mantenha estritamente mínimo e justificado por comentário.
+_PT_UI_ALLOWLIST: frozenset[tuple[str, str]] = frozenset()
+
+
+def _extract_literal_strings(node: ast.AST) -> list[str]:
+    """Extrai strings literais de constantes, f-strings, concatenações (+) e ternários."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.JoinedStr):
+        parts = [
+            v.value
+            for v in node.values
+            if isinstance(v, ast.Constant) and isinstance(v.value, str)
+        ]
+        return ["".join(parts)] if parts else []
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _extract_literal_strings(node.left) + _extract_literal_strings(node.right)
+    if isinstance(node, ast.IfExp):
+        return _extract_literal_strings(node.body) + _extract_literal_strings(node.orelse)
+    return []
+
+
+def _looks_like_pt_br_ui_text(text: str) -> bool:
+    if not text or not text.strip():
+        return False
+    return bool(
+        _PT_DIACRITIC_RE.search(text)
+        or _PT_SHORTCUT_OR_RE.search(text)
+        or _PT_UI_WORDS_RE.search(text)
+    )
+
+
+def _find_pt_br_ui_literals_in_source(source: str, rel_path: str) -> list[tuple[int, str, str]]:
+    """Retorna lista de (linha, chamada_ui, texto) para literais pt_BR em chamadas de UI."""
+    tree = ast.parse(source, filename=rel_path)
+    violations: list[tuple[int, str, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        call_name: str | None = None
+        if isinstance(node.func, ast.Attribute) and node.func.attr in _UI_METHOD_CALLS:
+            call_name = node.func.attr
+        elif isinstance(node.func, ast.Name) and node.func.id in _UI_WIDGET_CTORS:
+            call_name = node.func.id
+        if call_name is None:
+            continue
+        for arg in list(node.args) + [kw.value for kw in node.keywords]:
+            for literal in _extract_literal_strings(arg):
+                if (rel_path, literal) in _PT_UI_ALLOWLIST:
+                    continue
+                if _looks_like_pt_br_ui_text(literal):
+                    violations.append((node.lineno, call_name, literal))
+    return violations
 
 
 class I18nModuleTests(unittest.TestCase):
@@ -59,6 +160,41 @@ class I18nModuleTests(unittest.TestCase):
                 pt_ph,
                 msg=f"Placeholders divergentes na chave '{key}': en={en_ph}, pt_BR={pt_ph}",
             )
+
+    def test_no_hardcoded_pt_br_ui_literals_outside_i18n(self) -> None:
+        """Trava estática (AST): bloqueia literais em pt_BR em chamadas de UI fora de i18n.py."""
+        repo_root = Path(__file__).resolve().parent.parent
+        mdnotes_dir = repo_root / "mdnotes"
+        found: list[str] = []
+        for py_path in sorted(mdnotes_dir.rglob("*.py")):
+            if py_path.name == "i18n.py":
+                continue
+            rel = py_path.relative_to(repo_root).as_posix()
+            source = py_path.read_text(encoding="utf-8")
+            for lineno, call_name, literal in _find_pt_br_ui_literals_in_source(source, rel):
+                snippet = literal.replace("\n", "\\n")
+                found.append(f"{rel}:{lineno} [{call_name}] -> {snippet!r}")
+        self.assertEqual(
+            found,
+            [],
+            msg=(
+                "Literais em pt_BR encontrados fora de mdnotes/i18n.py "
+                "(mova para i18n.tr(...) ou justifique em _PT_UI_ALLOWLIST):\n  "
+                + "\n  ".join(found)
+            ),
+        )
+
+    def test_ast_guard_detects_pt_br_and_allows_english(self) -> None:
+        sample = (
+            'btn.setToolTip("Recolher painel (Ctrl+1 ou Ctrl+2)")\n'
+            'lbl = QLabel(f"Página {n} (com anotações)")\n'
+            'ok_btn.setText("Salvar")\n'
+            'en_lbl = QLabel("No notes or tasks in this folder")\n'
+            'en_btn = QPushButton("Open a note or drawing")\n'
+        )
+        hits = _find_pt_br_ui_literals_in_source(sample, "mdnotes/sample.py")
+        self.assertEqual(len(hits), 3)
+        self.assertEqual([h[1] for h in hits], ["setToolTip", "QLabel", "setText"])
 
     def test_normalize_language_and_formatting(self) -> None:
         self.assertEqual(i18n.normalize_language(None), "en")
