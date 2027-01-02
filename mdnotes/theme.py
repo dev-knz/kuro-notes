@@ -689,7 +689,6 @@ QPushButton#ViewTabBtn {{
     font-family: "Iosevka Nerd Font", "Iosevka", "JetBrains Mono", monospace;
     font-size: 12.5px;
     font-weight: 400;
-    letter-spacing: 0.2px;
 }}
 QPushButton#ViewTabBtn:hover {{
     color: {p.text_strong};

@@ -335,7 +335,7 @@ class MainWindow(QMainWindow):
 
         tab_bar_layout = QHBoxLayout(self.view_tab_bar)
         tab_bar_layout.setContentsMargins(0, 0, 0, 0)
-        tab_bar_layout.setSpacing(8)
+        tab_bar_layout.setSpacing(6)
         tab_bar_layout.addWidget(self.today_tab_btn)
         tab_bar_layout.addWidget(self.notes_tab_btn)
         tab_bar_layout.addWidget(self.calendar_tab_btn)
@@ -513,7 +513,7 @@ class MainWindow(QMainWindow):
         self.topbar_left_content.setFixedHeight(43)
         left_content_layout = QHBoxLayout(self.topbar_left_content)
         left_content_layout.setContentsMargins(0, 0, 0, 0)
-        left_content_layout.setSpacing(8)
+        left_content_layout.setSpacing(4)
         left_content_layout.addWidget(self.toggle_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         left_content_layout.addWidget(self.view_tab_bar, 0, Qt.AlignmentFlag.AlignBottom)
 
@@ -542,8 +542,8 @@ class MainWindow(QMainWindow):
         self.topbar.setObjectName("TopBar")
         self.topbar.setFixedHeight(44)
         top_layout = QHBoxLayout(self.topbar)
-        top_layout.setContentsMargins(8, 0, 8, 0)
-        top_layout.setSpacing(6)
+        top_layout.setContentsMargins(6, 0, 6, 0)
+        top_layout.setSpacing(4)
         top_layout.addWidget(self.topbar_left_slot, 1)
         top_layout.addWidget(self.command_bar, 0, Qt.AlignmentFlag.AlignVCenter)
         top_layout.addWidget(self.topbar_right_slot, 1)
@@ -839,14 +839,23 @@ class MainWindow(QMainWindow):
             return
         if not self.topbar.isVisible():
             return
+        if self.view_tab_bar.layout() is not None:
+            self.view_tab_bar.layout().activate()
+        if self.topbar_left_content.layout() is not None:
+            self.topbar_left_content.layout().activate()
         left_w = self.topbar_left_content.sizeHint().width()
         right_w = self.topbar_right_content.sizeHint().width()
         total_w = self.topbar.width()
         if total_w <= 0:
             total_w = self.width()
+        top_layout = self.topbar.layout()
+        if top_layout is not None:
+            margins = top_layout.contentsMargins()
+            overhead = margins.left() + margins.right() + (2 * max(0, top_layout.spacing()))
+        else:
+            overhead = 20
         side_w = max(left_w, right_w)
-        # 16px margens horizontais + 12px espaçamento entre os 3 slots
-        avail_center = total_w - (2 * side_w) - 28
+        avail_center = total_w - (2 * side_w) - overhead
         self.command_bar.setMaximumWidth(480)
         if avail_center >= 300:
             self.topbar_left_slot.setMinimumWidth(side_w)
@@ -859,7 +868,7 @@ class MainWindow(QMainWindow):
         else:
             self.topbar_left_slot.setMinimumWidth(left_w)
             self.topbar_right_slot.setMinimumWidth(right_w)
-            narrow_w = max(168, min(480, total_w - left_w - right_w - 28))
+            narrow_w = max(168, min(480, total_w - left_w - right_w - overhead))
             self.command_bar.setMinimumWidth(narrow_w)
 
     def _sync_document_tab_bar_host(self) -> None:
