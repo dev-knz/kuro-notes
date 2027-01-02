@@ -453,7 +453,7 @@ class SplitViewTests(unittest.TestCase):
         self.assertFalse(win.left_pane.editor.read_only)
         self.assertTrue(win.right_pane.read_only)
         self.assertFalse(win.right_pane.read_only_badge.isHidden())
-        self.assertEqual(win.right_pane.read_only_badge.text(), "Somente leitura")
+        self.assertEqual(win.right_pane.read_only_badge.text(), "Read-only")
         self.assertTrue(win.right_pane.editor.read_only)
 
         # Tentativa forçada de salvamento vinda do painel somente leitura é ignorada

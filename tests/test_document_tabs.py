@@ -403,7 +403,7 @@ class DocumentTabsTests(unittest.TestCase):
         self.assertTrue(left_tab.read_only_badge.isHidden())
         self.assertTrue(right_tab.is_read_only)
         self.assertFalse(right_tab.read_only_badge.isHidden())
-        self.assertEqual(right_tab.read_only_badge.text(), "Somente leitura")
+        self.assertEqual(right_tab.read_only_badge.text(), "Read-only")
 
         # Abrir NotaB no painel esquerdo promove a aba duplicada do painel direito para editável
         win.set_active_pane(win.left_pane)

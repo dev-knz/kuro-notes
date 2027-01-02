@@ -314,10 +314,12 @@ class PdfTextSelectionAndBridgeWindowTests(unittest.TestCase):
         self.assertIsNotNone(menu)
         assert menu is not None
         labels = [a.text() for a in menu.actions() if not a.isSeparator()]
-        self.assertIn("Criar flashcard da seleção", labels)
+        self.assertIn("Create flashcard from selection", labels)
 
         # Acionar a ação do menu de contexto abre o modal rápido com texto e página 4
-        act = next(a for a in menu.actions() if a.text() == "Criar flashcard da seleção")
+        act = next(
+            a for a in menu.actions() if a.text() == "Create flashcard from selection"
+        )
         act.trigger()
         self._app.processEvents()
 

@@ -2374,8 +2374,8 @@ class UnifiedStudySessionTests(unittest.TestCase):
 
         self.assertTrue(self.widget.overlay.is_open)
         self.assertEqual(self.widget.overlay.title_label.text(), "Estatísticas de Estudo")
-        self.assertIn("50,0%", self.widget.overlay.stats_retention_badge.text())
-        self.assertIn("2 revisões", self.widget.overlay.stats_retention_badge.text())
+        self.assertIn("50.0%", self.widget.overlay.stats_retention_badge.text())
+        self.assertIn("2 reviews", self.widget.overlay.stats_retention_badge.text())
 
         # Dimensões responsivas: 860px em 1080p e altura máxima de 80% da janela
         from PySide6.QtGui import QFont
