@@ -290,7 +290,7 @@ class MainWindow(QMainWindow):
         self.toggle_btn.setObjectName("TopBarIconBtn")
         self.toggle_btn.setFixedSize(28, 28)
         self.toggle_btn.setIconSize(QSize(16, 16))
-        self.toggle_btn.setToolTip("Mostrar/ocultar barra lateral  (Ctrl+Shift+B)")
+        self.toggle_btn.setToolTip(i18n.tr("topbar.left_sidebar_tooltip"))
         self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_btn.clicked.connect(self.toggle_sidebar)
 
@@ -420,7 +420,7 @@ class MainWindow(QMainWindow):
         self.right_toggle_btn.setProperty("pomodoroAlert", False)
         self.right_toggle_btn.setIconSize(QSize(16, 16))
         self.right_toggle_btn.setToolTip(
-            "Mostrar/ocultar barra lateral direita — Pomodoro e Tarefas  (Ctrl+Shift+\\)"
+            i18n.tr("topbar.right_sidebar_collapse_tooltip", or_sep=i18n.tr("shortcut.or"))
         )
         self.right_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.right_toggle_btn.clicked.connect(self.toggle_right_sidebar)
@@ -441,19 +441,19 @@ class MainWindow(QMainWindow):
 
         self.find_prev_btn = QToolButton()
         self.find_prev_btn.setIconSize(QSize(14, 14))
-        self.find_prev_btn.setToolTip("Anterior  (Shift+Enter)")
+        self.find_prev_btn.setToolTip(i18n.tr("topbar.find_prev_tooltip"))
         self.find_prev_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.find_prev_btn.clicked.connect(lambda: self._find_step(backward=True))
 
         self.find_next_btn = QToolButton()
         self.find_next_btn.setIconSize(QSize(14, 14))
-        self.find_next_btn.setToolTip("Próximo  (Enter)")
+        self.find_next_btn.setToolTip(i18n.tr("topbar.find_next_tooltip"))
         self.find_next_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.find_next_btn.clicked.connect(lambda: self._find_step(backward=False))
 
         self.find_close_btn = QToolButton()
         self.find_close_btn.setIconSize(QSize(14, 14))
-        self.find_close_btn.setToolTip("Fechar busca  (Esc)")
+        self.find_close_btn.setToolTip(i18n.tr("topbar.find_close_tooltip"))
         self.find_close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.find_close_btn.clicked.connect(self.close_find_bar)
 
@@ -1495,7 +1495,9 @@ class MainWindow(QMainWindow):
         self.split_btn.setChecked(is_open)
         self.split_btn.blockSignals(False)
         self.split_btn.setToolTip(
-            "Fechar tela dividida  (Ctrl+\\)" if is_open else "Dividir tela  (Ctrl+\\)"
+            i18n.tr("topbar.split_open_tooltip")
+            if is_open
+            else i18n.tr("topbar.split_closed_tooltip")
         )
 
     @property
@@ -3736,10 +3738,12 @@ class MainWindow(QMainWindow):
 
     def _update_right_sidebar_toggle_tooltip(self, visible: bool | None = None) -> None:
         is_vis = self._right_sidebar_visible() if visible is None else bool(visible)
-        action = "Recolher" if is_vis else "Expandir"
-        self.right_toggle_btn.setToolTip(
-            f"{action} barra lateral direita — Pomodoro e Tarefas  (Ctrl+Shift+\\ ou Ctrl+Alt+B)"
+        key = (
+            "topbar.right_sidebar_collapse_tooltip"
+            if is_vis
+            else "topbar.right_sidebar_expand_tooltip"
         )
+        self.right_toggle_btn.setToolTip(i18n.tr(key, or_sep=i18n.tr("shortcut.or")))
 
     def _set_right_sidebar_visible(self, show: bool) -> None:
         sizes = self.splitter.sizes()
@@ -4107,6 +4111,7 @@ class MainWindow(QMainWindow):
         self.command_bar.retranslate_ui()
         self.quick_switcher.retranslate_ui()
 
+        self.toggle_btn.setToolTip(i18n.tr("topbar.left_sidebar_tooltip"))
         self.backlinks_count_btn.setToolTip(i18n.tr("connections.footer_tooltip"))
         self.create_card_btn.setText("")
         self.create_card_btn.setToolTip(i18n.tr("topbar.create_card_tooltip"))
@@ -4118,8 +4123,11 @@ class MainWindow(QMainWindow):
             if self.is_split_open
             else i18n.tr("topbar.split_closed_tooltip")
         )
-        self.right_toggle_btn.setToolTip(i18n.tr("topbar.right_sidebar_tooltip"))
+        self._update_right_sidebar_toggle_tooltip()
         self.find_input.setPlaceholderText(i18n.tr("topbar.find_placeholder"))
+        self.find_prev_btn.setToolTip(i18n.tr("topbar.find_prev_tooltip"))
+        self.find_next_btn.setToolTip(i18n.tr("topbar.find_next_tooltip"))
+        self.find_close_btn.setToolTip(i18n.tr("topbar.find_close_tooltip"))
 
         self.sidebar.retranslate_ui()
         self.right_sidebar.retranslate_ui()

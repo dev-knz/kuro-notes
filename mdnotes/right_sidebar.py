@@ -225,7 +225,7 @@ class TaskRowWidget(QWidget):
         self.check_btn = QToolButton(self)
         self.check_btn.setIconSize(QSize(15, 15))
         self.check_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.check_btn.setToolTip("Concluir / reabrir tarefa  (Espaço)")
+        self.check_btn.setToolTip(i18n.tr("tasks.toggle_tooltip"))
         self.check_btn.clicked.connect(lambda: self.toggled.emit(self.task_id))
 
         self.label = QLabel(text, self)
@@ -252,7 +252,7 @@ class TaskRowWidget(QWidget):
         self.delete_btn = QToolButton(self)
         self.delete_btn.setIconSize(QSize(13, 13))
         self.delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.delete_btn.setToolTip("Excluir tarefa  (Del)")
+        self.delete_btn.setToolTip(i18n.tr("tasks.delete_tooltip"))
         self.delete_btn.clicked.connect(lambda: self.deleted.emit(self.task_id))
 
         layout = QHBoxLayout(self)
@@ -853,9 +853,9 @@ class RightSidebar(QFrame):
         self.sound_toggle_btn.blockSignals(False)
         self.sound_toggle_btn.setIcon(icons.icon(icon_name, color, size=13))
         self.sound_toggle_btn.setToolTip(
-            "Som do Pomodoro ativado — clique para silenciar"
+            i18n.tr("pomodoro.sound_on_tooltip")
             if self._sound_enabled
-            else "Som do Pomodoro silenciado — clique para ativar"
+            else i18n.tr("pomodoro.sound_off_tooltip")
         )
 
     def set_pomodoro_collapsed(self, collapsed: bool) -> None:
@@ -1013,9 +1013,24 @@ class RightSidebar(QFrame):
         self.focus_mode_btn.setText(i18n.tr("pomodoro.mode.focus"))
         self.short_break_btn.setText(i18n.tr("pomodoro.mode.short_break"))
         self.long_break_btn.setText(i18n.tr("pomodoro.mode.long_break"))
+        self.reset_cycles_btn.setToolTip(i18n.tr("pomodoro.reset_cycles_tooltip"))
+        self.minus_min_btn.setToolTip(i18n.tr("pomodoro.minus_min_tooltip"))
+        self.plus_min_btn.setToolTip(i18n.tr("pomodoro.plus_min_tooltip"))
+        self.reset_btn.setToolTip(i18n.tr("pomodoro.reset_tooltip"))
+        self.skip_btn.setToolTip(i18n.tr("pomodoro.skip_tooltip"))
+        self.cycle_badge.setToolTip(i18n.tr("pomodoro.cycles_tooltip"))
+        self._update_sound_button_ui()
         self.tasks_title.setText(i18n.tr("tasks.title"))
+        self.tasks_badge.setToolTip(i18n.tr("tasks.badge_tooltip"))
+        self.clear_done_btn.setToolTip(i18n.tr("tasks.clear_done_tooltip"))
+        self.add_task_btn.setToolTip(i18n.tr("tasks.add_tooltip"))
         self.empty_tasks_label.setText(i18n.tr("tasks.empty"))
         self.task_input.setPlaceholderText(i18n.tr("tasks.input_placeholder"))
+        for i in range(self.task_list.count()):
+            widget = self.task_list.itemWidget(self.task_list.item(i))
+            if isinstance(widget, TaskRowWidget):
+                widget.check_btn.setToolTip(i18n.tr("tasks.toggle_tooltip"))
+                widget.delete_btn.setToolTip(i18n.tr("tasks.delete_tooltip"))
         self.calculator.retranslate_ui()
         self.backlinks_panel.retranslate_ui()
         self._update_pomodoro_ui()

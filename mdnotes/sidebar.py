@@ -562,7 +562,9 @@ class Sidebar(QFrame):
         item.setFont(0, file_font)
         item.setData(0, PATH_ROLE, str(path))
         item.setData(0, IS_DIR_ROLE, False)
-        item.setToolTip(0, f"Fixada · {rel_tip}" if is_pinned else rel_tip)
+        item.setToolTip(
+            0, f"{i18n.tr('sidebar.pinned_prefix')} · {rel_tip}" if is_pinned else rel_tip
+        )
         item.setFlags(
             item.flags()
             | Qt.ItemFlag.ItemIsEditable

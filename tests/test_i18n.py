@@ -559,6 +559,77 @@ class I18nSettingsIntegrationTests(unittest.TestCase):
             win2.deleteLater()
             self._app.processEvents()
 
+    def test_right_sidebar_toggle_and_neighbor_tooltips_i18n(self) -> None:
+        """Tooltip do toggle da barra lateral direita e vizinhos não vazam pt_BR em inglês."""
+        from mdnotes.tooltip import split_tooltip_shortcut
+        from mdnotes.window import MainWindow
+
+        pt_leaks = ("Recolher", "Expandir", "barra lateral", "Tarefas", " ou ")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings_path = str(Path(tmp) / "tooltip_i18n.ini")
+            settings = QSettings(settings_path, QSettings.Format.IniFormat)
+            win = MainWindow(settings=settings)
+            win.resize(1100, 720)
+            win.show()
+            self._app.processEvents()
+
+            try:
+                # 1. Em inglês: barra direita expandida
+                self.assertEqual(win.language, i18n.LANG_EN)
+                self.assertFalse(win.right_sidebar.isHidden())
+                tip_expanded_en = win.right_toggle_btn.toolTip()
+                label_en, shortcut_en = split_tooltip_shortcut(tip_expanded_en)
+                self.assertIn("Collapse", label_en)
+                self.assertEqual(shortcut_en, "Ctrl+Shift+\\ or Ctrl+Alt+B")
+                for leaked in pt_leaks:
+                    self.assertNotIn(leaked, tip_expanded_en)
+                    self.assertNotIn(leaked, shortcut_en)
+
+                # Vizinhos da topbar e painel direito em inglês
+                self.assertIn("Toggle left sidebar", win.toggle_btn.toolTip())
+                self.assertIn("Split view", win.split_btn.toolTip())
+                self.assertNotIn("Som do Pomodoro", win.right_sidebar.sound_toggle_btn.toolTip())
+                self.assertEqual(win.right_sidebar.reset_btn.toolTip(), "Reset timer")
+                self.assertEqual(win.right_sidebar.add_task_btn.toolTip(), "Add task")
+
+                # 2. Em inglês: recolhe a barra direita -> estado Expand também em inglês
+                win.right_toggle_btn.click()
+                self._app.processEvents()
+                self.assertTrue(win.right_sidebar.isHidden())
+                tip_collapsed_en = win.right_toggle_btn.toolTip()
+                label_col_en, shortcut_col_en = split_tooltip_shortcut(tip_collapsed_en)
+                self.assertIn("Expand", label_col_en)
+                self.assertEqual(shortcut_col_en, "Ctrl+Shift+\\ or Ctrl+Alt+B")
+                for leaked in pt_leaks:
+                    self.assertNotIn(leaked, tip_collapsed_en)
+                    self.assertNotIn(leaked, shortcut_col_en)
+
+                # 3. Troca ao vivo para pt_BR via set_language / retranslate_ui
+                win.set_language(i18n.LANG_PT_BR)
+                self._app.processEvents()
+                tip_collapsed_pt = win.right_toggle_btn.toolTip()
+                label_col_pt, shortcut_col_pt = split_tooltip_shortcut(tip_collapsed_pt)
+                self.assertIn("Expandir barra lateral direita", label_col_pt)
+                self.assertIn("Pomodoro e Tarefas", label_col_pt)
+                self.assertEqual(shortcut_col_pt, "Ctrl+Shift+\\ ou Ctrl+Alt+B")
+                self.assertIn("Mostrar/ocultar barra lateral", win.toggle_btn.toolTip())
+                self.assertEqual(win.right_sidebar.reset_btn.toolTip(), "Reiniciar timer")
+                self.assertEqual(win.right_sidebar.add_task_btn.toolTip(), "Adicionar tarefa")
+
+                # Expande em pt_BR -> muda para Recolher mantendo conector "ou"
+                win.right_toggle_btn.click()
+                self._app.processEvents()
+                self.assertFalse(win.right_sidebar.isHidden())
+                tip_expanded_pt = win.right_toggle_btn.toolTip()
+                label_exp_pt, shortcut_exp_pt = split_tooltip_shortcut(tip_expanded_pt)
+                self.assertIn("Recolher barra lateral direita", label_exp_pt)
+                self.assertEqual(shortcut_exp_pt, "Ctrl+Shift+\\ ou Ctrl+Alt+B")
+            finally:
+                win.close()
+                win.deleteLater()
+                self._app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

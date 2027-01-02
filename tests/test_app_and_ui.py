@@ -909,18 +909,18 @@ class AppAndUiTests(unittest.TestCase):
             win.right_toggle_btn.click()
             self.assertTrue(win.right_sidebar.isHidden())
             self.assertTrue(settings.value("ui/right_sidebar_collapsed", False, bool))
-            self.assertIn("Expandir", win.right_toggle_btn.toolTip())
+            self.assertIn("Expand", win.right_toggle_btn.toolTip())
 
             # Nova janela deve restaurar o painel direito recolhido
             win2 = self._track(window_mod.MainWindow(settings=settings))
             self.assertTrue(win2.right_sidebar.isHidden())
-            self.assertIn("Expandir", win2.right_toggle_btn.toolTip())
+            self.assertIn("Expand", win2.right_toggle_btn.toolTip())
 
             # Restaurar com um clique no botão da barra superior
             win2.right_toggle_btn.click()
             self.assertFalse(win2.right_sidebar.isHidden())
             self.assertFalse(settings.value("ui/right_sidebar_collapsed", True, bool))
-            self.assertIn("Recolher", win2.right_toggle_btn.toolTip())
+            self.assertIn("Collapse", win2.right_toggle_btn.toolTip())
 
             # Garante limpeza determinística do canvas embutido antes do teardown
             win.drawing_view.cleanup()
